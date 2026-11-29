@@ -3,7 +3,12 @@
 ## 1.1.1 (unreleased)
 
 
-- Nothing changed yet.
+- Multilingual Volto sites: pages and `/++api++` requests in a language
+  folder can be cached.  For anonymous visitors `plone_volto_recv` removes
+  the `I18N_LANGUAGE` cookie where the first path segment is a language, and
+  `plone_volto_backend_response` removes Volto's `Set-Cookie: I18N_LANGUAGE`
+  from such pages; the URL decides their language.  Other cookies are kept.
+  [#3](https://github.com/zestsoftware/plone-varnish/issues/3)
 
 
 ## 1.1.0 (2026-11-26)
