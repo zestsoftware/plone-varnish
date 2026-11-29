@@ -1,4 +1,7 @@
 name: CI
+# A release tag run is named after the release; other runs keep GitHub's
+# default title (an empty run-name falls back to it).
+run-name: ${{ startsWith(github.ref, 'refs/tags/') && format('Release {0}', github.ref_name) || '' }}
 
 on:
   push:
