@@ -3,7 +3,12 @@
 ## 1.1.2 (unreleased)
 
 
-- Nothing changed yet.
+- A plain text 404 is not cached: that is the 404 of a proxy without a route
+  for the site yet, like Traefik during a deploy or a restart until the site
+  is healthy.  Cached for 5 minutes, it kept the site "not found" after it
+  was up.  Plone's and Volto's 404s are never plain text; Plone's are still
+  cached.
+  [#7](https://github.com/zestsoftware/plone-varnish/issues/7)
 
 
 ## 1.1.1 (2026-11-29)
