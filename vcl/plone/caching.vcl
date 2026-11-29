@@ -149,6 +149,16 @@ sub plone_backend_response {
         return (deliver);
     }
 
+    # A proxy between Varnish and Plone without a route for the site yet
+    # (Traefik during a deploy or a restart, until the site is healthy) answers
+    # with its own 404 in plain text.  Cached, the site would stay "not found"
+    # after it is up.  Plone and Volto never send a plain text 404.
+    if (beresp.status == 404 && beresp.http.Content-Type ~ "(?i)^text/plain") {
+        set beresp.http.X-Cacheable = "NO - 404 of a proxy";
+        set beresp.uncacheable = true;
+        set beresp.ttl = 0s;
+        return (deliver);
+    }
     # Not found is not found for everybody, and mostly asked by bots.
     if (beresp.status == 404) {
         set beresp.http.X-Cacheable = "YES - 404, 5m";
