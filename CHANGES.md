@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.1 (unreleased)
+## 1.1.1 (2026-11-29)
 
 
 - Multilingual Volto sites: pages and `/++api++` requests in a language
