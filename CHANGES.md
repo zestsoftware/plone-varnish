@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.2 (unreleased)
+## 1.1.2 (2026-11-29)
 
 
 - A plain text 404 is not cached: that is the 404 of a proxy without a route
