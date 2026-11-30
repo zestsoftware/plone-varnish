@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.3 (unreleased)
+## 1.1.3 (2026-11-30)
 
 
 - Sitemaps are cached for an hour for anonymous visitors: `sitemap.xml.gz`
