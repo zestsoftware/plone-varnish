@@ -1,0 +1,108 @@
+varnishtest "plone/caching.vcl: sitemaps are cached for anonymous visitors (#9)"
+
+# Plone and Volto send sitemaps without Cache-Control.  Anonymous requests are
+# cached for an hour; logged in requests and other pages without
+# Cache-Control are not.
+server s1 {
+    # 1. Each sitemap once: the second request is a hit.
+    rxreq
+    expect req.url == "/sitemap.xml.gz"
+    txresp -hdr "Content-Type: application/x-gzip" -body "index"
+    rxreq
+    expect req.url == "/sitemap.xml.gz?page=1"
+    txresp -hdr "Content-Type: application/octet-stream" -body "classic page 1"
+    rxreq
+    expect req.url == "/nl/sitemap1.xml.gz"
+    txresp -hdr "Content-Type: application/x-gzip" -body "volto batch 1"
+    rxreq
+    expect req.url == "/sitemap-index.xml"
+    txresp -hdr "Content-Type: application/xml" -body "<sitemapindex/>"
+
+    # 2. Logged in: passed, twice.
+    rxreq
+    expect req.url == "/sitemap1.xml.gz"
+    txresp -hdr "Content-Type: application/x-gzip" -body "with private items"
+    rxreq
+    expect req.url == "/sitemap1.xml.gz"
+    txresp -hdr "Content-Type: application/x-gzip" -body "with private items"
+
+    # 3. The HTML sitemap page is not a sitemap file: not cached, twice.
+    rxreq
+    expect req.url == "/sitemap"
+    txresp -hdr "Content-Type: text/html" -body "html"
+    rxreq
+    expect req.url == "/sitemap"
+    txresp -hdr "Content-Type: text/html" -body "html"
+} -start
+
+varnish v1 -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+
+    acl plone_proxies { "192.0.2.0"/24; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call plone_recv;
+    }
+    sub vcl_miss { call plone_ratelimit; }
+    sub vcl_pass { call plone_ratelimit; }
+    sub vcl_backend_fetch { call plone_forward_client_ip; }
+    sub vcl_backend_response { call plone_backend_response; }
+    sub vcl_deliver { call plone_deliver; }
+    sub vcl_synth { call plone_synth; }
+} -start
+
+client c1 {
+    # 1. Anonymous: miss, then hit.
+    txreq -url "/sitemap.xml.gz"
+    rxresp
+    expect resp.http.X-Cacheable == "YES - sitemap, 1h"
+    txreq -url "/sitemap.xml.gz"
+    rxresp
+    expect resp.http.X-Cache == "HIT"
+    expect resp.body == "index"
+
+    txreq -url "/sitemap.xml.gz?page=1"
+    rxresp
+    expect resp.http.X-Cacheable == "YES - sitemap, 1h"
+    txreq -url "/sitemap.xml.gz?page=1"
+    rxresp
+    expect resp.http.X-Cache == "HIT"
+    expect resp.body == "classic page 1"
+
+    txreq -url "/nl/sitemap1.xml.gz"
+    rxresp
+    expect resp.http.X-Cacheable == "YES - sitemap, 1h"
+    txreq -url "/nl/sitemap1.xml.gz"
+    rxresp
+    expect resp.http.X-Cache == "HIT"
+
+    txreq -url "/sitemap-index.xml"
+    rxresp
+    expect resp.http.X-Cacheable == "YES - sitemap, 1h"
+    txreq -url "/sitemap-index.xml"
+    rxresp
+    expect resp.http.X-Cache == "HIT"
+
+    # 2. Logged in: never from or into the cache.
+    txreq -url "/sitemap1.xml.gz" -hdr "Cookie: auth_token=abc"
+    rxresp
+    expect resp.http.X-Cache == "MISS"
+    expect resp.body == "with private items"
+    txreq -url "/sitemap1.xml.gz" -hdr "Cookie: auth_token=abc"
+    rxresp
+    expect resp.http.X-Cache == "MISS"
+
+    # 3. The HTML sitemap page.
+    txreq -url "/sitemap"
+    rxresp
+    expect resp.http.X-Cacheable == "NO - no Cache-Control"
+    txreq -url "/sitemap"
+    rxresp
+    expect resp.body == "html"
+} -run

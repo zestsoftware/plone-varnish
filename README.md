@@ -298,7 +298,10 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   `private`, `no-cache` or `no-store`, nor responses without any caching
   headers (no plone.app.caching rule: they may be personal).  404 for 5
   minutes, except a plain text 404: that comes from a proxy without a route
-  yet (Traefik during a deploy), not from Plone.  Icons for a day.  Errors are not cached; a failed background
+  yet (Traefik during a deploy), not from Plone.  Icons for a day.  Sitemaps
+  (`sitemap.xml.gz`, `sitemapN.xml.gz`, `sitemap-index.xml`, also in a
+  language folder) for an hour, for anonymous visitors; they have no
+  `Cache-Control` and a PURGE doesn't reach them.  Errors are not cached; a failed background
   refresh keeps serving the stale page.  Stale pages are served for at most a
   minute while Plone is healthy, ten minutes while it is down.
 - `plone_deliver`: `X-Cache` (HIT or MISS) and `X-Cacheable` (why), and

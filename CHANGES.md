@@ -3,7 +3,12 @@
 ## 1.1.3 (unreleased)
 
 
-- Nothing changed yet.
+- Sitemaps are cached for an hour for anonymous visitors: `sitemap.xml.gz`
+  (Classic, also with `?page=N`, and Volto), Volto's `sitemapN.xml.gz` and
+  `sitemap-index.xml`, at the root and in language folders.  Plone and Volto
+  send them without `Cache-Control`, so each request was a full catalog dump
+  in Plone.  A PURGE of a page doesn't reach them.
+  [#9](https://github.com/zestsoftware/plone-varnish/issues/9)
 
 
 ## 1.1.2 (2026-11-29)
