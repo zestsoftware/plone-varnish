@@ -174,6 +174,18 @@ sub plone_backend_response {
         set beresp.grace = 10m;
         return (deliver);
     }
+    # Sitemaps have no Cache-Control in Plone and Volto, and each one is a dump
+    # of up to 5,000 catalog items.  Crawlers don't need them fresher than an
+    # hour; a PURGE of a page doesn't reach them.  Only for anonymous visitors:
+    # Volto builds the sitemap with the visitor's login.
+    if (beresp.status == 200 && !bereq.uncacheable &&
+        !beresp.http.Cache-Control && !beresp.http.Surrogate-Control &&
+        bereq.url ~ "/sitemap([0-9]*\.xml(\.gz)?|-index\.xml)(\?.*)?$") {
+        set beresp.http.X-Cacheable = "YES - sitemap, 1h";
+        set beresp.ttl = 1h;
+        set beresp.grace = 10m;
+        return (deliver);
+    }
 
     # No Cache-Control: plone.app.caching has no rule for this response, so
     # it may be personal.  Expires alone doesn't count: without
