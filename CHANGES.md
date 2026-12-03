@@ -3,7 +3,14 @@
 ## 1.1.4 (unreleased)
 
 
-- Nothing changed yet.
+- `plone_block_junk` answers more scanners and requests that crash Plone:
+  a user agent cut off after `AppleWebKit/537.36` (403), `b_start` given
+  more than once or as a list and a `sort_on` that is not an index name
+  (400), segments starting with an encoded dot (`/%2Egit/`), `.axd`,
+  `.tfstate.backup`, Postman collections, and in the root the runtime
+  configuration of JavaScript apps, credential files and the APIs of
+  container registries, Kubernetes, Magento, Yii debug and IPFS (404).
+  [#16](https://github.com/zestsoftware/plone-varnish/issues/16)
 
 
 ## 1.1.3 (2026-11-30)
