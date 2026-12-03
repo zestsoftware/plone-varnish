@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.2 (unreleased)
+## 1.2.2 (2026-12-03)
 
 
 - `plone_block_junk` answers more scanners and requests that crash Plone:
