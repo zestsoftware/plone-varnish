@@ -23,6 +23,12 @@ sub plone_block_junk {
     if (req.http.User-Agent == "Mozilla/5.0 (Windows NT 10.0; Win64; x64)") {
         return (synth(403, "Forbidden"));
     }
+    # The same, cut off after AppleWebKit: Chrome and Safari always send
+    # "(KHTML, like Gecko)" after it.  Hundreds of cloud addresses at once,
+    # scanning for .git, .env and the like.
+    if (req.http.User-Agent ~ "^Mozilla/5\.0 \([^)]*\) AppleWebKit/[0-9.]+$") {
+        return (synth(403, "Forbidden"));
+    }
 
     # Open proxy probes with CONNECT, and TRACE/TRACK.  (An absolute URL,
     # GET http://other.host/path, Varnish itself turns into a path and a
@@ -63,25 +69,26 @@ sub plone_block_junk {
 
     # Vulnerability scans, anywhere in the site:
     # - a segment starting with a dot (.git, .env, .ssh, .idea, glyph names
-    #   like .notdef), except /.well-known/;
+    #   like .notdef), except /.well-known/, also with the dot encoded
+    #   (/%2Egit/config);
     # - extensions that are never Plone content: server side scripts,
     #   configuration, backups, keys, logs, font glyph variants;
     # - directories and files of other software, and secrets.
-    if (req.http.x-plone-path ~ "/\.(?!well-known(/|$))[^/]" ||
-        req.http.x-plone-path ~ "(?i)\.(php[0-9]?|phtml|asp|aspx|asax|asa|jsp|cgi|env|ini|cfg|inc|sql|bak|old|orig|save|swp|ya?ml|toml|lock|tf|tfstate|tfvars|pem|enc|gradle|properties|log|t?osf|ss[0-9]{2})(/|$)" ||
+    if (req.http.x-plone-path ~ "(?i)/(\.|%2e)(?!well-known(/|$))[^/]" ||
+        req.http.x-plone-path ~ "(?i)\.(php[0-9]?|phtml|asp|aspx|asax|asa|axd|jsp|cgi|env|ini|cfg|inc|sql|bak|old|orig|save|swp|ya?ml|toml|lock|tf|tfstate(\.backup)?|tfvars|pem|enc|gradle|properties|log|t?osf|ss[0-9]{2})(/|$)" ||
         req.http.x-plone-path ~ "[^/]~(/|$)" ||
         req.http.x-plone-path ~ "(?i)/(node_modules|phpinfo|cgi-bin|_ignition|@fs|storage/logs|var/log)(/|$)" ||
         req.http.x-plone-path ~ "(?i)/(wp-(admin|content|includes|login|json)|xmlrpc)" ||
         req.http.x-plone-path ~ "(?i)/((local_)?settings(_local)?|config|wsgi|manage)\.py$" ||
-        req.http.x-plone-path ~ "(?i)/(id_(rsa|dsa|ecdsa|ed25519)|master\.key|secret_token\.rb|(aws-)?credentials(\.[a-z]+)?|appsettings\.[^/]*\.json)$") {
+        req.http.x-plone-path ~ "(?i)/(id_(rsa|dsa|ecdsa|ed25519)|master\.key|secret_token\.rb|(aws-)?credentials(\.[a-z]+)?|appsettings\.[^/]*\.json|postman(_collection)?\.json)$") {
         return (synth(404, "Not Found"));
     }
 
     # The same, only in the root of the site: here they are scans, deeper in
     # the site they may be files that editors uploaded.  And the login pages
     # and APIs of other software.
-    if (req.http.x-plone-path ~ "(?i)^/([^/]*\.(zip|tar|tgz|tar\.gz|rar|7z|py|rb|md|key|crt|db|sqlite3?|config)|(package(-lock)?|composer|tsconfig|jsconfig|angular|vercel|railway|settings|secrets|mix-manifest|appsettings|firebase|app|config)\.json|[^/]*\.config\.(js|ts|mjs|cjs)|(make|rake|cap|gem|pip|proc|vagrant|gulp|grunt|jenkins|brew|docker)file(\.lock|\.js)?|(crossdomain|clientaccesspolicy|phpunit|pom)\.xml|(requirements|build)\.txt|main\.dart\.js|firebase-messaging-sw\.js|direnv|consul\.kv|env|hnap1|_debugbar)$" ||
-        req.http.x-plone-path ~ "(?i)^/(autodiscover/|remote/login|rest/applinks/|server-(status|info)|telescope|webui/|sdk$|odinhttpcall|config/[^/]*\.json$|actuator(/|$)|solr/|geoserver/|evox/|developmentserver/)") {
+    if (req.http.x-plone-path ~ "(?i)^/([^/]*\.(zip|tar|tgz|tar\.gz|rar|7z|py|rb|md|key|crt|db|sqlite3?|config)|(package(-lock)?|composer|tsconfig|jsconfig|angular|vercel|railway|settings|secrets|mix-manifest|appsettings|firebase|app|config)\.json|[^/]*\.config\.(js|ts|mjs|cjs)|(make|rake|cap|gem|pip|proc|vagrant|gulp|grunt|jenkins|brew|docker)file(\.lock|\.js)?|(crossdomain|clientaccesspolicy|phpunit|pom)\.xml|(requirements|build|env|wp-config)\.txt|(client_secrets|auth)\.json|(env|__env|env-config|aws-exports|config)\.js|main\.dart\.js|firebase-messaging-sw\.js|direnv|consul\.kv|env|hnap1|_debugbar)$" ||
+        req.http.x-plone-path ~ "(?i)^/(autodiscover/|remote/login|rest/applinks/|server-(status|info)|telescope|webui/|sdk$|odinhttpcall|config/[^/]*\.json$|actuator(/|$)|solr/|geoserver/|evox/|developmentserver/|v2/_catalog|api/v1/namespaces/|app/etc/local\.xml$|debug/default/view|ipfs/)") {
         return (synth(404, "Not Found"));
     }
     unset req.http.x-plone-path;
@@ -90,6 +97,20 @@ sub plone_block_junk {
     # gives a server error in Plone for a value that is not an integer
     # (empty, letters, injection attempts).
     if (req.url ~ "[?&]b_start(:|%3[aA])int=([^&]*[^0-9&][^&]*)?(&|$)") {
+        return (synth(400, "Bad Request"));
+    }
+
+    # b_start more than once, or as a list (b_start:int:list): Zope passes
+    # a list, and the batch code that expects a number gives a server error.
+    # Crawlers that keep appending &b_start:int=12 to the links they follow.
+    if (req.url ~ "[?&]b_start(:|%3[aA]|=)[^#]*&b_start(:|%3[aA]|=)" ||
+        req.url ~ "(?i)[?&]b_start(:|%3a)([a-z]+(:|%3a))?list(=|&|$)") {
+        return (synth(400, "Bad Request"));
+    }
+
+    # sort_on is the name of a catalog index: letters, digits and _.  Other
+    # values (SQL injection, markup) give a server error in the catalog.
+    if (req.url ~ "[?&]sort_on=[^&]*[^A-Za-z0-9_&]") {
         return (synth(400, "Bad Request"));
     }
 }

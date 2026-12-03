@@ -96,7 +96,43 @@ client c1 {
     txreq -url "/test/"
     rxresp
     expect resp.status == 200
-    txreq -url "/folder" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    txreq -url "/folder" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/folder" -hdr "User-Agent: Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+    rxresp
+    expect resp.status == 200
+    # One b_start, a sort_on that is an index name, an empty sort_on.
+    txreq -url "/news?b_start:int=20&b_size=20"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=bread&b_start%3Aint=40&sort_on=sortable_title&sort_order=reverse"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?b_start=25&b_size=25&sort_on=effective"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=&sort_on="
+    rxresp
+    expect resp.status == 200
+    # Files that are scans in the root, uploaded deeper in the site.
+    txreq -url "/documents/env.txt"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/scripts/config.js"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/downloads/auth.json"
+    rxresp
+    expect resp.status == 200
+    # Names that look like the new ones.
+    txreq -url "/environment.js"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/api/v1/news"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/debug-tips"
     rxresp
     expect resp.status == 200
 } -run
@@ -104,6 +140,12 @@ client c1 {
 # One or more of each kind of junk.
 client c2 {
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/.git/HEAD" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
     rxresp
     expect resp.status == 403
 
@@ -197,6 +239,25 @@ client c2 {
     txreq -url "/id_rsa"
     rxresp
     expect resp.status == 404
+    # Encoded dot, .axd, .tfstate.backup, Postman collections.
+    txreq -url "/%2Egit/config"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%62ackend/%2eenv"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%2Egitlab-ci.yml"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/elmah.axd"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/infra/terraform.tfstate.backup"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/api/postman.json"
+    rxresp
+    expect resp.status == 404
 
     # Only in the root.
     txreq -url "/www.zip"
@@ -229,12 +290,82 @@ client c2 {
     txreq -url "/actuator/env"
     rxresp
     expect resp.status == 404
+    txreq -url "/env.js"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/__ENV.js"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/env-config.js"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/aws-exports.js"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/config.js"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/env.txt"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/wp-config.txt"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/client_secrets.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/auth.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/v2/_catalog"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/api/v1/namespaces/kube-system/secrets"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/app/etc/local.xml"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/debug/default/view?panel=config"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ipfs/bafkreicyqcbhpicbos7ev4mrxofwqx6hvvge7pahpta6xuspr44crai5by"
+    rxresp
+    expect resp.status == 404
 
     # b_start:int that is not an integer.
     txreq -url "/search?b_start:int="
     rxresp
     expect resp.status == 400
     txreq -url "/search?SearchableText=x&b_start%3Aint=1%27%20or%201=1&x=y"
+    rxresp
+    expect resp.status == 400
+
+    # b_start more than once, or as a list.
+    txreq -url "/products/@@food_listing_view?sort_on=category&b_start:int=12&b_start:int=12"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/news?b_start=10&x=1&b_start=20"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/news?b_start:int:list=10"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/news?b_start%3Aint%3Alist=10"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/news?b_start:list=10"
+    rxresp
+    expect resp.status == 400
+
+    # sort_on that is not an index name.
+    txreq -url "/@@search?sort_on=category%27%2F%2A%2A%2FordeR%2F%2A%2A%2FBY%2F%2A%2A%2F4793%23"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@search?sort_on=%3Csvg%2Fonload%3Dalert(49)%3E"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@search?SearchableText=x&sort_on=%5B%5D&sort_order=reverse"
     rxresp
     expect resp.status == 400
 } -run
