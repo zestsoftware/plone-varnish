@@ -28,8 +28,9 @@ a cache that knows how Plone works.  For Classic UI and Volto.
   `node_modules`, `/etc/passwd`, private keys, the login pages of other
   software: answered by Varnish, never by Plone.  Of 2,257 scanner requests
   in one day on a production site, Varnish answered 1,753 itself.
-- ✅ **Rejects requests that crash Plone.**  Invalid UTF-8, path traversal and
-  a `b_start:int` that is not a number get a 400, not a server error.
+- ✅ **Rejects requests that crash Plone.**  Invalid UTF-8, path traversal, a
+  `b_start` that is not one number, and a `sort_on` that is not an index name
+  get a 400, not a server error.
 - ✅ **Rate limits scrapers.**  100 backend requests per 10 seconds per
   client, 300 for logged in users.  Cache hits don't count, so real visitors
   never notice.
@@ -264,20 +265,28 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
 `plone/protection.vcl`
 
 - `plone_block_junk`: answers scanners and junk without the backend.  It looks
-  at the path only, never at the query string.
+  at the path, and in the query string only at `b_start` and `sort_on`, which
+  Plone itself parses.
   - 400: invalid UTF-8 (a server error in Zope), path traversal, characters
     that are never in a Plone path (quotes, `<>`, backslash, `{}`, `|`, `==`,
-    `&&`: JavaScript and escaped JSON cut out of bundles and Volto pages), and
-    a `b_start:int` that is not an integer.
-  - 404 anywhere: segments starting with a dot (except `/.well-known/`),
+    `&&`: JavaScript and escaped JSON cut out of bundles and Volto pages), a
+    `b_start:int` that is not an integer, `b_start` given more than once or as
+    a list (`b_start:int:list`), and a `sort_on` with anything but letters,
+    digits and `_` (SQL injection).
+  - 404 anywhere: segments starting with a dot, also encoded as `%2e` (except
+    `/.well-known/`),
     extensions that are never Plone content (`.php`, `.yml`, `.env`, `.log`,
-    `.tfstate`, `.pem`, backups, ...), `node_modules`, `phpinfo`, `wp-*`,
-    secrets such as `id_rsa`, and "links" that crawlers cut out of CSS, SVG
+    `.tfstate`, `.pem`, `.axd`, backups, ...), `node_modules`, `phpinfo`,
+    `wp-*`, secrets such as `id_rsa`, Postman collections, and "links" that crawlers cut out of CSS, SVG
     and fonts (SVG path data, glyph names, comma lists).
   - 404 only in the root: archives, `package.json` and other build files,
-    `Makefile` and friends, `*.config.js`, the login pages and APIs of other
-    software.  Deeper in the site such files may be uploads by editors.
-  - 405 for CONNECT, TRACE and TRACK; 403 for a truncated scraper user agent.
+    `Makefile` and friends, `*.config.js`, the runtime configuration of
+    JavaScript apps (`env.js`, `config.js`, `aws-exports.js`), credential
+    files (`auth.json`, `client_secrets.json`, `env.txt`), the login pages and
+    APIs of other software (container registries, Kubernetes, Magento, Yii
+    debug, IPFS).  Deeper in the site such files may be uploads by editors.
+  - 405 for CONNECT, TRACE and TRACK; 403 for truncated scraper user agents
+    (cut off after the platform, or after `AppleWebKit/537.36`).
 
   Not blocked, because a Plone site may have such content: names like
   `test`, `api`, `status`, `health`, `info`, `version`, `mcp`.  The rate limit
