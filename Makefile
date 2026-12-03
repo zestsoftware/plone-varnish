@@ -5,7 +5,11 @@ MATOMOAITRACKER_VERSION := $(shell sed -n 's/^ARG MATOMOAITRACKER_VERSION=//p' D
 matomoaitracker_vcl = curl -fsSL https://files.pythonhosted.org/packages/source/c/collective.matomoaitracker/collective_matomoaitracker-$(1).tar.gz \
 	| tar xzOf - collective_matomoaitracker-$(1)/varnish/matomoaitracker.vcl
 
-.PHONY: build test release update-matomoaitracker check-matomoaitracker
+# The plone-csp-reporting release in the Dockerfile, and its VCL on GitHub.
+CSP_REPORTING_VERSION := $(shell sed -n 's/^ARG CSP_REPORTING_VERSION=//p' Dockerfile)
+csp_reporting_vcl = curl -fsSL https://raw.githubusercontent.com/zestsoftware/plone-csp-reporting/$(1)/vcl/csp-reporting.vcl
+
+.PHONY: build test release update-matomoaitracker check-matomoaitracker update-csp-reporting check-csp-reporting
 
 build:
 	docker build -t $(IMAGE) .
@@ -32,6 +36,19 @@ update-matomoaitracker:
 check-matomoaitracker:
 	$(call matomoaitracker_vcl,$(MATOMOAITRACKER_VERSION)) | diff -u - vcl/matomoaitracker.vcl \
 		&& echo "vcl/matomoaitracker.vcl is the one of collective.matomoaitracker $(MATOMOAITRACKER_VERSION)."
+
+# vcl/csp-reporting.vcl from a release of plone-csp-reporting, unchanged:
+# make update-csp-reporting VERSION=1.0.0
+update-csp-reporting:
+	@test -n "$(VERSION)" || { echo "Usage: make update-csp-reporting VERSION=<release>"; exit 1; }
+	$(call csp_reporting_vcl,$(VERSION)) > vcl/csp-reporting.vcl.new
+	mv vcl/csp-reporting.vcl.new vcl/csp-reporting.vcl
+	sed -i.bak 's/^ARG CSP_REPORTING_VERSION=.*/ARG CSP_REPORTING_VERSION=$(VERSION)/' Dockerfile && rm Dockerfile.bak
+
+# vcl/csp-reporting.vcl is the one of the release in the Dockerfile.
+check-csp-reporting:
+	$(call csp_reporting_vcl,$(CSP_REPORTING_VERSION)) | diff -u - vcl/csp-reporting.vcl \
+		&& echo "vcl/csp-reporting.vcl is the one of plone-csp-reporting $(CSP_REPORTING_VERSION)."
 
 # A release with zest.releaser, from an up to date main: the version from
 # version.txt, CHANGES.md, a tag, back to development, push.  CI builds the

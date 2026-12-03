@@ -379,6 +379,40 @@ plone.app.multilingual the cookie only sets the interface language.
 
   The add-on's `examples/plone-varnish/` has the whole stack.
 
+### CSP reporting
+
+`csp-reporting.vcl`, for sites that collect the Content-Security-Policy
+reports of browsers with
+[plone-csp-reporting](https://github.com/zestsoftware/plone-csp-reporting):
+
+- Its `vcl/csp-reporting.vcl`, unchanged, of the release in the image label
+  `io.github.zestsoftware.plone-csp-reporting.version`.
+- `csp_reporting_recv` passes the POSTs to `/csp-report` on, never cached,
+  and lets each client send at most 20 a minute; the rest get an empty 204
+  from `csp_reporting_synth`.  Anything but a POST gets a 405.  Call it after
+  `plone_block_junk`, and `csp_reporting_synth` before `plone_synth`:
+
+  ```vcl
+  include "csp-reporting.vcl";            # after the plone includes
+
+  sub vcl_recv {
+      set req.backend_hint = traefik;
+      call plone_detect_client_ip;
+      call plone_block_junk;
+      call csp_reporting_recv;
+      call plone_volto_recv;
+      call plone_recv;
+  }
+
+  sub vcl_synth {
+      call csp_reporting_synth;
+      call plone_synth;
+  }
+  ```
+
+  The README of plone-csp-reporting has the rest: the container, the
+  policy in Traefik, and the logs.
+
 ## Plone settings
 
 Varnish only caches what Plone allows, so the caching settings decide how
@@ -447,7 +481,9 @@ package, so it builds and uploads nothing.
 A new release of collective.matomoaitracker that changes
 `varnish/matomoaitracker.vcl` needs a release here:
 `make update-matomoaitracker VERSION=<release>` takes the file from PyPI and
-sets the version in the `Dockerfile`; CI checks that they match.  On the tag, CI checks that the
+sets the version in the `Dockerfile`; CI checks that they match.  The same
+for `vcl/csp-reporting.vcl` of plone-csp-reporting:
+`make update-csp-reporting VERSION=<release>` takes it from GitHub.  On the tag, CI checks that the
 tag matches `version.txt`, tests, and pushes the image with the tags
 `1.1.0`, `1.1` and `1`.
 

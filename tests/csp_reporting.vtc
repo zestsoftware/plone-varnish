@@ -1,0 +1,79 @@
+varnishtest "csp-reporting.vcl of plone-csp-reporting, with the plone includes"
+
+# The default.vcl of a Volto site with CSP reports: every sub of the includes
+# is called, as Varnish requires, so this is also its compile check.
+
+server s1 {
+    # 20 reports of the first client, passed with its address.
+    loop 20 {
+        rxreq
+        expect req.method == "POST"
+        expect req.url == "/csp-report"
+        expect req.http.X-Forwarded-For == "198.51.100.1"
+        txresp -status 204
+    }
+    # Another client.
+    rxreq
+    expect req.http.X-Forwarded-For == "198.51.100.2"
+    txresp -status 204
+} -start
+
+varnish v1 -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+    include "plone/volto.vcl";
+    include "csp-reporting.vcl";
+
+    # varnishtest is the proxy: its X-Forwarded-For is the client.
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call csp_reporting_recv;
+        call plone_volto_recv;
+        call plone_recv;
+    }
+
+    sub vcl_miss { call plone_ratelimit; }
+    sub vcl_pass { call plone_ratelimit; }
+    sub vcl_pipe { call plone_forward_client_ip; }
+    sub vcl_backend_fetch { call plone_forward_client_ip; }
+    sub vcl_backend_response {
+        call plone_volto_backend_response;
+        call plone_backend_response;
+    }
+    sub vcl_deliver { call plone_deliver; }
+    sub vcl_synth {
+        call csp_reporting_synth;
+        call plone_synth;
+    }
+} -start
+
+client c1 {
+    loop 20 {
+        txreq -method POST -url "/csp-report" -hdr "X-Forwarded-For: 198.51.100.1" -body "{}"
+        rxresp
+        expect resp.status == 204
+    }
+    # Over the limit: an empty 204 from Varnish, without the error page.
+    txreq -method POST -url "/csp-report" -hdr "X-Forwarded-For: 198.51.100.1" -body "{}"
+    rxresp
+    expect resp.status == 204
+    expect resp.bodylen == 0
+    expect resp.http.Content-Type == <undef>
+
+    txreq -method POST -url "/csp-report" -hdr "X-Forwarded-For: 198.51.100.2" -body "{}"
+    rxresp
+    expect resp.status == 204
+
+    # Only POST.
+    txreq -url "/csp-report" -hdr "X-Forwarded-For: 198.51.100.3"
+    rxresp
+    expect resp.status == 405
+} -run
+
+varnish v1 -expect s_pass == 21
