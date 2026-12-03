@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.1 (unreleased)
+## 1.2.1 (2026-12-03)
 
 
 - Badges at the top of the README, like in collective.matomoaitracker.
