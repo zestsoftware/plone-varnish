@@ -6,6 +6,11 @@
 - Badges at the top of the README, like in collective.matomoaitracker.
 - README: the Matomo AI Tracker setup under its own heading, "Supported
   extensions".
+- `csp-reporting.vcl` of plone-csp-reporting 1.0.0, for sites that collect
+  the Content-Security-Policy reports of browsers: it passes them on and lets
+  each client send at most 20 a minute.  `make update-csp-reporting
+  VERSION=<release>` takes it from a release, CI checks it.
+  [#14](https://github.com/zestsoftware/plone-varnish/issues/14)
 
 
 ## 1.2.0 (2026-12-03)

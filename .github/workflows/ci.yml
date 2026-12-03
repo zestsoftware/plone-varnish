@@ -30,6 +30,8 @@ jobs:
         run: make test
       - name: vcl/matomoaitracker.vcl is the one of its collective.matomoaitracker release
         run: make check-matomoaitracker
+      - name: vcl/csp-reporting.vcl is the one of its plone-csp-reporting release
+        run: make check-csp-reporting
       - name: Release tag matches version.txt
         if: ${{ startsWith(github.ref, 'refs/tags/') }}
         env:
