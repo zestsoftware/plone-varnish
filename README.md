@@ -1,4 +1,18 @@
-# plone-varnish
+<div align="center">
+    <h1 align="center">plone-varnish</h1>
+</div>
+<div align="center">
+
+[![Latest version](https://img.shields.io/github/v/tag/zestsoftware/plone-varnish?sort=semver&label=version)](https://github.com/zestsoftware/plone-varnish/tags)
+[![Image](https://img.shields.io/badge/image-ghcr.io%2Fzestsoftware%2Fplone--varnish-blue?logo=docker&logoColor=white)](https://github.com/zestsoftware/plone-varnish/pkgs/container/plone-varnish)
+[![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/zestsoftware/plone-varnish/blob/main/LICENSE.md)
+
+[![Plone 6](https://img.shields.io/badge/Plone-6-0083BE)](https://plone.org)
+[![Classic UI and Volto](https://img.shields.io/badge/Classic%20UI-Volto-0083BE)](https://plone.org)
+
+[![CI](https://github.com/zestsoftware/plone-varnish/actions/workflows/ci.yml/badge.svg)](https://github.com/zestsoftware/plone-varnish/actions/workflows/ci.yml)
+
+</div>
 
 **The first line of defense for your Plone site, right behind the firewall.**
 
@@ -297,7 +311,7 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   `Cache-Control` (plone.app.caching), never responses with `Set-Cookie`,
   `private`, `no-cache` or `no-store`, nor responses without any caching
   headers (no plone.app.caching rule: they may be personal).  404 for 5
-  minutes, except a plain text 404: that comes from a proxy without a route
+  minutes, except a pl ain text 404: that comes from a proxy without a route
   yet (Traefik during a deploy), not from Plone.  Icons for a day.  Sitemaps
   (`sitemap.xml.gz`, `sitemapN.xml.gz`, `sitemap-index.xml`, also in a
   language folder) for an hour, for anonymous visitors; they have no

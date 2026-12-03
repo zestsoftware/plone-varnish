@@ -3,7 +3,7 @@
 ## 1.2.1 (unreleased)
 
 
-- Nothing changed yet.
+- Badges at the top of the README, like in collective.matomoaitracker.
 
 
 ## 1.2.0 (2026-12-03)
