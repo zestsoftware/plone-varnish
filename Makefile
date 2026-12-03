@@ -1,6 +1,11 @@
 IMAGE ?= plone-varnish:test
 
-.PHONY: build test release
+# The collective.matomoaitracker release in the Dockerfile, and its sdist on PyPI.
+MATOMOAITRACKER_VERSION := $(shell sed -n 's/^ARG MATOMOAITRACKER_VERSION=//p' Dockerfile)
+matomoaitracker_vcl = curl -fsSL https://files.pythonhosted.org/packages/source/c/collective.matomoaitracker/collective_matomoaitracker-$(1).tar.gz \
+	| tar xzOf - collective_matomoaitracker-$(1)/varnish/matomoaitracker.vcl
+
+.PHONY: build test release update-matomoaitracker check-matomoaitracker
 
 build:
 	docker build -t $(IMAGE) .
@@ -14,6 +19,19 @@ test: build
 			-c 'varnishd -C -f /etc/varnish/default.vcl > /dev/null 2> /tmp/vcc.log || { grep -v "^#" /tmp/vcc.log | tail -20; exit 1; }' || exit 1; \
 	done
 	@echo "All tests passed."
+
+# vcl/matomoaitracker.vcl from a release of collective.matomoaitracker, unchanged:
+# make update-matomoaitracker VERSION=1.0.0
+update-matomoaitracker:
+	@test -n "$(VERSION)" || { echo "Usage: make update-matomoaitracker VERSION=<release>"; exit 1; }
+	$(call matomoaitracker_vcl,$(VERSION)) > vcl/matomoaitracker.vcl.new
+	mv vcl/matomoaitracker.vcl.new vcl/matomoaitracker.vcl
+	sed -i.bak 's/^ARG MATOMOAITRACKER_VERSION=.*/ARG MATOMOAITRACKER_VERSION=$(VERSION)/' Dockerfile && rm Dockerfile.bak
+
+# vcl/matomoaitracker.vcl is the one of the release in the Dockerfile.
+check-matomoaitracker:
+	$(call matomoaitracker_vcl,$(MATOMOAITRACKER_VERSION)) | diff -u - vcl/matomoaitracker.vcl \
+		&& echo "vcl/matomoaitracker.vcl is the one of collective.matomoaitracker $(MATOMOAITRACKER_VERSION)."
 
 # A release with zest.releaser, from an up to date main: the version from
 # version.txt, CHANGES.md, a tag, back to development, push.  CI builds the

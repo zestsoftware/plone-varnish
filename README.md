@@ -330,6 +330,37 @@ plone.app.multilingual.  On a site that is not multilingual, a top level
 folder with a two letter name is treated the same: harmless, because without
 plone.app.multilingual the cookie only sets the interface language.
 
+`matomoaitracker.vcl`, for sites that track AI bots in Matomo with
+[collective.matomoaitracker](https://github.com/collective/collective.matomoaitracker):
+
+- The add-on's `varnish/matomoaitracker.vcl`, unchanged, of the release in the
+  image label `io.github.collective.matomoaitracker.version`.  Use the
+  add-on, its shipper and varnishncsa images of that release.
+- `matomoaitracker_recv` writes `ai-bot:<category>` to the Varnish log for AI
+  bots, and answers `@@matomoaitracker` with a 404;
+  `matomoaitracker_backend_fetch` keeps the classification from the backend.
+  Call them after `plone_detect_client_ip` and before `plone_block_junk`, so
+  AI bots that ask for junk are logged too:
+
+  ```vcl
+  include "matomoaitracker.vcl";          # after the plone includes
+
+  sub vcl_recv {
+      set req.backend_hint = traefik;
+      call plone_detect_client_ip;
+      call matomoaitracker_recv;
+      call plone_block_junk;
+      ...
+  }
+
+  sub vcl_backend_fetch {
+      call matomoaitracker_backend_fetch;
+      call plone_forward_client_ip;
+  }
+  ```
+
+  The add-on's `examples/plone-varnish/` has the whole stack.
+
 ## Plone settings
 
 Varnish only caches what Plone allows, so the caching settings decide how
@@ -393,7 +424,12 @@ This runs `uvx --from zest.releaser fullrelease`
 version from `version.txt` (`1.1.0.dev0` becomes `1.1.0`), dates the section
 in `CHANGES.md`, commits, tags (`1.1.0`, no `v`), goes back to development
 (`1.1.1.dev0`, a new changelog section) and pushes.  This is no Python
-package, so it builds and uploads nothing.  On the tag, CI checks that the
+package, so it builds and uploads nothing.
+
+A new release of collective.matomoaitracker that changes
+`varnish/matomoaitracker.vcl` needs a release here:
+`make update-matomoaitracker VERSION=<release>` takes the file from PyPI and
+sets the version in the `Dockerfile`; CI checks that they match.  On the tag, CI checks that the
 tag matches `version.txt`, tests, and pushes the image with the tags
 `1.1.0`, `1.1` and `1`.
 
