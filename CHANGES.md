@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 (unreleased)
+## 1.2.0 (2026-12-03)
 
 
 - `matomoaitracker.vcl` of collective.matomoaitracker 1.0.0a2, for sites
