@@ -1,0 +1,78 @@
+varnishtest "matomoaitracker.vcl of collective.matomoaitracker, with the plone includes"
+
+# The default.vcl of a Classic UI site with AI bot logging: every sub of the
+# includes is called, as Varnish requires, so this is also its compile check.
+
+server s1 {
+    # A bot and a person: the classification never reaches the backend.
+    rxreq
+    expect req.url == "/bot"
+    expect req.http.X-AI-Bot == <undef>
+    txresp -body "page"
+    rxreq
+    expect req.url == "/person"
+    expect req.http.X-AI-Bot == <undef>
+    txresp -body "page"
+} -start
+
+varnish v1 -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+    include "matomoaitracker.vcl";
+
+    acl plone_proxies { "192.0.2.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        # Before the blocks, so AI bots that ask for junk are logged too.
+        call matomoaitracker_recv;
+        call plone_block_junk;
+        call plone_recv;
+    }
+
+    sub vcl_miss { call plone_ratelimit; }
+    sub vcl_pass { call plone_ratelimit; }
+    sub vcl_pipe { call plone_forward_client_ip; }
+    sub vcl_backend_fetch {
+        call matomoaitracker_backend_fetch;
+        call plone_forward_client_ip;
+    }
+    sub vcl_backend_response { call plone_backend_response; }
+    sub vcl_deliver { call plone_deliver; }
+    sub vcl_synth { call plone_synth; }
+} -start
+
+# Only the bot requests are logged, with their category: also junk, and not
+# the person who sends the header themselves.
+logexpect l1 -v v1 -g request -q "VCL_Log:ai-bot" {
+    fail add * ReqURL "^/person"
+    expect * * ReqURL "^/bot$"
+    expect * = VCL_Log "^ai-bot:training$"
+    expect * * ReqURL "^/wp-login.php$"
+    expect * = VCL_Log "^ai-bot:user$"
+    fail clear
+} -start
+
+client c1 {
+    txreq -url "/bot" -hdr "User-Agent: Mozilla/5.0 (compatible; ClaudeBot/1.0)"
+    rxresp
+    expect resp.status == 200
+
+    txreq -url "/person" -hdr "User-Agent: Mozilla/5.0" -hdr "X-AI-Bot: training"
+    rxresp
+    expect resp.status == 200
+
+    txreq -url "/wp-login.php" -hdr "User-Agent: Mozilla/5.0 (compatible; ChatGPT-User/1.0)"
+    rxresp
+    expect resp.status == 404
+
+    # The tracking endpoint is only for the shipper, which calls Plone directly.
+    txreq -url "/Plone/@@matomoaitracker"
+    rxresp
+    expect resp.status == 404
+} -run
+
+logexpect l1 -wait

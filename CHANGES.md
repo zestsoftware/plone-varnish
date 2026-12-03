@@ -1,9 +1,13 @@
 # Changelog
 
-## 1.1.4 (unreleased)
+## 1.2.0 (unreleased)
 
 
-- Nothing changed yet.
+- `matomoaitracker.vcl` of collective.matomoaitracker 1.0.0a2, for sites
+  that track AI bots in Matomo: `include "matomoaitracker.vcl";`, without a
+  copy in each site.  The release is in the image label
+  `io.github.collective.matomoaitracker.version`.
+  [#11](https://github.com/zestsoftware/plone-varnish/issues/11)
 
 
 ## 1.1.3 (2026-11-30)
