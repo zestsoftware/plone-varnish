@@ -437,4 +437,3 @@ tag matches `version.txt`, tests, and pushes the image with the tags
 
 MIT, see [LICENSE.md](LICENSE.md).  `plone/caching.vcl` is based on the VCL of
 the cookieplone templates (MIT) and plone.recipe.varnish (BSD).
-`matomoaitracker.vcl` is part of collective.matomoaitracker (GPL-2.0-only).
