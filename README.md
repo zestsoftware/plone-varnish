@@ -344,6 +344,10 @@ plone.app.multilingual.  On a site that is not multilingual, a top level
 folder with a two letter name is treated the same: harmless, because without
 plone.app.multilingual the cookie only sets the interface language.
 
+## Supported Add-on configurations
+
+### Matomo AI Tracker
+
 `matomoaitracker.vcl`, for sites that track AI bots in Matomo with
 [collective.matomoaitracker](https://github.com/collective/collective.matomoaitracker):
 

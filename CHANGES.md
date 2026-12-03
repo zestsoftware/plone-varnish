@@ -4,6 +4,8 @@
 
 
 - Badges at the top of the README, like in collective.matomoaitracker.
+- README: the Matomo AI Tracker setup under its own heading, "Supported
+  Add-on configurations".
 
 
 ## 1.2.0 (2026-12-03)
