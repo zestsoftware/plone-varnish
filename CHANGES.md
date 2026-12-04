@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.3 (unreleased)
+## 1.2.3 (2026-12-04)
 
 
 - `matomoaitracker.vcl` of collective.matomoaitracker 1.1.0: requests of AI
