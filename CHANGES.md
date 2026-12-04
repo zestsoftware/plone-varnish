@@ -3,7 +3,11 @@
 ## 1.2.3 (unreleased)
 
 
-- Nothing changed yet.
+- `matomoaitracker.vcl` of collective.matomoaitracker 1.1.0: requests of AI
+  agents that browse with a real browser are logged as `agent`, by their
+  `Signature-Agent` header (Web Bot Auth) or an `Agent-NovaAct` User-Agent.
+  Use the add-on, its shipper and varnishncsa images of 1.1.0.
+  [#18](https://github.com/zestsoftware/plone-varnish/issues/18)
 
 
 ## 1.2.2 (2026-12-03)

@@ -4,13 +4,18 @@ varnishtest "matomoaitracker.vcl of collective.matomoaitracker, with the plone i
 # includes is called, as Varnish requires, so this is also its compile check.
 
 server s1 {
-    # A bot and a person: the classification never reaches the backend.
+    # A bot, a person and an AI agent: the classification never reaches the
+    # backend.
     rxreq
     expect req.url == "/bot"
     expect req.http.X-AI-Bot == <undef>
     txresp -body "page"
     rxreq
     expect req.url == "/person"
+    expect req.http.X-AI-Bot == <undef>
+    txresp -body "page"
+    rxreq
+    expect req.url == "/agent"
     expect req.http.X-AI-Bot == <undef>
     txresp -body "page"
 } -start
@@ -53,6 +58,8 @@ logexpect l1 -v v1 -g request -q "VCL_Log:ai-bot" {
     expect * = VCL_Log "^ai-bot:training$"
     expect * * ReqURL "^/wp-login.php$"
     expect * = VCL_Log "^ai-bot:user$"
+    expect * * ReqURL "^/agent$"
+    expect * = VCL_Log "^ai-bot:agent$"
     fail clear
 } -start
 
@@ -68,6 +75,16 @@ client c1 {
     txreq -url "/wp-login.php" -hdr "User-Agent: Mozilla/5.0 (compatible; ChatGPT-User/1.0)"
     rxresp
     expect resp.status == 404
+
+    # An AI agent browsing with a real browser, signing its requests (Web Bot
+    # Auth).
+    txreq -url "/agent" \
+        -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36" \
+        -hdr "Signature: sig1=:c2ln:" \
+        -hdr {Signature-Input: sig1=("@authority");tag="web-bot-auth"} \
+        -hdr {Signature-Agent: "https://chatgpt.com"}
+    rxresp
+    expect resp.status == 200
 
     # The tracking endpoint is only for the shipper, which calls Plone directly.
     txreq -url "/Plone/@@matomoaitracker"

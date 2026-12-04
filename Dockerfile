@@ -5,7 +5,7 @@ FROM varnish:${VARNISH_VERSION}
 # The release of collective.matomoaitracker that vcl/matomoaitracker.vcl comes
 # from, unchanged: `make update-matomoaitracker VERSION=...` takes it from PyPI,
 # `make check-matomoaitracker` checks it.
-ARG MATOMOAITRACKER_VERSION=1.0.0a2
+ARG MATOMOAITRACKER_VERSION=1.1.0
 
 # The release of plone-csp-reporting that vcl/csp-reporting.vcl comes from,
 # unchanged: `make update-csp-reporting VERSION=...` takes it from GitHub,

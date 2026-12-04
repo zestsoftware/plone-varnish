@@ -364,7 +364,8 @@ plone.app.multilingual the cookie only sets the interface language.
   image label `io.github.collective.matomoaitracker.version`.  Use the
   add-on, its shipper and varnishncsa images of that release.
 - `matomoaitracker_recv` writes `ai-bot:<category>` to the Varnish log for AI
-  bots, and answers `@@matomoaitracker` with a 404;
+  bots, including AI agents that browse with a real browser and sign their
+  requests (`Signature-Agent`, Web Bot Auth) as `agent`, and answers `@@matomoaitracker` with a 404;
   `matomoaitracker_backend_fetch` keeps the classification from the backend.
   Call them after `plone_detect_client_ip` and before `plone_block_junk`, so
   AI bots that ask for junk are logged too:
