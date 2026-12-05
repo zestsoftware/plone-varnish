@@ -1,0 +1,115 @@
+name: Rebuild
+
+# The official varnish image is rebuilt for Varnish and Debian security
+# updates.  This rebuilds the image of the latest release when its base image
+# changed, and pushes it under the tags of that release (`1.2.3`, `1.2`, `1`),
+# so sites that pin a digest get the update from Renovate or Dependabot.
+
+on:
+  schedule:
+    # Before Renovate on run1 (zest/docker-ci, 03:30 at the latest, also in
+    # summer time when that is 01:30 UTC), so a rebuild is in that night's
+    # pull requests.  Two hours to spare: GitHub starts scheduled runs late.
+    - cron: "41 23 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild even if the base image did not change"
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+
+  check:
+    name: "Base image of the latest release"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+      rebuild: ${{ steps.check.outputs.rebuild }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the layers of the image with those of its base image
+        id: check
+        env:
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          release="$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)"
+          base="varnish:$(git show "$release:Dockerfile" | sed -n 's/^ARG VARNISH_VERSION=//p')"
+          image="ghcr.io/zestsoftware/plone-varnish:$release"
+          # The layers of each platform, as their uncompressed digests.
+          layers() {
+            docker buildx imagetools inspect "$1" --format '{{json .Image}}' \
+              | jq -c 'with_entries(.value |= .rootfs.diff_ids)'
+          }
+          # Every platform of the image starts with the layers of the base image.
+          current="$(jq -n --argjson base "$(layers "$base")" --argjson image "$(layers "$image")" \
+            '$image | to_entries | all($base[.key] as $b | $b != null and .value[:($b | length)] == $b)')"
+          if [ "$current" = "true" ] && [ "$FORCE" != "true" ]; then
+            echo "$image is built on the current $base."
+            rebuild=false
+          else
+            echo "$image is not built on the current $base (or a rebuild was asked for)."
+            rebuild=true
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "rebuild=$rebuild" >> "$GITHUB_OUTPUT"
+
+  image:
+    name: "Image ${{ needs.check.outputs.release }}"
+    needs:
+      - check
+    if: ${{ needs.check.outputs.rebuild == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout ${{ needs.check.outputs.release }}
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ needs.check.outputs.release }}
+          persist-credentials: false
+      - name: Test on the new base image
+        run: make test
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Login to Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          # Labels from the checked out release, not from main.
+          context: git
+          images: ghcr.io/zestsoftware/plone-varnish
+          flavor: latest=false
+          tags: |
+            type=sha
+            type=semver,pattern={{version}},value=${{ needs.check.outputs.release }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.check.outputs.release }}
+            type=semver,pattern={{major}},value=${{ needs.check.outputs.release }}
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          # Not from the cache of an earlier build: the point is a fresh base.
+          pull: true
+          no-cache: true
