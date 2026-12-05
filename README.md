@@ -464,6 +464,16 @@ or use the image as it is, with `default.vcl` as a bind mount
 Tags: `1.2.3`, `1.2`, `1`, only for releases.  Pin a release; Dependabot or
 Renovate opens the update.
 
+The official varnish image is rebuilt for Varnish and Debian security
+updates.  Every night CI checks whether the image of the latest release is
+still built on the current base image.  If not, it rebuilds the image from the
+release tag, tests it and pushes it under the same tags.  So a tag does not
+always give the same image: pin it with its digest
+(`ghcr.io/zestsoftware/plone-varnish:1.2.3@sha256:...`) and Renovate or
+Dependabot also opens a pull request for the rebuild.  Older releases are not
+rebuilt.  To rebuild by hand: Actions, "Rebuild", "Run workflow" with
+"force".
+
 ## Development
 
 ```

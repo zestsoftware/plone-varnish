@@ -3,7 +3,11 @@
 ## 1.2.4 (unreleased)
 
 
-- Nothing changed yet.
+- The image of the latest release is rebuilt when the varnish base image is
+  updated, and pushed under the same tags (`1.2.3`, `1.2`, `1`): a nightly
+  workflow compares its layers with those of the base image.  Pin a digest
+  to get these updates from Renovate or Dependabot.
+  [#13](https://github.com/zestsoftware/plone-varnish/issues/13)
 
 
 ## 1.2.3 (2026-12-04)
