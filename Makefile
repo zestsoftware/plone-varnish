@@ -16,7 +16,7 @@ build:
 
 # varnishtest for the includes, and a compile of the default.vcl of both examples.
 test: build
-	docker run --rm -v "$(CURDIR)/tests:/tests:ro" --entrypoint varnishtest $(IMAGE) -b 64M -j4 $(addprefix /tests/,$(notdir $(wildcard tests/*.vtc)))
+	docker run --rm -v "$(CURDIR)/tests:/tests:ro" -v "$(CURDIR)/tests/allow:/etc/varnish/allow:ro" --entrypoint varnishtest $(IMAGE) -b 64M -j4 $(addprefix /tests/,$(notdir $(wildcard tests/*.vtc)))
 	for example in volto classic; do \
 		echo "Compiling example/$$example/default.vcl"; \
 		docker run --rm --add-host traefik:127.0.0.1 -v "$(CURDIR)/example/$$example/default.vcl:/etc/varnish/default.vcl:ro" --entrypoint sh $(IMAGE) \

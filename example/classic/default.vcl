@@ -48,6 +48,9 @@ acl plone_purge {
 sub vcl_recv {
     set req.backend_hint = traefik;
     call plone_detect_client_ip;
+    # Blocked requests log their rule (VCL_Log block_junk:...).  For a false
+    # positive, add the path to /etc/varnish/allow/plone.rules (mount a
+    # directory there): picked up within 10s, no reload.  See the README.
     call plone_block_junk;
     call plone_recv;
 }

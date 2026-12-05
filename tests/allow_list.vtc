@@ -1,0 +1,74 @@
+varnishtest "plone_block_junk: the allow list, and the log of the rule that blocked"
+
+# make test mounts tests/allow/ over /etc/varnish/allow/.
+
+server s1 {
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+logexpect l1 -v v1 -g request {
+    expect * * ReqURL "^/backup\\.zip$"
+    expect * = VCL_Log "^block_junk:allowed$"
+    expect * * ReqURL "^/backup2\\.zip$"
+    expect * = VCL_Log "^block_junk:scan-root$"
+    expect * * ReqURL "^/other\\.php$"
+    expect * = VCL_Log "^block_junk:scan$"
+} -start
+
+client c1 {
+    # In the allow list: the path rules are skipped, also with a query string
+    # and in other case ((?i) in the rule).
+    txreq -url "/backup.zip"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/BACKUP.zip?download=1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/projects/a,b,c,d"
+    rxresp
+    expect resp.status == 200
+
+    # Not in the allow list: the rule is anchored, the value is not "allow".
+    txreq -url "/backup2.zip"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/backup.zip/x.php"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/projects/a,b,c,d,e"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/other.php"
+    rxresp
+    expect resp.status == 404
+
+    # The other rules still apply to an allowed path.
+    txreq -url "/backup.zip?b_start:int=x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/backup.zip?sort_on=1;drop"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/backup.zip" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+    rxresp
+    expect resp.status == 403
+    txreq -req TRACE -url "/backup.zip"
+    rxresp
+    expect resp.status == 405
+} -run
+
+logexpect l1 -wait

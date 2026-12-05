@@ -28,3 +28,7 @@ COPY vcl/matomoaitracker.vcl /etc/varnish/matomoaitracker.vcl
 
 # plone-csp-reporting's limit on CSP reports, for sites that include it.
 COPY vcl/csp-reporting.vcl /etc/varnish/csp-reporting.vcl
+
+# The allow list of plone_block_junk, empty: a site mounts a directory with its
+# own plone.rules over /etc/varnish/allow/.
+COPY vcl/allow/ /etc/varnish/allow/
