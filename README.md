@@ -291,6 +291,38 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   Not blocked, because a Plone site may have such content: names like
   `test`, `api`, `status`, `health`, `info`, `version`, `mcp`.  The rate limit
   takes care of scanners that try those.
+
+  Each blocked request logs the rule that blocked it (`user-agent`, `method`,
+  `utf-8`, `characters`, `not-a-url`, `scan`, `scan-root`, `b_start`,
+  `sort_on`):
+
+  ```
+  varnishlog -g request -q 'VCL_Log ~ "^block_junk:"'
+  ```
+
+  For a false positive, such as an uploaded `backup.zip` in the root, put the
+  path in the allow list `/etc/varnish/allow/plone.rules`.  Varnish rereads
+  it every 10 seconds, without a reload or restart.  A path that matches
+  skips the rules on the path (`characters`, `not-a-url`, `scan`,
+  `scan-root`); the other rules still apply, because those requests are
+  never visitors or crash Plone.  One regular expression per line, matched
+  against the path without the query string, followed by `-> allow`:
+
+  ```
+  (?i)^/backup\.zip$ -> allow
+  ^/projects/2026,q1,q2,q3$ -> allow
+  ```
+
+  - No comments: a line that is not `<regexp> -> <value>`, or a regular
+    expression that does not compile, makes Varnish ignore the whole file
+    and keep the list it had, with a `VCL_Error` in `varnishlog`.  An empty
+    file allows nothing.
+  - Mount a directory over `/etc/varnish/allow/`, not the file itself
+    (`./varnish-allow:/etc/varnish/allow:ro`): editors save a file by
+    replacing it, and a bind mount of a file keeps showing the old one.  On
+    a Swarm, use a bind mount too: a Swarm config can't change.
+  - A file that is removed leaves the last list in place: empty it instead.
+  - An allowed request logs `block_junk:allowed`.
 - `plone_ratelimit`: 100 backend requests per 10 seconds per client, 300 with a
   login cookie or `Authorization`.  Cache hits don't count.  Rejected requests
   get a 429 and are logged:

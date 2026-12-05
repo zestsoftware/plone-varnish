@@ -3,7 +3,13 @@
 ## 1.2.4 (unreleased)
 
 
-- Nothing changed yet.
+- An allow list for false positives of `plone_block_junk`: paths in
+  `/etc/varnish/allow/plone.rules` (a regular expression per line, followed
+  by `-> allow`) skip the rules on the path.  Varnish rereads the file every
+  10 seconds, without a reload.  Mount a directory with it over
+  `/etc/varnish/allow/`.  Each blocked request logs the rule that blocked it
+  as `block_junk:<rule>`.
+  [#21](https://github.com/zestsoftware/plone-varnish/issues/21)
 
 
 ## 1.2.3 (2026-12-04)
