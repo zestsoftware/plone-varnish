@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.4 (unreleased)
+## 1.3.0 (2026-12-08)
 
 
 - `plone_block_junk` rejects more attacks with a 400: path traversal
