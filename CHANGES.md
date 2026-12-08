@@ -3,7 +3,8 @@
 ## 1.3.1 (unreleased)
 
 
-- Nothing changed yet.
+- README: link to the log test, which shows what plone-varnish would block in
+  your own access log.
 
 
 ## 1.3.0 (2026-12-08)

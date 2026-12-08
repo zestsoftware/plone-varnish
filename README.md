@@ -22,6 +22,13 @@ plone-varnish answers scanners, scrapers and malformed requests in Varnish
 itself, in microseconds, and lets only real visitors through to Plone, from
 a cache that knows how Plone works.  For Classic UI and Volto.
 
+**[Test your own logs first](https://www.zestsoftware.nl/en/test-my-logs):**
+choose the access log of your site and see which suspicious requests
+plone-varnish would block, and what still gets through.  The test runs in your
+browser; your log is not sent anywhere.  Afterwards you can choose to share the
+suspicious requests that get through, without IP addresses, so they can become
+new rules.
+
 **Defense**
 
 - ✅ **Stops vulnerability scans.**  `.php`, `wp-login`, `.env`, `.git`,
