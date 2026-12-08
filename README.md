@@ -265,19 +265,30 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
 `plone/protection.vcl`
 
 - `plone_block_junk`: answers scanners and junk without the backend.  It looks
-  at the path, and in the query string only at `b_start` and `sort_on`, which
-  Plone itself parses.
-  - 400: invalid UTF-8 (a server error in Zope), path traversal, characters
+  at the path, and in the query string at `b_start` and `sort_on`, which Plone
+  itself parses, and at the syntax of attacks.
+  - 400: invalid UTF-8 (a server error in Zope), path traversal (also
+    encoded twice, `%252e%252e%252f`), SQL injection after an apostrophe in
+    the path (`'%20union%20select`, `'OR(SLEEP(8))`), characters
     that are never in a Plone path (quotes, `<>`, backslash, `{}`, `|`, `==`,
     `&&`: JavaScript and escaped JSON cut out of bundles and Volto pages), a
     `b_start:int` that is not an integer, `b_start` given more than once or as
     a list (`b_start:int:list`), and a `sort_on` with anything but letters,
     digits and `_` (SQL injection).
+  - 400 in the query string: the syntax of an attack (SQL injection, scripts,
+    Log4j lookups, control characters), also in `SearchableText`; path
+    traversal, `/etc/passwd`, `win.ini`, `file://`, any delay such as
+    `sleep(if(...))` or `||pg_sleep(1)`, template injection (`{{7*7}}`,
+    `{{groovy}}`) and PHP-CGI arguments (CVE-2024-4577: a soft hyphen
+    `%AD` starting a parameter name, `allow_url_include`,
+    `auto_prepend_file`) in every other parameter.  Visitors can search for
+    words that attacks use too, such as `union select`, `<script>` or
+    `../../etc/passwd`.
   - 404 anywhere: segments starting with a dot, also encoded as `%2e` (except
     `/.well-known/`),
     extensions that are never Plone content (`.php`, `.yml`, `.env`, `.log`,
     `.tfstate`, `.pem`, `.axd`, backups, ...), `node_modules`, `phpinfo`,
-    `wp-*`, secrets such as `id_rsa`, Postman collections, and "links" that crawlers cut out of CSS, SVG
+    secrets such as `id_rsa`, Postman collections, and "links" that crawlers cut out of CSS, SVG
     and fonts (SVG path data, glyph names, comma lists).
   - 404 only in the root: archives, `package.json` and other build files,
     `Makefile` and friends, `*.config.js`, the runtime configuration of
@@ -285,6 +296,10 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     files (`auth.json`, `client_secrets.json`, `env.txt`), the login pages and
     APIs of other software (container registries, Kubernetes, Magento, Yii
     debug, IPFS).  Deeper in the site such files may be uploads by editors.
+  - 404 for other software that scanners look for, each with its own name:
+    `wordpress`, `tomcat` (and JBoss), `nacos`, `druid`, `swagger`, `graphql`,
+    `struts` (`/index.do`, `/login.action`), `router`, `exchange`, `vpn`,
+    `umbraco`, `sitecore`, `docker`, `elasticsearch`.
   - 405 for CONNECT, TRACE and TRACK; 403 for truncated scraper user agents
     (cut off after the platform, or after `AppleWebKit/537.36`).
 
@@ -293,8 +308,8 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   takes care of scanners that try those.
 
   Each blocked request logs the rule that blocked it (`user-agent`, `method`,
-  `utf-8`, `characters`, `not-a-url`, `scan`, `scan-root`, `b_start`,
-  `sort_on`):
+  `utf-8`, `characters`, `not-a-url`, `scan`, `scan-root`, `software:<name>`,
+  `query-attack`, `query-files`, `b_start`, `sort_on`):
 
   ```
   varnishlog -g request -q 'VCL_Log ~ "^block_junk:"'
@@ -304,13 +319,27 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   path in the allow list `/etc/varnish/allow/plone.rules`.  Varnish rereads
   it every 10 seconds, without a reload or restart.  A path that matches
   skips the rules on the path (`characters`, `not-a-url`, `scan`,
-  `scan-root`); the other rules still apply, because those requests are
-  never visitors or crash Plone.  One regular expression per line, matched
+  `scan-root`, `software`); the other rules still apply.  One regular expression per line, matched
   against the path without the query string, followed by `-> allow`:
 
   ```
   (?i)^/backup\.zip$ -> allow
   ^/projects/2026,q1,q2,q3$ -> allow
+  ```
+
+  A site that has one of the other software next to Plone, behind this
+  Varnish, allows it by name.  All its paths then skip the rules on the path,
+  so `/wordpress/index.php` works too:
+
+  ```
+  ^software:wordpress$ -> allow
+  ```
+
+  For a false positive of `query-attack` or `query-files`, put `query:` before
+  the path.  This skips only those two rules:
+
+  ```
+  ^query:/formulas$ -> allow
   ```
 
   - No comments: a line that is not `<regexp> -> <value>`, or a regular

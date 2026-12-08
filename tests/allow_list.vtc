@@ -69,6 +69,41 @@ client c1 {
     txreq -req TRACE -url "/backup.zip"
     rxresp
     expect resp.status == 405
+
+    # Software in the allow list: all of its paths, but not other software.
+    txreq -url "/umbraco/management/api/v1/server/status"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/umbraco/login.aspx?p=1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/wp-login.php"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/index.php"
+    rxresp
+    expect resp.status == 404
+
+    # A path with query: before it skips the rules on attacks in the query
+    # string, not those on the path, b_start and sort_on.
+    txreq -url "/formulas?f=%7B%7B7*7%7D%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/formulas?f=../../etc/passwd"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/formulas?f=%7B%7B7*7%7D%7D&sort_on=1;drop"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/formulas/x?f=%7B%7B7*7%7D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/backup.zip?f=%7B%7B7*7%7D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x" -hdr "x-plone-attack: query-attack"
+    rxresp
+    expect resp.status == 200
 } -run
 
 logexpect l1 -wait

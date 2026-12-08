@@ -135,6 +135,121 @@ client c1 {
     txreq -url "/debug-tips"
     rxresp
     expect resp.status == 200
+    # Ordinary names, and searches with words that attacks use too.
+    txreq -url "/manager"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/manager/jane"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/exchange"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/vpn"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/druid"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/logo.png"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/wp-news"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/blog/wordpress-to-plone"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/docs/graphql"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=union+select"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=European+Union+select+committee"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=sleep+(children)+and+health"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=sleep%288%29"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=%3Cscript%3E"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=O%27Brien+and+1+other"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=R%26D%3B+50%25"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=caf%E9"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=two%0D%0Alines%09tab"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=a+%3C+b"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/login?came_from=https%3A%2F%2Fexample.org%2Fnews"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/page?next=../news"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22v%22%3A%5B%22News%20Item%22%5D%7D%5D%7D"
+    rxresp
+    expect resp.status == 200
+    # Searches and parameters that look like the delays, template injection
+    # and PHP-CGI arguments that are blocked in other parameters.
+    txreq -url "/@@search?SearchableText=sleep(if(1=1,6,0))"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=%7C%7Cpg_sleep(1)"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/events?title=sleep+(8+hours)"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=%7B%7B7*7%7D%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?tpl=%7B%7Bname%7D%7D&q=7*7"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=%7B%7Bgroovyness%7D%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=%ADsoft"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=allow_url_include%3D1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=caf%AD&allow_url_include_docs"
+    rxresp
+    expect resp.status == 200
+    # Paths with a percent sign, two dots, or an apostrophe.
+    txreq -url "/news/50%25-off"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/downloads/1.0..2.0"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/it's%20union%20selection%20day"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/people/o'brien/union%20select%20committee"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/health/don't-sleep-8-hours"
+    rxresp
+    expect resp.status == 200
 } -run
 
 # One or more of each kind of junk.
@@ -366,6 +481,152 @@ client c2 {
     rxresp
     expect resp.status == 400
     txreq -url "/@@search?SearchableText=x&sort_on=%5B%5D&sort_order=reverse"
+    rxresp
+    expect resp.status == 400
+
+    # Other software.
+    txreq -url "/wordpress/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/wp/feed/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/site/wp-admin/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/manager/html"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/jmx-console/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/nacos/v1/auth/users"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/druid/submitLogin"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/v2/api-docs"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/swagger-ui.html"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/graphql"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/login.action"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/goform/login"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/owa/auth/x.js"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/+CSCOE+/files/file_list.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/sitecore/shell/x"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/images/json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/_search"
+    rxresp
+    expect resp.status == 404
+
+    # Attacks in the query string.
+    txreq -url "/@@search?SearchableText=1%27%20union%20select%201,2,3--"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?id=0+union+select+98989,1--+"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?s=(SELECT+SLEEP(6))"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?id=1;WAITFOR+DELAY+%270:0:6%27--"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@search?SearchableText=%27+or+1=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@search?SearchableText=%3Cscript%3Ealert(1)%3C/script%3E"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?k=%3Csvg/onload=confirm(1)%3E"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?u=%24%7Bjndi:ldap://x%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@search?SearchableText=a%00b"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?lang=../../../usr/local/php/pearcmd"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?f=..%252f..%252fetc"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?f=/etc/passwd"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=b&u=file:///etc/hosts"
+    rxresp
+    expect resp.status == 400
+
+    # Delays in other parameters, whatever comes before them.
+    txreq -url "/x?id=sleep(if(1=1,6,0))"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?id=1%7C%7Cpg_sleep(1)"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?uwp_sort_by=display_name,(SELECT+SLEEP(6))_asc"
+    rxresp
+    expect resp.status == 400
+
+    # Template injection in other parameters.
+    txreq -url "/x?cfsPreFill=1&first_name=%7B%7B42776*44414%7D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?media=1&text=%7d%7d%7d%7b%7basync%20async%3dfalse%7d%7d"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?text=%7b%7bgroovy%7d%7dprintln(1)%7b%7b%2fgroovy%7d%7d"
+    rxresp
+    expect resp.status == 400
+
+    # Path traversal encoded twice.
+    txreq -req DELETE -url "/x/%252E%252E%252F%252E%252E%252F%252E%252E%252Fetc%252fpasswd"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x/image%3A%2F%2F..%252fetc%252fpasswd"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/grafana/avatar/1%3Fd%3Dhttp%3A%252F%252Fx%252F..%25252Fx"
+    rxresp
+    expect resp.status == 400
+
+    # SQL injection in the path after an apostrophe.
+    txreq -url "/x/'%20union%20select%20(select%20ID%20from%20SGMSDB.DOMAINS)%2C%20''"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x/%27%20union%20select%20%28select%20ID%20from%20SGMSDB.DOMAINS%20limit%201%29"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x'OR(EXP(~(SELECT*FROM(SELECT(SLEEP(8)))a)))OR'/"
+    rxresp
+    expect resp.status == 400
+
+    # PHP-CGI arguments with a soft hyphen (CVE-2024-4577).
+    txreq -req POST -url "/x?%ADd+cgi.force_redirect%3d0+%ADd+allow_url_include%3d1+%ADd+auto_prepend_file%3dphp://input"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=1&auto_prepend_file=php://input"
     rxresp
     expect resp.status == 400
 } -run

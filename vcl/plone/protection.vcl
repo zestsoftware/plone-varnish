@@ -60,8 +60,8 @@ sub plone_block_junk {
         return (synth(405, "Method Not Allowed"));
     }
 
-    # The rules below look at the path only: a query string may contain
-    # anything a visitor searches for.
+    # The rules on the path come first, those on the query string
+    # (plone_block_junk_query, b_start, sort_on) after them.
     set req.http.x-plone-path = regsub(req.url, "\?.*$", "");
 
     # Invalid UTF-8 (bytes cut out of font files and the like) gives a server
@@ -74,13 +74,23 @@ sub plone_block_junk {
         return (synth(400, "Bad Request"));
     }
 
-    # The path rules, unless the path is in the allow list.
-    if (plone_allow.get(req.http.x-plone-path) == "allow") {
+    # The path rules, unless the path, or the other software that it belongs
+    # to, is in the allow list.
+    call plone_detect_software;
+    if (plone_allow.get(req.http.x-plone-path) == "allow" ||
+        (req.http.x-plone-software &&
+         plone_allow.get("software:" + req.http.x-plone-software) == "allow")) {
         std.log("block_junk:allowed");
+    } elseif (req.http.x-plone-software) {
+        std.log("block_junk:software:" + req.http.x-plone-software);
+        return (synth(404, "Not Found"));
     } else {
         call plone_block_junk_path;
     }
+    unset req.http.x-plone-software;
     unset req.http.x-plone-path;
+
+    call plone_block_junk_query;
 
     # The Zope converter of b_start:int (also URL encoded, b_start%3Aint)
     # gives a server error in Plone for a value that is not an integer
@@ -107,14 +117,126 @@ sub plone_block_junk {
     }
 }
 
+# Other software that scanners look for: one regular expression for each, with
+# all its paths.  A site that has it next to Plone, behind this Varnish, allows
+# it by name in the allow list:
+#
+#     ^software:wordpress$ -> allow
+#
+# In the root only, unless a name is unmistakable.  Names that are also
+# ordinary words (/manager, /exchange, /vpn) need the path below them.
+sub plone_detect_software {
+    unset req.http.x-plone-software;
+    if (req.http.x-plone-path ~ "(?i)/(wp-(admin|content|includes|login|json)|xmlrpc)|^/(wordpress|wp)(/|$)") {
+        set req.http.x-plone-software = "wordpress";
+    } elseif (req.http.x-plone-path ~ "(?i)^/(manager/html|jmx-console)(/|$)") {
+        set req.http.x-plone-software = "tomcat";
+    } elseif (req.http.x-plone-path ~ "(?i)^/nacos/") {
+        set req.http.x-plone-software = "nacos";
+    } elseif (req.http.x-plone-path ~ "(?i)^/druid/(submitlogin$|index\.html$|indexer/)") {
+        set req.http.x-plone-software = "druid";
+    } elseif (req.http.x-plone-path ~ "(?i)^/(v[23]/api-docs(/|$)|openapi\.json$|swagger(-ui)?(/|$|\.(json|js|html)$))") {
+        set req.http.x-plone-software = "swagger";
+    } elseif (req.http.x-plone-path ~ "(?i)^/graphql(/|$)") {
+        set req.http.x-plone-software = "graphql";
+    } elseif (req.http.x-plone-path ~ "(?i)^/(index|login)\.(action|do)$") {
+        set req.http.x-plone-software = "struts";
+    } elseif (req.http.x-plone-path ~ "(?i)^/(goform|boaform|gponform)/") {
+        set req.http.x-plone-software = "router";
+    } elseif (req.http.x-plone-path ~ "(?i)^/owa(/|$)") {
+        set req.http.x-plone-software = "exchange";
+    } elseif (req.http.x-plone-path ~ "(?i)^/(global-protect/(login\.esp$|portal/)|(\+|%2b)cscoe(\+|%2b)/)") {
+        set req.http.x-plone-software = "vpn";
+    } elseif (req.http.x-plone-path ~ "(?i)^/umbraco/") {
+        set req.http.x-plone-software = "umbraco";
+    } elseif (req.http.x-plone-path ~ "(?i)^/sitecore/(shell|api)/") {
+        set req.http.x-plone-software = "sitecore";
+    } elseif (req.http.x-plone-path ~ "(?i)^/(containers|images)/json$") {
+        set req.http.x-plone-software = "docker";
+    } elseif (req.http.x-plone-path ~ "^/(_search|_all_dbs|_cat)(/|$)") {
+        set req.http.x-plone-software = "elasticsearch";
+    }
+}
+
+# Attacks in the query string, also URL encoded (twice).  A false positive can
+# be allowed for a path, with query: before it:
+#
+#     ^query:/formulas$ -> allow
+#
+# The patterns look anywhere in x-plone-query (the query string) or
+# x-plone-params (the same without SearchableText).  Don't match on req.url
+# with "\?.*" or "[?&][^&]*" before a pattern: that starts again at each ? or &,
+# which takes half a second for a URL with 7000 question marks, and a long URL
+# reaches pcre2_match_limit, a 503.
+sub plone_block_junk_query {
+    unset req.http.x-plone-attack;
+    if (req.url !~ "\?") {
+        return;
+    }
+    set req.http.x-plone-query = regsub(req.url, "^[^?]*\?", "");
+    set req.http.x-plone-params = regsuball(req.http.x-plone-query, "(?i)(^|&)SearchableText=[^&]*", "");
+
+    # The syntax of an attack, also in SearchableText.  Not the words: a visitor
+    # may search for "union select", "sleep (children)" or "<script>".
+    # - SQL: union select with a value after it, a delay in an expression,
+    #   functions that leak data in an error, a quote with or 1=1;
+    # - script: a tag with an event handler, or a script that calls something;
+    # - a lookup of Log4j, and control characters (not tab and line ends, which
+    #   come along when text is pasted).
+    # Invalid UTF-8 is fine here: old links have searches in Latin-1.
+    if (req.http.x-plone-query ~ "(?i)(\b|%[0-9a-f]{2})union(\s|\+|%20|/\*\*/)+(all(\s|\+|%20|/\*\*/)+)?select(\s|\+|%20|/\*\*/)+([0-9*]+(,|%2c)|null(,|%2c)|'|%27|[a-z_]+(\(|%28)|(\(|%28)select)" ||
+        req.http.x-plone-query ~ "(?i)(select|and|or|if|[(,;'*/]|%2[789ac]|%3b)(\+|%20|\(|%28)*(pg_)?sleep(\(|%28)[0-9]+(\)|%29)" ||
+        req.http.x-plone-query ~ "(?i)(waitfor(\+|%20)+delay(\+|%20)+('|%27)|(extractvalue|updatexml)(\(|%28)[^&]*(,|%2c))" ||
+        req.http.x-plone-query ~ "(?i)('|%27)(\+|%20)*(or|and)(\+|%20)+('|%27)?([0-9]+)('|%27)?(=|%3d)('|%27)?[0-9]" ||
+        req.http.x-plone-query ~ "(?i)(<|%(25)?3c)(svg|img|iframe|body)(/|%2f|\+|%20)[^&]{0,100}on(load|error)(=|%3d)" ||
+        req.http.x-plone-query ~ "(?i)(<|%(25)?3c)script[^&]{0,100}(alert|confirm|prompt|eval)(\(|%28)" ||
+        req.http.x-plone-query ~ "(?i)(\$|%24)(\{|%7b)jndi(:|%3a)" ||
+        req.http.x-plone-query ~ "(?i)%(0[0-8bcef]|1[0-9a-f]|7f)") {
+        set req.http.x-plone-attack = "query-attack";
+    }
+
+    # More attacks, in every parameter but SearchableText, where a visitor may
+    # search for such text:
+    # - SQL: a delay whatever comes before it (sleep(if(1=1,6,0)), ||pg_sleep(1));
+    # - template injection: {{7*7}} and {{groovy}} or {{async}} blocks;
+    # - PHP-CGI arguments (CVE-2024-4577): a parameter name that starts with an
+    #   encoded soft hyphen, allow_url_include and auto_prepend_file.
+    if (req.http.x-plone-params ~ "(?i)(pg_)?sleep(\(|%28)(\+|%20)*([0-9]+(\+|%20)*(\)|%29)|if(\(|%28))" ||
+        req.http.x-plone-params ~ "(?i)((\{|%7b){2}(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d){2}|(\{|%7b){2}(groovy|async)\b)" ||
+        req.http.x-plone-params ~ "(?i)(^|&)%ad[a-z]|(allow_url_include|auto_prepend_file)(=|%3d)") {
+        set req.http.x-plone-attack = "query-attack";
+    }
+
+    # Path traversal and files of the server, in any other parameter: a visitor
+    # may search for ../../etc/passwd.
+    if (req.http.x-plone-params ~ "(?i)((\.|%(25)?2e){2}(/|\\|%(25)?(2f|5c))){2}" ||
+        req.http.x-plone-params ~ "(?i)((/|%(25)?2f)etc(/|%(25)?2f)+passwd|(=|/|\\|%(25)?(2f|5c))win\.ini|=file(:|%3a)(/|%2f){2})") {
+        set req.http.x-plone-attack = "query-files";
+    }
+    unset req.http.x-plone-query;
+    unset req.http.x-plone-params;
+
+    if (req.http.x-plone-attack) {
+        if (plone_allow.get("query:" + regsub(req.url, "\?.*$", "")) != "allow") {
+            std.log("block_junk:" + req.http.x-plone-attack);
+            return (synth(400, "Bad Request"));
+        }
+        std.log("block_junk:allowed");
+        unset req.http.x-plone-attack;
+    }
+}
+
 # The rules on req.http.x-plone-path that the allow list can switch off: the
 # ones where an editor's content can look like a scan.
 sub plone_block_junk_path {
-    # Path traversal, and characters that are never in the path of a Plone
-    # site: quotes, <>, backslash, {}, |, ^, backtick, NUL (raw or encoded),
-    # and == or && from JavaScript cut out of the bundles.  This includes
-    # links scraped from the JSON in Volto's pages, with escaped slashes.
-    if (req.http.x-plone-path ~ "(?i)(\.|%2e){2}(/|%2f|\\|%5c|$)|etc(/|%2f)passwd" ||
+    # Path traversal (also encoded twice, %252e%252e%252f), SQL injection
+    # after an apostrophe (union select, sleep(8): a Plone id has neither),
+    # and characters that are never in the path of a Plone site: double
+    # quotes, <>, backslash, {}, |, ^, backtick, NUL (raw or encoded), and ==
+    # or && from JavaScript cut out of the bundles.  This includes links
+    # scraped from the JSON in Volto's pages, with escaped slashes.
+    if (req.http.x-plone-path ~ "(?i)(\.|%2e){2}(/|%2f|\\|%5c|$)|(\.|%(25)+2e){2}%(25)+(2f|5c)|etc(/|%(25)*2f)passwd" ||
+        req.http.x-plone-path ~ "(?i)('|%27)[^/]{0,40}(union(\+|%20|/\*\*/)+(all(\+|%20)+)?select(\+|%20|\(|%28)|sleep(\(|%28)[0-9])" ||
         req.http.x-plone-path ~ "(?i)[\x22<>\\^`{|}]|%(00|22|3c|3e|5c|5e|60|7b|7c|7d)|==|&&") {
         std.log("block_junk:characters");
         return (synth(400, "Bad Request"));
@@ -140,7 +262,6 @@ sub plone_block_junk_path {
         req.http.x-plone-path ~ "(?i)\.(php[0-9]?|phtml|asp|aspx|asax|asa|axd|jsp|cgi|env|ini|cfg|inc|sql|bak|old|orig|save|swp|ya?ml|toml|lock|tf|tfstate(\.backup)?|tfvars|pem|enc|gradle|properties|log|t?osf|ss[0-9]{2})(/|$)" ||
         req.http.x-plone-path ~ "[^/]~(/|$)" ||
         req.http.x-plone-path ~ "(?i)/(node_modules|phpinfo|cgi-bin|_ignition|@fs|storage/logs|var/log)(/|$)" ||
-        req.http.x-plone-path ~ "(?i)/(wp-(admin|content|includes|login|json)|xmlrpc)" ||
         req.http.x-plone-path ~ "(?i)/((local_)?settings(_local)?|config|wsgi|manage)\.py$" ||
         req.http.x-plone-path ~ "(?i)/(id_(rsa|dsa|ecdsa|ed25519)|master\.key|secret_token\.rb|(aws-)?credentials(\.[a-z]+)?|appsettings\.[^/]*\.json|postman(_collection)?\.json)$") {
         std.log("block_junk:scan");

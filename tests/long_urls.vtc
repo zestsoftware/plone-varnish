@@ -1,0 +1,100 @@
+varnishtest "plone_block_junk: long URLs are no work, and no 503"
+
+# A pattern that starts again at each character takes seconds for the URLs of
+# c2, and reaches pcre2_match_limit (a 503) for those of c1.
+
+server s1 {
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref -p http_req_hdr_len=40k -p http_req_size=64k -p workspace_client=256k" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+# As long as Varnish allows by default (8 kB for a line).
+client c1 {
+    txreq -url "/x?${string,repeat,7000,?}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?${string,repeat,3500,?a}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?${string,repeat,7000,&}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?${string,repeat,1750,a=b&}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=${string,repeat,7000,a}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=${string,repeat,7000,+}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=${string,repeat,2333,%20}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=${string,repeat,2333,%7b}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=${string,repeat,7000,(}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=${string,repeat,7000,'}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=${string,repeat,3500,.a}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=${string,repeat,7000,/}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=${string,repeat,1000,<script}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=${string,repeat,1166,sleep(}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=${string,repeat,1166,union+}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=${string,repeat,1166,plone+}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=${string,repeat,118,%7B%22i%22%3A%22UID%22%2C%22v%22%3A%5B%228f2c1d%22%5D%7D%2C}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/${string,repeat,7000,a}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/${string,repeat,3500,'a}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/${string,repeat,1400,%2525}"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# Four times as long: 16 times the work when it is not linear.
+client c2 {
+    timeout 2
+    txreq -url "/x?${string,repeat,30000,?}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?${string,repeat,15000,?a}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?${string,repeat,30000,&}"
+    rxresp
+    expect resp.status == 200
+} -run

@@ -1,3 +1,5 @@
 (?i)^/backup\.zip$ -> allow
 ^/projects/a,b,c,d$ -> allow
 ^/other\.php$ -> deny
+^software:umbraco$ -> allow
+^query:/formulas$ -> allow

@@ -3,6 +3,23 @@
 ## 1.2.4 (unreleased)
 
 
+- `plone_block_junk` rejects more attacks with a 400: path traversal
+  encoded twice (`%252e%252e%252f`) and SQL injection after an apostrophe in
+  the path (`block_junk:characters`); and in every parameter but
+  `SearchableText` time-based SQL injection that the existing rule missed
+  (`sleep(if(1=1,6,0))`, `||pg_sleep(1)`), template injection (`{{7*7}}`,
+  `{{groovy}}`) and PHP-CGI argument injection (CVE-2024-4577)
+  (`block_junk:query-attack`).  A parameter other than `SearchableText`
+  that really holds such text, such as `sleep(8)`, is now rejected too.
+- `plone_block_junk` answers requests for other software (WordPress, Tomcat,
+  Swagger, routers, ...) with one rule for each, logged as
+  `block_junk:software:<name>`.  A site that has WordPress next to Plone
+  allows it with `^software:wordpress$ -> allow` in the allow list.
+- `plone_block_junk` rejects attacks in the query string: SQL injection,
+  scripts, Log4j lookups and control characters in every parameter, path
+  traversal and files of the server in every parameter but `SearchableText`.
+  For a false positive, `^query:/path$ -> allow` in the allow list skips these
+  rules for a path.
 - An allow list for false positives of `plone_block_junk`: paths in
   `/etc/varnish/allow/plone.rules` (a regular expression per line, followed
   by `-> allow`) skip the rules on the path.  Varnish rereads the file every
