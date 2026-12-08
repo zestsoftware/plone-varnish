@@ -86,7 +86,7 @@ only, so nobody can skip Varnish:
 ```yaml
 services:
   traefik:
-    image: traefik:v3.7
+    image: traefik:v3.8
     command:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
@@ -116,7 +116,7 @@ services:
       - traefik.http.routers.rt-public.service=svc-varnish
 
   frontend:
-    image: plone/plone-frontend:19.8.2
+    image: plone/plone-frontend:19.8.3
     environment:
       RAZZLE_INTERNAL_API_PATH: http://backend:8080/Plone
     labels:
