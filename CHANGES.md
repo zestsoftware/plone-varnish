@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.1 (unreleased)
+## 1.3.1 (2026-12-09)
 
 
 - `plone_block_junk` answers the ZMI (`manage`, `manage_main` and the other
