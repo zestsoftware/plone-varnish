@@ -50,6 +50,11 @@ varnish v1 -vcl+backend {
     sub plone_strip_proxies { call plone_strip_proxy; }
     acl plone_purge { "127.0.0.1"; }
 
+    # For the caching of /ClassicUI below; classic_ui.vtc tests the switch.
+    sub vcl_init {
+        var.global_set("plone_classic_ui", "allow");
+    }
+
     sub vcl_recv {
         call plone_detect_client_ip;
         call plone_block_junk;

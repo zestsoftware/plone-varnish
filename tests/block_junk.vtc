@@ -54,6 +54,58 @@ client c1 {
     txreq -url "/news/item/image.jpg/@@images/image/preview"
     rxresp
     expect resp.status == 200
+    # Pages with names like system objects, in another case, or deeper in
+    # their name; Plone's own manage- views; :action of Plone's portlet forms.
+    txreq -url "/contact/mailhost"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/docs/portal_report.pdf"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/docs/my_portal_catalog"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@manage-portlets?%3Aaction=%2B%2Bcontextportlets%2B%2Bplone.leftcolumn%2F%2B%2Fportlets.Navigation"
+    rxresp
+    expect resp.status == 200
+    # Views of Classic UI on system objects, in the root of the site.
+    txreq -url "/acl_users/credentials_cookie_auth/require_login?came_from=/private"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/ClassicUI/acl_users/credentials_cookie_auth/require_login"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/portal_actions/object/history/@@action-form"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/portal_registry"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/ClassicUI/portal_registry/edit/plone.app.querystring.field.path.title"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/portal_registry/@@configuration_registry_export_xml"
+    rxresp
+    expect resp.status == 200
+    # The traceback as text in the Errors control panel.
+    txreq -url "/error_log/getLogEntryAsText?id=1733761234.560.951234"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/ClassicUI/error_log/getLogEntryAsText?id=1733.81"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@manage-portlets"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/manager-report"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=portal_catalog%3Amethod"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?Subject%3Alist=%C3%A9t%C3%A9&came_from=/portal_setup"
+    rxresp
+    expect resp.status == 200
     # Uploads deeper in the site, with extensions that are blocked in the root.
     txreq -url "/documents/report.zip"
     rxresp
@@ -627,6 +679,110 @@ client c2 {
     rxresp
     expect resp.status == 400
     txreq -url "/x?a=1&auto_prepend_file=php://input"
+    rxresp
+    expect resp.status == 400
+
+    # The tools of Plone and the system objects of Zope, also through
+    # acquisition below a page, and through Volto's API.
+    txreq -url "/portal_setup/manage_importSteps"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/portal_catalog"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++/portal_skins/custom/manage_main"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/source_users/getUsers"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/x/MailHost/manage_main"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/virtual_hosting"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/Control_Panel/Database/main/manage_pack"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/error_log/getLogEntries"
+    rxresp
+    expect resp.status == 404
+    # ... with anything else in the query string, or below a page.
+    txreq -url "/error_log/getLogEntryAsText?id=1733.81&x=1"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/error_log/getLogEntryAsText?id=../x"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/error_log/getLogEntryAsText?id="
+    rxresp
+    expect resp.status == 404
+    txreq -url "/error_log/getLogEntryAsText"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/error_log/getLogEntryAsText?id=1733.81"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/error_log/manage_main?id=1733.81"
+    rxresp
+    expect resp.status == 404
+    # The views of Classic UI on them only in the root, not below a page.
+    txreq -url "/news/acl_users/credentials_cookie_auth/require_login"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/portal_registry"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/portal_registry/manage_main"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/portal_actions/object/history/manage_main"
+    rxresp
+    expect resp.status == 404
+
+    # The ZMI, in the root and below a page.
+    txreq -url "/manage"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/manage_main"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/item/manage_workspace"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ClassicUI/manage_main"
+    rxresp
+    expect resp.status == 404
+
+    # The same with letters or _ URL encoded, which Zope decodes.
+    txreq -url "/%70ortal_setup/x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/portal%5Fskins"
+    rxresp
+    expect resp.status == 400
+
+    # :method and :action in the query string, which Zope adds to the path.
+    txreq -url "/?portal_setup/manage_doImport:method=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/news?x=1&acl_users%2Fmanage_main%3Amethod=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?%3Aaction=acl_users/manage_main"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?:default_method=/portal_catalog/searchResults"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?:action=%70ortal_setup"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?manage_main:method=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?portal_setup:%6Dethod=1"
     rxresp
     expect resp.status == 400
 } -run
