@@ -1,0 +1,76 @@
+varnishtest "plone_volto_recv: /ClassicUI blocked by default, allowed from vcl_init"
+
+server s1 {
+} -start
+
+# Without the switch: blocked, only /ClassicUI itself.
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+    include "plone/volto.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call plone_volto_recv;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+client c1 {
+    txreq -url "/ClassicUI"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ClassicUI/news/folder_contents"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ClassicUI?x=1"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ClassicUIx"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/ClassicUI"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# Allowed in vcl_init: through, but the ZMI and the tools stay blocked.
+varnish v2 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+    include "plone/volto.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_classic_ui", "allow");
+    }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call plone_volto_recv;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+client c2 -connect ${v2_sock} {
+    txreq -url "/ClassicUI/news/folder_contents"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/ClassicUI/manage_main"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ClassicUI/portal_setup"
+    rxresp
+    expect resp.status == 404
+} -run

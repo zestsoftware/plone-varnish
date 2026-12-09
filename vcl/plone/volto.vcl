@@ -13,8 +13,25 @@ vcl 4.1;
 
 import cookie;
 import header;
+import std;
+import var;
 
 sub plone_volto_recv {
+    # /ClassicUI, the Classic UI of Plone next to Volto: a 404 unless the site
+    # allows it in its own vcl_init, which runs when the VCL is loaded, so no
+    # request can change it:
+    #
+    #     sub vcl_init {
+    #         var.global_set("plone_classic_ui", "allow");
+    #     }
+    #
+    # The ZMI and Plone's tools stay blocked below it (plone_block_junk).
+    if (req.url ~ "^/ClassicUI(/|\?|$)" &&
+        var.global_get("plone_classic_ui") != "allow") {
+        std.log("block_junk:classic-ui");
+        return (synth(404, "Not Found"));
+    }
+
     # Volto's build (JavaScript, CSS, fonts, with a hash in the name) is the
     # same for everybody: from the cache, also for logged in users.
     if (req.url ~ "^/static/" && (req.method == "GET" || req.method == "HEAD")) {

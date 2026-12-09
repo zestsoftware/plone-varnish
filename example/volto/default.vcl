@@ -46,6 +46,12 @@ acl plone_purge {
     "172.31.231.0"/24;
 }
 
+# Access to /ClassicUI, the Classic UI of Plone: "block" (a 404) or "allow".
+# The ZMI and Plone's tools stay blocked either way.
+sub vcl_init {
+    var.global_set("plone_classic_ui", "block");
+}
+
 sub vcl_recv {
     set req.backend_hint = traefik;
     call plone_detect_client_ip;

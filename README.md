@@ -35,6 +35,11 @@ new rules.
   `node_modules`, `/etc/passwd`, private keys, the login pages of other
   software: answered by Varnish, never by Plone.  Of 2,257 scanner requests
   in one day on a production site, Varnish answered 1,753 itself.
+- ✅ **Hides the ZMI and Plone's tools.**  `manage_main`, `portal_setup`,
+  `acl_users`, `MailHost` and the other system objects, where security
+  hotfixes keep closing holes, get a 404, also below a page and with
+  `:method` in the query string.  Use the ZMI through the backend itself.
+  Volto's `/ClassicUI` is blocked too, unless one line allows it.
 - ✅ **Rejects requests that crash Plone.**  Invalid UTF-8, path traversal, a
   `b_start` that is not one number, and a `sort_on` that is not an index name
   get a 400, not a server error.
@@ -184,6 +189,11 @@ sub plone_strip_proxies {
 acl plone_purge {
     "localhost";
     "172.31.231.0"/24;
+}
+
+# Access to /ClassicUI: "block" (a 404) or "allow".  Volto only.
+sub vcl_init {
+    var.global_set("plone_classic_ui", "block");
 }
 
 sub vcl_recv {

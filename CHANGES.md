@@ -3,6 +3,26 @@
 ## 1.3.1 (unreleased)
 
 
+- `plone_block_junk` answers the ZMI (`manage`, `manage_main` and the other
+  `manage_` methods) and the tools of Plone and system objects of Zope
+  (`portal_*`, `acl_users`, `MailHost`, `error_log`, `virtual_hosting`,
+  `Control_Panel`, ...) with a 404, also through acquisition below a page
+  (`/news/portal_catalog`) (`block_junk:system`), and with a 400 when they are
+  reached with `:method` or `:action` in the query string
+  (`block_junk:query-system`).  Letters, digits and `_` URL encoded in the
+  path or in a parameter name get a 400 (`block_junk:encoded`), so
+  `/%70ortal_skins` doesn't get past.  Use the ZMI through the backend
+  itself, not through Varnish.  What Classic UI uses on them stays, in the
+  root of the site only: the redirect to the login form (`require_login`)
+  and the control panels Actions and Configuration Registry, and the
+  traceback as text in the Errors control panel
+  (`/error_log/getLogEntryAsText?id=<entry>` and nothing else).
+  [#25](https://github.com/zestsoftware/plone-varnish/issues/25)
+- `plone_volto_recv` answers `/ClassicUI` with a 404
+  (`block_junk:classic-ui`), unless the site allows it with
+  `var.global_set("plone_classic_ui", "allow");` in its `vcl_init`.  The
+  Volto example has that line, set to `"block"`.
+  [#25](https://github.com/zestsoftware/plone-varnish/issues/25)
 - README: link to the log test, which shows what plone-varnish would block in
   your own access log.
 

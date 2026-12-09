@@ -29,6 +29,12 @@ client c1 {
     txreq -url "/x?${string,repeat,3500,?a}"
     rxresp
     expect resp.status == 200
+    txreq -url "/x?a:method=${string,repeat,3500,/a}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?${string,repeat,2333,%25}%41=1"
+    rxresp
+    expect resp.status == 400
     txreq -url "/x?${string,repeat,7000,&}"
     rxresp
     expect resp.status == 200

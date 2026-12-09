@@ -213,6 +213,22 @@ sub plone_block_junk_query {
         req.http.x-plone-params ~ "(?i)((/|%(25)?2f)etc(/|%(25)?2f)+passwd|(=|/|\\|%(25)?(2f|5c))win\.ini|=file(:|%3a)(/|%2f){2})") {
         set req.http.x-plone-attack = "query-files";
     }
+
+    # :method or :action in a parameter name makes Zope publish what the
+    # parameter names, after the path: /?portal_setup/manage_doImport:method=1
+    # and /?:action=acl_users/manage_main.  Plone itself only has buttons with
+    # :action in forms, for portlets and content rules.  Blocked, in every
+    # parameter but SearchableText: such a marker together with a system object
+    # of plone_block_junk_path (the same list),
+    # or with a letter, digit or _ URL encoded; and in the whole query string a
+    # parameter name with one encoded, which would hide the marker.  Simple
+    # scans or atomic groups only: a long query string must not backtrack.
+    if (req.http.x-plone-params ~ "(:|%3[aA])(default_)?(method|action)(=|&|$|:|%3[aA])" &&
+        (req.http.x-plone-params ~ "(^|[&=/:]|%2[fF]|%3[aAdD])(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|:|=|&|$|%2[fF]|%3[aAdD])" ||
+         req.http.x-plone-params ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") ||
+        req.http.x-plone-query ~ "(?i)(^|&)(?>[^&=%]*+(%(?!(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
+        set req.http.x-plone-attack = "query-system";
+    }
     unset req.http.x-plone-query;
     unset req.http.x-plone-params;
 
@@ -275,6 +291,36 @@ sub plone_block_junk_path {
         req.http.x-plone-path ~ "(?i)^/(autodiscover/|remote/login|rest/applinks/|server-(status|info)|telescope|webui/|sdk$|odinhttpcall|config/[^/]*\.json$|actuator(/|$)|solr/|geoserver/|evox/|developmentserver/|v2/_catalog|api/v1/namespaces/|app/etc/local\.xml$|debug/default/view|ipfs/)") {
         std.log("block_junk:scan-root");
         return (synth(404, "Not Found"));
+    }
+
+    # The tools of Plone and the system objects of Zope (those in the root of a
+    # Plone 6.2 site and of Zope), and the ZMI (manage, manage_main and the
+    # other manage_ methods): never on a public host.  Through acquisition Zope
+    # finds them below every page too (/news/portal_catalog), also below
+    # /ClassicUI.  Volto never sends a visitor there, and security hotfixes
+    # keep closing holes in them.  Use the ZMI through the backend itself (an
+    # SSH tunnel to the Zope port).  Names are case sensitive in Zope:
+    # /contact/mailhost can be a page.  The same list is in
+    # plone_block_junk_query.
+    #
+    # Classic UI uses a few views on them, only in the root of the site (or of
+    # /ClassicUI), and those stay: the redirect to the login form when a page
+    # needs a login (require_login), and the control panels Actions
+    # (@@action-form) and Configuration Registry (portal_registry), which need
+    # the Manager role.  And the traceback as text in the Errors control panel:
+    # that one URL, with only the id of an entry (digits and dots).
+    if (req.http.x-plone-path ~ "/(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|$)" &&
+        req.http.x-plone-path !~ "^(/ClassicUI)?/(acl_users/credentials_cookie_auth/require_login|portal_actions/[^/]+/[^/]+/@@action-form|portal_registry(/(@@)?(configuration_registry|configuration_registry_export_xml|delete-record)|/edit/[^/]+)?)$" &&
+        req.url !~ "^(/ClassicUI)?/error_log/getLogEntryAsText\?id=[0-9.]+$") {
+        std.log("block_junk:system");
+        return (synth(404, "Not Found"));
+    }
+
+    # Letters, digits and _ URL encoded.  Browsers, Plone and Volto never
+    # encode them, and Zope decodes them: /%70ortal_skins is /portal_skins.
+    if (req.http.x-plone-path ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
+        std.log("block_junk:encoded");
+        return (synth(400, "Bad Request"));
     }
 }
 
