@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.2 (unreleased)
+## 1.3.2 (2026-12-11)
 
 
 - `plone_block_junk` answers more scanners and attacks without Plone.  404 for
