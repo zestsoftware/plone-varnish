@@ -285,10 +285,13 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   at the path, and in the query string at `b_start` and `sort_on`, which Plone
   itself parses, and at the syntax of attacks.
   - 400: invalid UTF-8 (a server error in Zope), path traversal (also
-    encoded twice, `%252e%252e%252f`), SQL injection after an apostrophe in
-    the path (`'%20union%20select`, `'OR(SLEEP(8))`), characters
-    that are never in a Plone path (quotes, `<>`, backslash, `{}`, `|`, `==`,
-    `&&`: JavaScript and escaped JSON cut out of bundles and Volto pages), a
+    encoded twice, `%252e%252e%252f` or `%252e%252e/`), SQL injection after
+    an apostrophe in the path (`'%20union%20select`, `'OR(SLEEP(8))`),
+    characters that are never in a Plone path (quotes, `<>`, backslash, `{}`,
+    `|`, `==`, `&&`: JavaScript and escaped JSON cut out of bundles and Volto
+    pages; encoded control characters such as the line breaks `%0D%0A` of
+    header injection), SQL delays, `union select` and Log4j lookups in the
+    user agent, a
     `b_start:int` that is not an integer, `b_start` given more than once or as
     a list (`b_start:int:list`), and a `sort_on` with anything but letters,
     digits and `_` (SQL injection).
@@ -296,9 +299,10 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     Log4j lookups, control characters), also in `SearchableText`; path
     traversal, `/etc/passwd`, `win.ini`, `file://`, any delay such as
     `sleep(if(...))` or `||pg_sleep(1)`, template injection (`{{7*7}}`,
-    `{{groovy}}`) and PHP-CGI arguments (CVE-2024-4577: a soft hyphen
+    `{{groovy}}`), PHP-CGI arguments (CVE-2024-4577: a soft hyphen
     `%AD` starting a parameter name, `allow_url_include`,
-    `auto_prepend_file`) in every other parameter.  Visitors can search for
+    `auto_prepend_file`) and shell commands (`|id`, `;wget`, `$(curl ...)`)
+    in every other parameter.  Visitors can search for
     words that attacks use too, such as `union select`, `<script>` or
     `../../etc/passwd`.
   - 404 anywhere: segments starting with a dot, also encoded as `%2e` (except
@@ -314,17 +318,21 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     APIs of other software (container registries, Kubernetes, Magento, Yii
     debug, IPFS).  Deeper in the site such files may be uploads by editors.
   - 404 for other software that scanners look for, each with its own name:
-    `wordpress`, `tomcat` (and JBoss), `nacos`, `druid`, `swagger`, `graphql`,
-    `struts` (`/index.do`, `/login.action`), `router`, `exchange`, `vpn`,
-    `umbraco`, `sitecore`, `docker`, `elasticsearch`.
+    `wordpress`, `tomcat` (and JBoss), `nacos`, `druid`, `swagger`, `graphql`
+    (and GraphiQL), `struts` (`/index.do`, `/login.action`), `router`,
+    `exchange`, `vpn`, `umbraco`, `sitecore`, `docker`, `elasticsearch`,
+    `pprof` (Go's `/debug/pprof`), `jenkins` (and Hudson), `sharepoint` (and
+    FrontPage), `grafana`, `phpmyadmin`, `adminer`.
   - 405 for CONNECT, TRACE and TRACK; 403 for truncated scraper user agents
-    (cut off after the platform, or after `AppleWebKit/537.36`).
+    (cut off after the platform, or after `AppleWebKit/537.36`) and the
+    Censys scanner.
 
   Not blocked, because a Plone site may have such content: names like
   `test`, `api`, `status`, `health`, `info`, `version`, `mcp`.  The rate limit
   takes care of scanners that try those.
 
-  Each blocked request logs the rule that blocked it (`user-agent`, `method`,
+  Each blocked request logs the rule that blocked it (`user-agent`,
+  `ua-attack`, `method`,
   `utf-8`, `characters`, `not-a-url`, `scan`, `scan-root`, `software:<name>`,
   `query-attack`, `query-files`, `b_start`, `sort_on`):
 

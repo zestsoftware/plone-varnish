@@ -51,6 +51,18 @@ sub plone_block_junk {
         std.log("block_junk:user-agent");
         return (synth(403, "Forbidden"));
     }
+    # The Censys scanner: not a search engine, it brings no visitors.
+    if (req.http.User-Agent ~ "CensysInspect/") {
+        std.log("block_junk:user-agent");
+        return (synth(403, "Forbidden"));
+    }
+    # The syntax of an attack in the user agent: an SQL delay (sleep(8),
+    # pg_sleep(1), waitfor delay '...'), union select, a Log4j lookup.  No
+    # browser or crawler sends that.
+    if (req.http.User-Agent ~ "(?i)\b(pg_)?sleep\s{0,5}\(\s{0,5}[0-9]+\s{0,5}\)|\bunion\s{1,10}(all\s{1,10})?select\s|waitfor\s{1,10}delay\s{1,10}'|\$\{jndi:") {
+        std.log("block_junk:ua-attack");
+        return (synth(400, "Bad Request"));
+    }
 
     # Open proxy probes with CONNECT, and TRACE/TRACK.  (An absolute URL,
     # GET http://other.host/path, Varnish itself turns into a path and a
@@ -137,7 +149,7 @@ sub plone_detect_software {
         set req.http.x-plone-software = "druid";
     } elseif (req.http.x-plone-path ~ "(?i)^/(v[23]/api-docs(/|$)|openapi\.json$|swagger(-ui)?(/|$|\.(json|js|html)$))") {
         set req.http.x-plone-software = "swagger";
-    } elseif (req.http.x-plone-path ~ "(?i)^/graphql(/|$)") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/(graphql(/|$)|graphiql(/|$|\.html$)|graphql\.schema$)") {
         set req.http.x-plone-software = "graphql";
     } elseif (req.http.x-plone-path ~ "(?i)^/(index|login)\.(action|do)$") {
         set req.http.x-plone-software = "struts";
@@ -155,6 +167,18 @@ sub plone_detect_software {
         set req.http.x-plone-software = "docker";
     } elseif (req.http.x-plone-path ~ "^/(_search|_all_dbs|_cat)(/|$)") {
         set req.http.x-plone-software = "elasticsearch";
+    } elseif (req.http.x-plone-path ~ "(?i)^/debug/pprof(/|$)") {
+        set req.http.x-plone-software = "pprof";
+    } elseif (req.http.x-plone-path ~ "(?i)^/(jenkins|hudson)/(script(text)?|credentials|api|asynchpeople|systeminfo|computer|configure|jobs?|view/all)(/|$)") {
+        set req.http.x-plone-software = "jenkins";
+    } elseif (req.http.x-plone-path ~ "(?i)^/(_vti_[a-z]+|_layouts)(/|$)") {
+        set req.http.x-plone-software = "sharepoint";
+    } elseif (req.http.x-plone-path ~ "(?i)^/grafana/api/") {
+        set req.http.x-plone-software = "grafana";
+    } elseif (req.http.x-plone-path ~ "(?i)^/phpmyadmin(/|$)") {
+        set req.http.x-plone-software = "phpmyadmin";
+    } elseif (req.http.x-plone-path ~ "(?i)^/adminer(/|$)") {
+        set req.http.x-plone-software = "adminer";
     }
 }
 
@@ -200,10 +224,13 @@ sub plone_block_junk_query {
     # - SQL: a delay whatever comes before it (sleep(if(1=1,6,0)), ||pg_sleep(1));
     # - template injection: {{7*7}} and {{groovy}} or {{async}} blocks;
     # - PHP-CGI arguments (CVE-2024-4577): a parameter name that starts with an
-    #   encoded soft hyphen, allow_url_include and auto_prepend_file.
+    #   encoded soft hyphen, allow_url_include and auto_prepend_file;
+    # - shell commands: a value that starts with a pipe, semicolon, backtick or
+    #   $( and then a command (|id, ;wget, $(curl ...)).
     if (req.http.x-plone-params ~ "(?i)(pg_)?sleep(\(|%28)(\+|%20)*([0-9]+(\+|%20)*(\)|%29)|if(\(|%28))" ||
         req.http.x-plone-params ~ "(?i)((\{|%7b){2}(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d){2}|(\{|%7b){2}(groovy|async)\b)" ||
-        req.http.x-plone-params ~ "(?i)(^|&)%ad[a-z]|(allow_url_include|auto_prepend_file)(=|%3d)") {
+        req.http.x-plone-params ~ "(?i)(^|&)%ad[a-z]|(allow_url_include|auto_prepend_file)(=|%3d)" ||
+        req.http.x-plone-params ~ "(?i)=(\||%7c|;|%3b|`|%60|\$\(|%24%28)(\+|%20){0,5}(id|whoami|uname|cat|wget|curl|ping|nslookup|sh|bash)(\+|%20|&|$|%7c|%3b|%26)") {
         set req.http.x-plone-attack = "query-attack";
     }
 
@@ -245,15 +272,16 @@ sub plone_block_junk_query {
 # The rules on req.http.x-plone-path that the allow list can switch off: the
 # ones where an editor's content can look like a scan.
 sub plone_block_junk_path {
-    # Path traversal (also encoded twice, %252e%252e%252f), SQL injection
-    # after an apostrophe (union select, sleep(8): a Plone id has neither),
-    # and characters that are never in the path of a Plone site: double
-    # quotes, <>, backslash, {}, |, ^, backtick, NUL (raw or encoded), and ==
+    # Path traversal (also encoded twice, %252e%252e%252f or %252e%252e/), SQL
+    # injection after an apostrophe (union select, sleep(8): a Plone id has
+    # neither), and characters that are never in the path of a Plone site:
+    # double quotes, <>, backslash, {}, |, ^, backtick, encoded control
+    # characters (NUL, and line breaks of header injection: %0D%0A), and ==
     # or && from JavaScript cut out of the bundles.  This includes links
     # scraped from the JSON in Volto's pages, with escaped slashes.
-    if (req.http.x-plone-path ~ "(?i)(\.|%2e){2}(/|%2f|\\|%5c|$)|(\.|%(25)+2e){2}%(25)+(2f|5c)|etc(/|%(25)*2f)passwd" ||
+    if (req.http.x-plone-path ~ "(?i)(\.|%(25)*2e){2}(/|\\|%(25)*(2f|5c)|$)|etc(/|%(25)*2f)passwd" ||
         req.http.x-plone-path ~ "(?i)('|%27)[^/]{0,40}(union(\+|%20|/\*\*/)+(all(\+|%20)+)?select(\+|%20|\(|%28)|sleep(\(|%28)[0-9])" ||
-        req.http.x-plone-path ~ "(?i)[\x22<>\\^`{|}]|%(00|22|3c|3e|5c|5e|60|7b|7c|7d)|==|&&") {
+        req.http.x-plone-path ~ "(?i)[\x22<>\\^`{|}]|%(0[0-9a-f]|1[0-9a-f]|22|3c|3e|5c|5e|60|7b|7c|7d|7f)|==|&&") {
         std.log("block_junk:characters");
         return (synth(400, "Bad Request"));
     }
