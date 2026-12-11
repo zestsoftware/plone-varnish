@@ -317,16 +317,21 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   - 404 only in the root: archives, `package.json` and other build files,
     `Makefile` and friends, `*.config.js`, the runtime configuration of
     JavaScript apps (`env.js`, `config.js`, `aws-exports.js`), credential
-    files (`auth.json`, `client_secrets.json`, `env.txt`), the login pages and
-    APIs of other software (container registries, Kubernetes, Magento, Yii
-    debug, IPFS).  Deeper in the site such files may be uploads by editors.
+    files (`auth.json`, `client_secrets.json`, `env.txt`), and paths of
+    software that is not known (`/evox/`, `/odinhttpcall…`).  Deeper in the
+    site such files may be uploads by editors.
   - 404 for other software that scanners look for, each with its own name:
     `wordpress`, `tomcat` (and JBoss), `nacos`, `druid`, `swagger`, `graphql`
     (and GraphiQL), `struts` (`/index.do`, `/login.action`), `router`,
     `exchange`, `vpn`, `umbraco`, `sitecore`, `docker`, `elasticsearch`,
     `pprof` (Go's `/debug/pprof`), `jenkins` (and Hudson), `sharepoint` (and
-    FrontPage), `grafana`, `phpmyadmin`, `adminer`.  The name of an app in
-    the root (`/jenkins`, `/grafana`, `/umbraco`) is blocked by itself, with
+    FrontPage), `grafana`, `phpmyadmin`, `adminer`, `atlassian`
+    (`/rest/applinks/`), `apache` (`/server-status`), `laravel` (Telescope),
+    `vmware` (`/sdk/`), `spring` (`/actuator`), `solr`, `geoserver`, `sap`
+    (`/developmentserver`), `kubernetes`, `magento`, `yii` (debug), `ipfs`;
+    container registries count as `docker`, `/autodiscover` as `exchange`,
+    `/webui/` as `router` and `/remote/login` as `vpn`.  The name of an app in
+    the root (`/jenkins`, `/grafana`, `/solr`) is blocked by itself, with
     all below it; a site with a page of that name allows the software by name
     (see below).  Ordinary words and names (`/manager`, `/exchange`, `/vpn`,
     `/debug`, `/hudson`, `/telescope`, `/sdk`) are blocked only with the

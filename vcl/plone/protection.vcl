@@ -157,17 +157,17 @@ sub plone_detect_software {
         set req.http.x-plone-software = "graphql";
     } elseif (req.http.x-plone-path ~ "(?i)^/(index|login)\.(action|do)$") {
         set req.http.x-plone-software = "struts";
-    } elseif (req.http.x-plone-path ~ "(?i)^/(goform|boaform|gponform)/") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/((goform|boaform|gponform|webui)/)") {
         set req.http.x-plone-software = "router";
-    } elseif (req.http.x-plone-path ~ "(?i)^/owa(/|$)") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/(owa|autodiscover)(/|$)") {
         set req.http.x-plone-software = "exchange";
-    } elseif (req.http.x-plone-path ~ "(?i)^/(global-protect/(login\.esp$|portal/)|(\+|%2b)cscoe(\+|%2b)/)") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/(global-protect/(login\.esp$|portal/)|(\+|%2b)cscoe(\+|%2b)/|remote/login(/|$))") {
         set req.http.x-plone-software = "vpn";
     } elseif (req.http.x-plone-path ~ "(?i)^/umbraco(/|$)") {
         set req.http.x-plone-software = "umbraco";
     } elseif (req.http.x-plone-path ~ "(?i)^/sitecore(/|$)") {
         set req.http.x-plone-software = "sitecore";
-    } elseif (req.http.x-plone-path ~ "(?i)^/(containers|images)/json$") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/((containers|images)/json$|v2/_catalog)") {
         set req.http.x-plone-software = "docker";
     } elseif (req.http.x-plone-path ~ "^/(_search|_all_dbs|_cat)(/|$)") {
         set req.http.x-plone-software = "elasticsearch";
@@ -183,6 +183,32 @@ sub plone_detect_software {
         set req.http.x-plone-software = "phpmyadmin";
     } elseif (req.http.x-plone-path ~ "(?i)^/adminer(/|$)") {
         set req.http.x-plone-software = "adminer";
+    } elseif (req.http.x-plone-path ~ "(?i)^/rest/applinks/") {
+        set req.http.x-plone-software = "atlassian";
+    } elseif (req.http.x-plone-path ~ "(?i)^/server-(status|info)(/|$)") {
+        set req.http.x-plone-software = "apache";
+    } elseif (req.http.x-plone-path ~ "(?i)^/telescope/") {
+        set req.http.x-plone-software = "laravel";
+    } elseif (req.http.x-plone-path ~ "(?i)^/sdk/" ||
+              (req.method == "POST" && req.http.x-plone-path ~ "(?i)^/sdk$")) {
+        # A site may have a page /sdk: only a POST to it is VMware's API.
+        set req.http.x-plone-software = "vmware";
+    } elseif (req.http.x-plone-path ~ "(?i)^/actuator(/|$)") {
+        set req.http.x-plone-software = "spring";
+    } elseif (req.http.x-plone-path ~ "(?i)^/solr(/|$)") {
+        set req.http.x-plone-software = "solr";
+    } elseif (req.http.x-plone-path ~ "(?i)^/geoserver(/|$)") {
+        set req.http.x-plone-software = "geoserver";
+    } elseif (req.http.x-plone-path ~ "(?i)^/developmentserver(/|$)") {
+        set req.http.x-plone-software = "sap";
+    } elseif (req.http.x-plone-path ~ "(?i)^/api/v1/namespaces/") {
+        set req.http.x-plone-software = "kubernetes";
+    } elseif (req.http.x-plone-path ~ "(?i)^/app/etc/local\.xml$") {
+        set req.http.x-plone-software = "magento";
+    } elseif (req.http.x-plone-path ~ "(?i)^/debug/default/view") {
+        set req.http.x-plone-software = "yii";
+    } elseif (req.http.x-plone-path ~ "(?i)^/ipfs(/|$)") {
+        set req.http.x-plone-software = "ipfs";
     }
 }
 
@@ -320,12 +346,11 @@ sub plone_block_junk_path {
     }
 
     # The same, only in the root of the site: here they are scans, deeper in
-    # the site they may be files that editors uploaded.  And the login pages
-    # and APIs of other software (VMware's /sdk only with POST: a site may have
-    # a page /sdk).
+    # the site they may be files that editors uploaded.  And paths that
+    # scanners ask for, of software that is not known (other software is in
+    # plone_detect_software).
     if (req.http.x-plone-path ~ "(?i)^/([^/]*\.(zip|tar|tgz|tar\.gz|rar|7z|py|rb|md|key|crt|db|sqlite3?|config)|(package(-lock)?|composer|tsconfig|jsconfig|angular|vercel|railway|settings|secrets|mix-manifest|appsettings|firebase|app|config)\.json|[^/]*\.config\.(js|ts|mjs|cjs)|(make|rake|cap|gem|pip|proc|vagrant|gulp|grunt|jenkins|brew|docker)file(\.lock|\.js)?|(crossdomain|clientaccesspolicy|phpunit|pom)\.xml|(requirements|build|env|wp-config)\.txt|(client_secrets|auth)\.json|(env|__env|env-config|aws-exports|config)\.js|main\.dart\.js|firebase-messaging-sw\.js|direnv|consul\.kv|env|hnap1|_debugbar)$" ||
-        (req.method == "POST" && req.http.x-plone-path ~ "(?i)^/sdk$") ||
-        req.http.x-plone-path ~ "(?i)^/(autodiscover/|remote/login(/|$)|rest/applinks/|server-(status|info)(/|$)|telescope/|webui/|sdk/|odinhttpcall|config/[^/]*\.json$|actuator(/|$)|solr/|geoserver/|evox/|developmentserver/|v2/_catalog|api/v1/namespaces/|app/etc/local\.xml$|debug/default/view|ipfs/)") {
+        req.http.x-plone-path ~ "(?i)^/(odinhttpcall|config/[^/]*\.json$|evox/)") {
         std.log("block_junk:scan-root");
         return (synth(404, "Not Found"));
     }
