@@ -71,6 +71,9 @@ client c1 {
     expect resp.status == 405
 
     # Software in the allow list: all of its paths, but not other software.
+    txreq -url "/umbraco"
+    rxresp
+    expect resp.status == 200
     txreq -url "/umbraco/management/api/v1/server/status"
     rxresp
     expect resp.status == 200

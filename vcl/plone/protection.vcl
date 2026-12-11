@@ -135,15 +135,17 @@ sub plone_block_junk {
 #
 #     ^software:wordpress$ -> allow
 #
-# In the root only, unless a name is unmistakable.  Names that are also
-# ordinary words (/manager, /exchange, /vpn) need the path below them.
+# In the root only, unless a name is unmistakable.  The name of an app
+# (/jenkins, /grafana) is blocked by itself, with all below it: a site with a
+# page of that name allows the software by name.  Names that are also
+# ordinary words (/manager, /exchange, /vpn, /debug) need the path below them.
 sub plone_detect_software {
     unset req.http.x-plone-software;
     if (req.http.x-plone-path ~ "(?i)/(wp-(admin|content|includes|login|json)|xmlrpc)|^/(wordpress|wp)(/|$)") {
         set req.http.x-plone-software = "wordpress";
     } elseif (req.http.x-plone-path ~ "(?i)^/(manager/html|jmx-console)(/|$)") {
         set req.http.x-plone-software = "tomcat";
-    } elseif (req.http.x-plone-path ~ "(?i)^/nacos/") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/nacos(/|$)") {
         set req.http.x-plone-software = "nacos";
     } elseif (req.http.x-plone-path ~ "(?i)^/druid/(submitlogin$|index\.html$|indexer/)") {
         set req.http.x-plone-software = "druid";
@@ -159,9 +161,9 @@ sub plone_detect_software {
         set req.http.x-plone-software = "exchange";
     } elseif (req.http.x-plone-path ~ "(?i)^/(global-protect/(login\.esp$|portal/)|(\+|%2b)cscoe(\+|%2b)/)") {
         set req.http.x-plone-software = "vpn";
-    } elseif (req.http.x-plone-path ~ "(?i)^/umbraco/") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/umbraco(/|$)") {
         set req.http.x-plone-software = "umbraco";
-    } elseif (req.http.x-plone-path ~ "(?i)^/sitecore/(shell|api)/") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/sitecore(/|$)") {
         set req.http.x-plone-software = "sitecore";
     } elseif (req.http.x-plone-path ~ "(?i)^/(containers|images)/json$") {
         set req.http.x-plone-software = "docker";
@@ -169,11 +171,11 @@ sub plone_detect_software {
         set req.http.x-plone-software = "elasticsearch";
     } elseif (req.http.x-plone-path ~ "(?i)^/debug/pprof(/|$)") {
         set req.http.x-plone-software = "pprof";
-    } elseif (req.http.x-plone-path ~ "(?i)^/(jenkins|hudson)/(script(text)?|credentials|api|asynchpeople|systeminfo|computer|configure|jobs?|view/all)(/|$)") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/(jenkins|hudson)(/|$)") {
         set req.http.x-plone-software = "jenkins";
     } elseif (req.http.x-plone-path ~ "(?i)^/(_vti_[a-z]+|_layouts)(/|$)") {
         set req.http.x-plone-software = "sharepoint";
-    } elseif (req.http.x-plone-path ~ "(?i)^/grafana/api/") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/grafana(/|$)") {
         set req.http.x-plone-software = "grafana";
     } elseif (req.http.x-plone-path ~ "(?i)^/phpmyadmin(/|$)") {
         set req.http.x-plone-software = "phpmyadmin";
@@ -226,11 +228,11 @@ sub plone_block_junk_query {
     # - PHP-CGI arguments (CVE-2024-4577): a parameter name that starts with an
     #   encoded soft hyphen, allow_url_include and auto_prepend_file;
     # - shell commands: a value that starts with a pipe, semicolon, backtick or
-    #   $( and then a command (|id, ;wget, $(curl ...)).
+    #   $( and then a command (|id, ;wget, $(curl ...), $(id), `id`).
     if (req.http.x-plone-params ~ "(?i)(pg_)?sleep(\(|%28)(\+|%20)*([0-9]+(\+|%20)*(\)|%29)|if(\(|%28))" ||
         req.http.x-plone-params ~ "(?i)((\{|%7b){2}(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d){2}|(\{|%7b){2}(groovy|async)\b)" ||
         req.http.x-plone-params ~ "(?i)(^|&)%ad[a-z]|(allow_url_include|auto_prepend_file)(=|%3d)" ||
-        req.http.x-plone-params ~ "(?i)=(\||%7c|;|%3b|`|%60|\$\(|%24%28)(\+|%20){0,5}(id|whoami|uname|cat|wget|curl|ping|nslookup|sh|bash)(\+|%20|&|$|%7c|%3b|%26)") {
+        req.http.x-plone-params ~ "(?i)=(\||%7c|;|%3b|`|%60|\$\(|%24%28)(\+|%20){0,5}(id|whoami|uname|cat|wget|curl|ping|nslookup|sh|bash)(\+|%20|&|$|%7c|%3b|%26|\||;|`|%60|\)|%29)") {
         set req.http.x-plone-attack = "query-attack";
     }
 
