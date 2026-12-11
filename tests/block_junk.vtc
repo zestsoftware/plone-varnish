@@ -310,24 +310,19 @@ client c1 {
     txreq -url "/x/2e2e/notes"
     rxresp
     expect resp.status == 200
-    # Pages with the names of other software, without the paths of that
-    # software below them, or deeper in the site.
+    # Pages with ordinary words that other software uses, without the paths
+    # of that software below them; names of apps deeper in the site or as part
+    # of a longer name.
     txreq -url "/debug"
     rxresp
     expect resp.status == 200
     txreq -url "/debug/pprof-notes"
     rxresp
     expect resp.status == 200
-    txreq -url "/jenkins"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/jenkins/view"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/hudson/scripture"
-    rxresp
-    expect resp.status == 200
     txreq -url "/team/jenkins/api"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/jenkinsfile-tips"
     rxresp
     expect resp.status == 200
     txreq -url "/layouts"
@@ -336,13 +331,13 @@ client c1 {
     txreq -url "/sharepoint-migration"
     rxresp
     expect resp.status == 200
-    txreq -url "/grafana"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/grafana/api"
-    rxresp
-    expect resp.status == 200
     txreq -url "/blog/grafana/api/dashboards"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/grafana-dashboards"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/umbraco"
     rxresp
     expect resp.status == 200
     txreq -url "/phpmyadmin-alternatives"
@@ -382,6 +377,12 @@ client c1 {
     rxresp
     expect resp.status == 200
     txreq -url "/x?sep=;&id=5"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=;idea"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=(id)"
     rxresp
     expect resp.status == 200
     txreq -url "/@@search?SearchableText=|id"
@@ -452,7 +453,7 @@ client c2 {
     txreq -url "/swagger-ui.html%0Apizza:pizza=pizza"
     rxresp
     expect resp.status == 400
-    txreq -url "/sitecore/%3F%0D%0Apizza:pizza=pizza"
+    txreq -url "/ecp/%3F%0D%0Apizza:pizza=pizza"
     rxresp
     expect resp.status == 400
     txreq -url "/vpn/%0d%0apizza:pizza=pizza"
@@ -725,6 +726,18 @@ client c2 {
     txreq -url "/hudson/view/all/"
     rxresp
     expect resp.status == 404
+    txreq -url "/jenkins"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/Jenkins/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/jenkins/view"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/hudson"
+    rxresp
+    expect resp.status == 404
     txreq -req POST -url "/_vti_bin/shtml.dll/_vti_rpc"
     rxresp
     expect resp.status == 404
@@ -744,6 +757,21 @@ client c2 {
     rxresp
     expect resp.status == 404
     txreq -url "/grafana/api/admin/ldap/sync-status"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/grafana"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/grafana/api"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/nacos"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/sitecore"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/sitecore/%3F%0D%0Apizza:pizza=pizza"
     rxresp
     expect resp.status == 404
     txreq -url "/phpmyadmin/"
@@ -847,6 +875,24 @@ client c2 {
     txreq -url "/x?q=%7Cwhoami"
     rxresp
     expect resp.status == 400
+    txreq -url "/x?a=$(id)"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=%24%28id%29"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=`id`"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=%60id%60"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=;id;"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=|id|x"
+    rxresp
+    expect resp.status == 400
 
     # Path traversal encoded twice.
     txreq -req DELETE -url "/x/%252E%252E%252F%252E%252E%252F%252E%252E%252Fetc%252fpasswd"
@@ -855,7 +901,7 @@ client c2 {
     txreq -url "/x/image%3A%2F%2F..%252fetc%252fpasswd"
     rxresp
     expect resp.status == 400
-    txreq -url "/grafana/avatar/1%3Fd%3Dhttp%3A%252F%252Fx%252F..%25252Fx"
+    txreq -url "/avatar/1%3Fd%3Dhttp%3A%252F%252Fx%252F..%25252Fx"
     rxresp
     expect resp.status == 400
 

@@ -3,21 +3,23 @@
 ## 1.3.2 (unreleased)
 
 
-- `plone_block_junk` answers more scanners and attacks without Plone.  404
-  for Go's `/debug/pprof`, the consoles and APIs of Jenkins and Hudson
-  (`/jenkins/script`, `/jenkins/api`, ...), SharePoint and FrontPage
-  (`/_vti_bin`, `/_layouts`), the Grafana API (`/grafana/api/`),
-  phpMyAdmin, Adminer, and GraphiQL and `/graphql.schema`, each logged as
-  `block_junk:software:<name>`; a page named `/jenkins` or `/grafana` stays
-  reachable.  400 for encoded control characters in the path, such as the
-  line breaks `%0D%0A` of header injection, and dots encoded twice before a
-  plain slash (`%252e%252e/`) (`block_junk:characters`); for shell commands
-  at the start of a parameter value other than `SearchableText` (`|id`,
-  `;wget`, `$(curl ...)`) (`block_junk:query-attack`); and for SQL delays,
-  `union select` and Log4j lookups in the user agent
-  (`block_junk:ua-attack`).  403 for the Censys scanner
-  (`block_junk:user-agent`).  A filter parameter whose value starts with a
-  pipe or semicolon and then a word like `cat` or `id` is now rejected too.
+- `plone_block_junk` answers more scanners and attacks without Plone.  404 for
+  Go's `/debug/pprof`, Jenkins and Hudson, SharePoint and FrontPage
+  (`/_vti_bin`, `/_layouts`), Grafana, phpMyAdmin, Adminer, and GraphiQL and
+  `/graphql.schema`, each logged as `block_junk:software:<name>`.  400 for
+  encoded control characters in the path, such as the line breaks `%0D%0A` of
+  header injection, and dots encoded twice before a plain slash
+  (`%252e%252e/`) (`block_junk:characters`); for shell commands at the start
+  of a parameter value other than `SearchableText` (`|id`, `;wget`, `$(id)`,
+  `` `id` ``) (`block_junk:query-attack`); and for SQL delays, `union select`
+  and Log4j lookups in the user agent (`block_junk:ua-attack`).  403 for the
+  Censys scanner (`block_junk:user-agent`).
+- The names of apps in the root are blocked by themselves, with all below
+  them, not only with their paths below them: `/jenkins`, `/hudson`,
+  `/grafana`, `/nacos`, `/umbraco` and `/sitecore` give a 404 unless the
+  site allows the software by name (`^software:jenkins$ -> allow`).
+  Ordinary words (`/manager`, `/exchange`, `/vpn`, `/debug`) still need the
+  path of the software below them.
 
 
 ## 1.3.1 (2026-12-09)

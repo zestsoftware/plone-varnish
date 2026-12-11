@@ -6,10 +6,8 @@
 [![Latest version](https://img.shields.io/github/v/tag/zestsoftware/plone-varnish?sort=semver&label=version)](https://github.com/zestsoftware/plone-varnish/tags)
 [![Image](https://img.shields.io/badge/image-ghcr.io%2Fzestsoftware%2Fplone--varnish-blue?logo=docker&logoColor=white)](https://github.com/zestsoftware/plone-varnish/pkgs/container/plone-varnish)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/zestsoftware/plone-varnish/blob/main/LICENSE.md)
-
 [![Plone 6](https://img.shields.io/badge/Plone-6-0083BE)](https://plone.org)
 [![Classic UI and Volto](https://img.shields.io/badge/Classic%20UI-Volto-0083BE)](https://plone.org)
-
 [![CI](https://github.com/zestsoftware/plone-varnish/actions/workflows/ci.yml/badge.svg)](https://github.com/zestsoftware/plone-varnish/actions/workflows/ci.yml)
 
 </div>
@@ -301,9 +299,9 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     `sleep(if(...))` or `||pg_sleep(1)`, template injection (`{{7*7}}`,
     `{{groovy}}`), PHP-CGI arguments (CVE-2024-4577: a soft hyphen
     `%AD` starting a parameter name, `allow_url_include`,
-    `auto_prepend_file`) and shell commands (`|id`, `;wget`, `$(curl ...)`)
-    in every other parameter.  Visitors can search for
-    words that attacks use too, such as `union select`, `<script>` or
+    `auto_prepend_file`) and shell commands (`|id`, `;wget`, `$(id)`,
+    `` `id` ``) in every other parameter.  Visitors can search for words that
+    attacks use too, such as `union select`, `<script>` or
     `../../etc/passwd`.
   - 404 anywhere: segments starting with a dot, also encoded as `%2e` (except
     `/.well-known/`),
@@ -322,7 +320,11 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     (and GraphiQL), `struts` (`/index.do`, `/login.action`), `router`,
     `exchange`, `vpn`, `umbraco`, `sitecore`, `docker`, `elasticsearch`,
     `pprof` (Go's `/debug/pprof`), `jenkins` (and Hudson), `sharepoint` (and
-    FrontPage), `grafana`, `phpmyadmin`, `adminer`.
+    FrontPage), `grafana`, `phpmyadmin`, `adminer`.  The name of an app in
+    the root (`/jenkins`, `/grafana`, `/umbraco`) is blocked by itself, with
+    all below it; a site with a page of that name allows the software by name
+    (see below).  Ordinary words (`/manager`, `/exchange`, `/vpn`, `/debug`)
+    are blocked only with the paths of that software below them.
   - 405 for CONNECT, TRACE and TRACK; 403 for truncated scraper user agents
     (cut off after the platform, or after `AppleWebKit/537.36`) and the
     Censys scanner.
@@ -354,7 +356,8 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
 
   A site that has one of the other software next to Plone, behind this
   Varnish, allows it by name.  All its paths then skip the rules on the path,
-  so `/wordpress/index.php` works too:
+  so `/wordpress/index.php` works too, and a page `/jenkins` in a Plone site
+  needs `^software:jenkins$ -> allow`:
 
   ```
   ^software:wordpress$ -> allow
