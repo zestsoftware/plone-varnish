@@ -27,6 +27,8 @@ logexpect l1 -v v1 -g request {
     expect * = VCL_Log "^block_junk:scan-root$"
     expect * * ReqURL "^/other\\.php$"
     expect * = VCL_Log "^block_junk:scan$"
+    expect * * ReqURL "^/solr/admin/cores$"
+    expect * = VCL_Log "^block_junk:software:solr$"
 } -start
 
 client c1 {
@@ -53,6 +55,9 @@ client c1 {
     rxresp
     expect resp.status == 404
     txreq -url "/other.php"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/solr/admin/cores"
     rxresp
     expect resp.status == 404
 

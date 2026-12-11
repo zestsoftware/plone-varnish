@@ -402,6 +402,30 @@ client c1 {
     txreq -url "/remote/logins"
     rxresp
     expect resp.status == 200
+    txreq -url "/solar-panels"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/solr"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/maps/geoserver"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/rest"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/restaurants/applinks"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/ipfs-explained"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/webui"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/evox"
+    rxresp
+    expect resp.status == 200
     txreq -url "/blog/xmlrpc-explained"
     rxresp
     expect resp.status == 200
@@ -680,6 +704,42 @@ client c2 {
     rxresp
     expect resp.status == 404
     txreq -url "/ipfs/bafkreicyqcbhpicbos7ev4mrxofwqx6hvvge7pahpta6xuspr44crai5by"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ipfs"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/solr"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/solr/admin/info/system"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/geoserver"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/geoserver/web/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/autodiscover"
+    rxresp
+    expect resp.status == 404
+    txreq -req POST -url "/developmentserver/metadatauploader"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/rest/applinks/1.0/manifest"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/webui/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/evox/about"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/odinhttpcall1700000000?query=x"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/actuator"
     rxresp
     expect resp.status == 404
 
