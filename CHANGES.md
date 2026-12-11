@@ -6,6 +6,25 @@ are news fragments in `news/`, see "Release" in the README.
 
 <!-- towncrier release notes start -->
 
+## 1.3.3 (2026-12-11)
+
+### Breaking changes
+
+- The names of more apps in the root are blocked by themselves, with all below them: `/solr`, `/geoserver`, `/ipfs`, `/autodiscover` and `/developmentserver` give a 404 unless the site allows the software by name (`^software:geoserver$ -> allow`). ([#33](https://github.com/zestsoftware/plone-varnish/issues/33))
+
+### Added
+
+- The other software that `scan-root` blocked is now in `plone_detect_software`, so a site can allow it by name and the log names it as `block_junk:software:<name>`: `apache` (`/server-status`), `atlassian` (`/rest/applinks/`), `docker` (`/v2/_catalog`), `exchange` (`/autodiscover`), `ipfs`, `kubernetes`, `laravel` (`/telescope/`), `magento`, `router` (`/webui/`), `sap` (`/developmentserver`), `solr`, `geoserver`, `spring` (`/actuator`), `vmware` (`/sdk/`, POST `/sdk`), `vpn` (`/remote/login`) and `yii` (`/debug/default/view`). ([#33](https://github.com/zestsoftware/plone-varnish/issues/33))
+
+### Documentation
+
+- `RELEASE_NOTES.md`: what each release means for a site, in plain terms, and what a site has to do before it updates; for every release since 1.0.0. ([#30](https://github.com/zestsoftware/plone-varnish/issues/30))
+
+### Internal
+
+- Changelog entries are news fragments in `news/` (`<issue>.<type>`), which towncrier puts in `CHANGES.md` at release time.  The history in `CHANGES.md` has the same sections, breaking changes first, and links to the issues. ([#30](https://github.com/zestsoftware/plone-varnish/issues/30))
+
+
 ## 1.3.2 (2026-12-11)
 
 ### Breaking changes
