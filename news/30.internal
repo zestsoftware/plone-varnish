@@ -1,0 +1,1 @@
+Changelog entries are news fragments in `news/` (`<issue>.<type>`), which towncrier puts in `CHANGES.md` at release time.  The history in `CHANGES.md` has the same sections, breaking changes first, and links to the issues.

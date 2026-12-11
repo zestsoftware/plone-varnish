@@ -27,6 +27,9 @@ browser; your log is not sent anywhere.  Afterwards you can choose to share the
 suspicious requests that get through, without IP addresses, so they can become
 new rules.
 
+**[What's new](RELEASE_NOTES.md):** what each release changes for your site,
+and what you may have to do before you update.
+
 **Defense**
 
 - ✅ **Stops vulnerability scans.**  `.php`, `wp-login`, `.env`, `.git`,
@@ -577,18 +580,27 @@ builds the image, runs the varnishtest cases in `tests/` and compiles the
 
 ## Release
 
-On an up to date `main`:
+Each change gets a news fragment in `news/`, named after its issue and the
+kind of change: `news/<issue>.<type>`, such as `news/32.bugfix`.  The types
+are `breaking` (a site has to do something), `feature`, `bugfix`,
+`documentation` and `internal`.  One or two sentences in Markdown, for
+maintainers; towncrier adds the link to the issue.
+
+Before a release, add a section to `RELEASE_NOTES.md`: what the release
+means for a site, in plain terms, and what a site has to do.  Then, on an up
+to date `main`:
 
 ```
 make release
 ```
 
-This runs `uvx --from zest.releaser fullrelease`
-([zest.releaser](https://zestreleaser.readthedocs.io/)).  It takes the
-version from `version.txt` (`1.1.0.dev0` becomes `1.1.0`), dates the section
-in `CHANGES.md`, commits, tags (`1.1.0`, no `v`), goes back to development
-(`1.1.1.dev0`, a new changelog section) and pushes.  This is no Python
-package, so it builds and uploads nothing.
+This runs `uvx --from zest.releaser --with zestreleaser.towncrier fullrelease`
+([zest.releaser](https://zestreleaser.readthedocs.io/),
+[towncrier](https://towncrier.readthedocs.io/)).  It takes the version from
+`version.txt` (`1.1.0.dev0` becomes `1.1.0`), puts the news fragments in
+`CHANGES.md` under that version and removes them, commits, tags (`1.1.0`, no
+`v`), goes back to development (`1.1.1.dev0`) and pushes.  This is no
+Python package, so it builds and uploads nothing.
 
 A new release of collective.matomoaitracker that changes
 `varnish/matomoaitracker.vcl` needs a release here:

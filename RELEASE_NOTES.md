@@ -1,0 +1,288 @@
+# Release notes
+
+What each release of plone-varnish means for your site, in plain terms: what
+is new, what is fixed, and what you may have to do. The full technical list
+is in [CHANGES.md](CHANGES.md).
+
+Each release is published as the image
+`ghcr.io/zestsoftware/plone-varnish:<version>`, and also as `:<major>.<minor>`
+and `:<major>`. If your site uses `:1` or `:1.3`, it gets a new release the
+next time it pulls the image, so read "Before you update" of each release
+since the one you run.
+
+
+## 1.3.2, 2026-12-11
+
+**Summary:** blocks more scanners and attacks before they reach Plone, and
+stops blocking a few ordinary page names by mistake.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.3.2`
+
+### Before you update
+
+- Does your site have a page called `/jenkins`, `/grafana`, `/nacos`,
+  `/umbraco` or `/sitecore`, directly under the site root? After the update,
+  visitors get "Not found" for it, and for everything below it. To keep it,
+  add the name to your allow list, for example:
+
+  ```
+  ^software:jenkins$ -> allow
+  ```
+
+  These are the names of other software that scanners look for. Pages with
+  these names deeper in the site, such as `/team/jenkins`, are not affected.
+
+### Added
+
+- **More scanners are turned away:** requests for other software that is not
+  part of a Plone site (Jenkins, Grafana, SharePoint, phpMyAdmin, Adminer,
+  GraphiQL, Go's debug pages) get "Not found" from Varnish, so Plone does not
+  have to spend time on them.
+- **More attacks are refused:** attempts to run commands on the server, to
+  inject text into the response headers, and attacks hidden in the browser
+  name (the user agent) get "Bad request" without reaching Plone.
+- **The Censys scanner is refused.** It is not a search engine and brings no
+  visitors.
+
+### Fixed
+
+- **Ordinary pages that were blocked by mistake work again:** pages like
+  `/telescopes-for-beginners`, `/server-information`, `/sdk` and
+  `/blog/xmlrpc-explained` were refused because their names start like those
+  of other software.
+
+Details: [#24](https://github.com/zestsoftware/plone-varnish/issues/24),
+[#28](https://github.com/zestsoftware/plone-varnish/issues/28),
+[#32](https://github.com/zestsoftware/plone-varnish/issues/32).
+
+
+## 1.3.1, 2026-12-09
+
+**Summary:** the management screens of Zope and Plone's internal tools can
+no longer be reached from the internet.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.3.1`
+
+### Before you update
+
+- **Do you use the ZMI (`/manage_main`) through the public address of the
+  site?** After the update you get "Not found" there. Use it through the
+  backend itself instead, for example with an SSH tunnel to the Zope port.
+- **Volto sites: do you use `/ClassicUI`?** It is blocked from now on. To
+  keep it, add this line to the `vcl_init` of your `default.vcl`:
+
+  ```
+  var.global_set("plone_classic_ui", "allow");
+  ```
+
+  The Volto example has this line, set to `"block"`.
+
+### Changed
+
+- **The ZMI and Plone's internal tools are hidden:** `manage_main`,
+  `portal_setup`, `acl_users`, `MailHost` and the like get "Not found",
+  also when they are reached below a page or in a disguised way. Security
+  fixes for Plone keep closing holes in these tools; now they are out of
+  reach from the internet. What editors of a Classic UI site need from them
+  keeps working: the login redirect, the Actions and Configuration Registry
+  control panels, and the error details in the Errors control panel.
+
+Details: [#25](https://github.com/zestsoftware/plone-varnish/issues/25).
+
+
+## 1.3.0, 2026-12-08
+
+**Summary:** an allow list for pages that are blocked by mistake, more
+attacks refused, and the image keeps getting the security updates of
+Varnish.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.3.0`
+
+### Before you update
+
+- A link whose query string really contains text like `sleep(8)` or
+  `{{7*7}}` in a parameter is refused from now on. A search for such text
+  still works. If a page of your site needs it, add the page to the allow
+  list with `query:` before it, for example `^query:/formulas$ -> allow`.
+
+### Added
+
+- **An allow list for false alarms:** if plone-varnish blocks a real page of
+  your site, such as an uploaded `backup.zip`, add it to the allow list. You
+  put the file in a directory that you mount in the container; Varnish reads
+  it again every 10 seconds, without a restart. A site that runs other
+  software next to Plone, such as WordPress, allows that software by name.
+- **Attacks in the query string are refused:** SQL injection, scripts and
+  similar tricks in the part of a link after the `?` get "Bad request".
+  Visitors can still search for these words.
+- **Every blocked request says why:** the Varnish log names the rule that
+  blocked it, so you can see what was blocked and spot a false alarm.
+- **Security updates of Varnish arrive without a new release:** when the
+  Varnish base image is updated, the image of the latest release is rebuilt
+  under the same tags. Pin the image by digest if you want Renovate or
+  Dependabot to propose these updates.
+
+Details: [#13](https://github.com/zestsoftware/plone-varnish/issues/13),
+[#21](https://github.com/zestsoftware/plone-varnish/issues/21).
+
+
+## 1.2.3, 2026-12-04
+
+**Summary:** for sites that track AI bots in Matomo: AI agents that browse
+with a real browser are recognised too.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.2.3`
+
+### Before you update
+
+- Only for sites with the Matomo AI Tracker: update the add-on, its shipper
+  and its varnishncsa image to 1.1.0 together with this release.
+
+### Changed
+
+- **AI agents in a real browser are counted:** they are logged as agents in
+  Matomo instead of as ordinary visitors.
+
+Details: [#18](https://github.com/zestsoftware/plone-varnish/issues/18).
+
+
+## 1.2.2, 2026-12-03
+
+**Summary:** more scanners turned away, and fewer requests that make Plone
+crash.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.2.2`
+
+### Added
+
+- **More scanners are turned away:** a scraper that sends a cut-off browser
+  name, and scanners that look for configuration files, passwords and the
+  login pages of other software.
+- **Links that made Plone show an error page are refused:** some crawlers
+  build links with broken paging or sorting values, which made Plone fail.
+  They now get "Bad request" from Varnish.
+
+The same changes are in 1.1.4, for sites that stay on 1.1.
+
+Details: [#16](https://github.com/zestsoftware/plone-varnish/issues/16).
+
+
+## 1.2.1, 2026-12-03
+
+**Summary:** for sites that collect the Content-Security-Policy reports of
+browsers.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.2.1`
+
+### Added
+
+- **CSP reports are passed on, with a limit:** each browser can send at most
+  20 reports a minute, so a broken page cannot flood your site with them.
+  Include `csp-reporting.vcl` in your `default.vcl` to use it.
+
+Details: [#14](https://github.com/zestsoftware/plone-varnish/issues/14).
+
+
+## 1.2.0, 2026-12-03
+
+**Summary:** for sites that track AI bots in Matomo: the Varnish part is in
+the image.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.2.0`
+
+### Added
+
+- **Matomo AI Tracker built in:** include `matomoaitracker.vcl` in your
+  `default.vcl` instead of keeping a copy of it in each site.
+
+Details: [#11](https://github.com/zestsoftware/plone-varnish/issues/11).
+
+
+## 1.1.4, 2026-12-03
+
+**Summary:** the changes of 1.2.2, for sites that stay on 1.1.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.1.4`
+
+Details: [#16](https://github.com/zestsoftware/plone-varnish/issues/16).
+
+
+## 1.1.3, 2026-11-30
+
+**Summary:** sitemaps no longer put a heavy load on Plone.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.1.3`
+
+### Fixed
+
+- **Sitemaps are cached for an hour:** every request for the sitemap made
+  Plone list the whole site again. Search engines ask for it often.
+
+Details: [#9](https://github.com/zestsoftware/plone-varnish/issues/9).
+
+
+## 1.1.2, 2026-11-29
+
+**Summary:** a site no longer stays "not found" for minutes after a deploy
+or a restart.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.1.2`
+
+### Fixed
+
+- **No more lingering "not found" after a restart:** while the site was
+  starting, the proxy in front of it answered "not found", and Varnish kept
+  that answer for 5 minutes. It no longer keeps it.
+
+Details: [#7](https://github.com/zestsoftware/plone-varnish/issues/7).
+
+
+## 1.1.1, 2026-11-29
+
+**Summary:** faster pages for multilingual Volto sites.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.1.1`
+
+### Fixed
+
+- **Pages in a language folder are cached:** the language cookie made every
+  page of a multilingual Volto site go to Plone for anonymous visitors. The
+  address already says which language a page is in, so the cookie is
+  ignored there.
+
+Details: [#3](https://github.com/zestsoftware/plone-varnish/issues/3).
+
+
+## 1.1.0, 2026-11-26
+
+**Summary:** plone-varnish is now for any Plone project, with the caching
+every Plone site needs built in.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.1.0`
+
+### Before you update
+
+- **Rename in your `default.vcl`:** the includes moved from `zest/` to
+  `plone/`, and every `zest_` name is now `plone_` (for example
+  `zest_block_junk` becomes `plone_block_junk`).
+- **Use a version tag:** the image tags `main` and `latest` are gone. Use a
+  release, such as `:1.1.0` or `:1`.
+
+### Added
+
+- **Caching for Classic UI and Volto:** the caching rules that every Plone
+  site needs, so your own `default.vcl` stays short.
+- **Examples:** a ready `default.vcl` for a Volto site and for a Classic UI
+  site.
+
+### Changed
+
+- **MIT license** instead of GPL, like the Plone project templates.
+
+## 1.0.0, 2026-11-26
+
+**Summary:** the first version: the real address of each visitor, blocking
+of scanners and junk requests, and a limit on the number of requests per
+visitor.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.0.0`
