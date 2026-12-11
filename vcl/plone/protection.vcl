@@ -57,9 +57,10 @@ sub plone_block_junk {
         return (synth(403, "Forbidden"));
     }
     # The syntax of an attack in the user agent: an SQL delay (sleep(8),
-    # pg_sleep(1), waitfor delay '...'), union select, a Log4j lookup.  No
-    # browser or crawler sends that.
-    if (req.http.User-Agent ~ "(?i)\b(pg_)?sleep\s{0,5}\(\s{0,5}[0-9]+\s{0,5}\)|\bunion\s{1,10}(all\s{1,10})?select\s|waitfor\s{1,10}delay\s{1,10}'|\$\{jndi:") {
+    # pg_sleep(1), waitfor delay '...'), union select, a Log4j lookup (also
+    # hidden in nested lookups: ${${lower:j}ndi:, ${::-j}), Shellshock
+    # (() { :; };).  No browser or crawler sends that.
+    if (req.http.User-Agent ~ "(?i)\b(pg_)?sleep\s{0,5}\(\s{0,5}[0-9]+\s{0,5}\)|\bunion\s{1,10}(all\s{1,10})?select\s|waitfor\s{1,10}delay\s{1,10}'|\$\{(jndi:|[^}]{0,20}\$\{|::-)|\(\)\s{0,5}\{\s{0,5}:\s{0,5};\s{0,5}\}\s{0,5};") {
         std.log("block_junk:ua-attack");
         return (synth(400, "Bad Request"));
     }
@@ -138,10 +139,11 @@ sub plone_block_junk {
 # In the root only, unless a name is unmistakable.  The name of an app
 # (/jenkins, /grafana) is blocked by itself, with all below it: a site with a
 # page of that name allows the software by name.  Names that are also
-# ordinary words (/manager, /exchange, /vpn, /debug) need the path below them.
+# ordinary words or names (/manager, /exchange, /vpn, /debug, /hudson) need the
+# path below them.
 sub plone_detect_software {
     unset req.http.x-plone-software;
-    if (req.http.x-plone-path ~ "(?i)/(wp-(admin|content|includes|login|json)|xmlrpc)|^/(wordpress|wp)(/|$)") {
+    if (req.http.x-plone-path ~ "(?i)/(wp-(admin|content|includes|login|json)|xmlrpc)(\.php|/|$)|^/(wordpress|wp)(/|$)") {
         set req.http.x-plone-software = "wordpress";
     } elseif (req.http.x-plone-path ~ "(?i)^/(manager/html|jmx-console)(/|$)") {
         set req.http.x-plone-software = "tomcat";
@@ -171,7 +173,7 @@ sub plone_detect_software {
         set req.http.x-plone-software = "elasticsearch";
     } elseif (req.http.x-plone-path ~ "(?i)^/debug/pprof(/|$)") {
         set req.http.x-plone-software = "pprof";
-    } elseif (req.http.x-plone-path ~ "(?i)^/(jenkins|hudson)(/|$)") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/(jenkins(/|$)|hudson/(script(text)?|credentials|api|asynchpeople|systeminfo|computer|configure|jobs?|view/all)(/|$))") {
         set req.http.x-plone-software = "jenkins";
     } elseif (req.http.x-plone-path ~ "(?i)^/(_vti_[a-z]+|_layouts)(/|$)") {
         set req.http.x-plone-software = "sharepoint";
@@ -207,7 +209,8 @@ sub plone_block_junk_query {
     # - SQL: union select with a value after it, a delay in an expression,
     #   functions that leak data in an error, a quote with or 1=1;
     # - script: a tag with an event handler, or a script that calls something;
-    # - a lookup of Log4j, and control characters (not tab and line ends, which
+    # - a lookup of Log4j (also hidden in nested lookups: ${${lower:j}ndi:,
+    #   ${::-j}), and control characters (not tab and line ends, which
     #   come along when text is pasted).
     # Invalid UTF-8 is fine here: old links have searches in Latin-1.
     if (req.http.x-plone-query ~ "(?i)(\b|%[0-9a-f]{2})union(\s|\+|%20|/\*\*/)+(all(\s|\+|%20|/\*\*/)+)?select(\s|\+|%20|/\*\*/)+([0-9*]+(,|%2c)|null(,|%2c)|'|%27|[a-z_]+(\(|%28)|(\(|%28)select)" ||
@@ -216,7 +219,7 @@ sub plone_block_junk_query {
         req.http.x-plone-query ~ "(?i)('|%27)(\+|%20)*(or|and)(\+|%20)+('|%27)?([0-9]+)('|%27)?(=|%3d)('|%27)?[0-9]" ||
         req.http.x-plone-query ~ "(?i)(<|%(25)?3c)(svg|img|iframe|body)(/|%2f|\+|%20)[^&]{0,100}on(load|error)(=|%3d)" ||
         req.http.x-plone-query ~ "(?i)(<|%(25)?3c)script[^&]{0,100}(alert|confirm|prompt|eval)(\(|%28)" ||
-        req.http.x-plone-query ~ "(?i)(\$|%24)(\{|%7b)jndi(:|%3a)" ||
+        req.http.x-plone-query ~ "(?i)(\$|%24)(\{|%7b)(jndi(:|%3a)|[^}&]{0,20}?(\$|%24)(\{|%7b)|(:|%3a){2}-)" ||
         req.http.x-plone-query ~ "(?i)%(0[0-8bcef]|1[0-9a-f]|7f)") {
         set req.http.x-plone-attack = "query-attack";
     }
@@ -224,15 +227,17 @@ sub plone_block_junk_query {
     # More attacks, in every parameter but SearchableText, where a visitor may
     # search for such text:
     # - SQL: a delay whatever comes before it (sleep(if(1=1,6,0)), ||pg_sleep(1));
-    # - template injection: {{7*7}} and {{groovy}} or {{async}} blocks;
+    # - template injection: {{7*7}}, ${7*7}, #{7*7} and {{groovy}} or {{async}}
+    #   blocks;
     # - PHP-CGI arguments (CVE-2024-4577): a parameter name that starts with an
     #   encoded soft hyphen, allow_url_include and auto_prepend_file;
     # - shell commands: a value that starts with a pipe, semicolon, backtick or
-    #   $( and then a command (|id, ;wget, $(curl ...), $(id), `id`).
+    #   $( and then a command (|id, ;wget, $(curl ...), $(id), `id`, ;sleep 5,
+    #   |echo ...).
     if (req.http.x-plone-params ~ "(?i)(pg_)?sleep(\(|%28)(\+|%20)*([0-9]+(\+|%20)*(\)|%29)|if(\(|%28))" ||
-        req.http.x-plone-params ~ "(?i)((\{|%7b){2}(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d){2}|(\{|%7b){2}(groovy|async)\b)" ||
+        req.http.x-plone-params ~ "(?i)((\{|%7b){2}(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d){2}|(\$|%24|%23)(\{|%7b)(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d)|(\{|%7b){2}(groovy|async)\b)" ||
         req.http.x-plone-params ~ "(?i)(^|&)%ad[a-z]|(allow_url_include|auto_prepend_file)(=|%3d)" ||
-        req.http.x-plone-params ~ "(?i)=(\||%7c|;|%3b|`|%60|\$\(|%24%28)(\+|%20){0,5}(id|whoami|uname|cat|wget|curl|ping|nslookup|sh|bash)(\+|%20|&|$|%7c|%3b|%26|\||;|`|%60|\)|%29)") {
+        req.http.x-plone-params ~ "(?i)=(\||%7c|;|%3b|`|%60|\$\(|%24%28)(\+|%20|%09){0,5}(id|whoami|uname|cat|wget|curl|ping|nslookup|sh|bash|sleep|echo|expr|nc|python[0-9.]*|perl)(\+|%20|%09|&|$|%7c|%3b|%26|\||;|`|%60|\)|%29)") {
         set req.http.x-plone-attack = "query-attack";
     }
 
@@ -316,9 +321,11 @@ sub plone_block_junk_path {
 
     # The same, only in the root of the site: here they are scans, deeper in
     # the site they may be files that editors uploaded.  And the login pages
-    # and APIs of other software.
+    # and APIs of other software (VMware's /sdk only with POST: a site may have
+    # a page /sdk).
     if (req.http.x-plone-path ~ "(?i)^/([^/]*\.(zip|tar|tgz|tar\.gz|rar|7z|py|rb|md|key|crt|db|sqlite3?|config)|(package(-lock)?|composer|tsconfig|jsconfig|angular|vercel|railway|settings|secrets|mix-manifest|appsettings|firebase|app|config)\.json|[^/]*\.config\.(js|ts|mjs|cjs)|(make|rake|cap|gem|pip|proc|vagrant|gulp|grunt|jenkins|brew|docker)file(\.lock|\.js)?|(crossdomain|clientaccesspolicy|phpunit|pom)\.xml|(requirements|build|env|wp-config)\.txt|(client_secrets|auth)\.json|(env|__env|env-config|aws-exports|config)\.js|main\.dart\.js|firebase-messaging-sw\.js|direnv|consul\.kv|env|hnap1|_debugbar)$" ||
-        req.http.x-plone-path ~ "(?i)^/(autodiscover/|remote/login|rest/applinks/|server-(status|info)|telescope|webui/|sdk$|odinhttpcall|config/[^/]*\.json$|actuator(/|$)|solr/|geoserver/|evox/|developmentserver/|v2/_catalog|api/v1/namespaces/|app/etc/local\.xml$|debug/default/view|ipfs/)") {
+        (req.method == "POST" && req.http.x-plone-path ~ "(?i)^/sdk$") ||
+        req.http.x-plone-path ~ "(?i)^/(autodiscover/|remote/login(/|$)|rest/applinks/|server-(status|info)(/|$)|telescope/|webui/|sdk/|odinhttpcall|config/[^/]*\.json$|actuator(/|$)|solr/|geoserver/|evox/|developmentserver/|v2/_catalog|api/v1/namespaces/|app/etc/local\.xml$|debug/default/view|ipfs/)") {
         std.log("block_junk:scan-root");
         return (synth(404, "Not Found"));
     }

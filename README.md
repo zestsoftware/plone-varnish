@@ -288,19 +288,21 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     characters that are never in a Plone path (quotes, `<>`, backslash, `{}`,
     `|`, `==`, `&&`: JavaScript and escaped JSON cut out of bundles and Volto
     pages; encoded control characters such as the line breaks `%0D%0A` of
-    header injection), SQL delays, `union select` and Log4j lookups in the
-    user agent, a
+    header injection), SQL delays, `union select`, Log4j lookups (also
+    nested: `${${lower:j}ndi:`) and Shellshock (`() { :; };`) in the user
+    agent, a
     `b_start:int` that is not an integer, `b_start` given more than once or as
     a list (`b_start:int:list`), and a `sort_on` with anything but letters,
     digits and `_` (SQL injection).
   - 400 in the query string: the syntax of an attack (SQL injection, scripts,
-    Log4j lookups, control characters), also in `SearchableText`; path
+    Log4j lookups, also nested, control characters), also in
+    `SearchableText`; path
     traversal, `/etc/passwd`, `win.ini`, `file://`, any delay such as
     `sleep(if(...))` or `||pg_sleep(1)`, template injection (`{{7*7}}`,
-    `{{groovy}}`), PHP-CGI arguments (CVE-2024-4577: a soft hyphen
+    `${7*7}`, `#{7*7}`, `{{groovy}}`), PHP-CGI arguments (CVE-2024-4577: a soft hyphen
     `%AD` starting a parameter name, `allow_url_include`,
     `auto_prepend_file`) and shell commands (`|id`, `;wget`, `$(id)`,
-    `` `id` ``) in every other parameter.  Visitors can search for words that
+    `` `id` ``, `;sleep 5`, `|echo ...`) in every other parameter.  Visitors can search for words that
     attacks use too, such as `union select`, `<script>` or
     `../../etc/passwd`.
   - 404 anywhere: segments starting with a dot, also encoded as `%2e` (except
@@ -323,8 +325,9 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     FrontPage), `grafana`, `phpmyadmin`, `adminer`.  The name of an app in
     the root (`/jenkins`, `/grafana`, `/umbraco`) is blocked by itself, with
     all below it; a site with a page of that name allows the software by name
-    (see below).  Ordinary words (`/manager`, `/exchange`, `/vpn`, `/debug`)
-    are blocked only with the paths of that software below them.
+    (see below).  Ordinary words and names (`/manager`, `/exchange`, `/vpn`,
+    `/debug`, `/hudson`, `/telescope`, `/sdk`) are blocked only with the
+    paths of that software below them.
   - 405 for CONNECT, TRACE and TRACK; 403 for truncated scraper user agents
     (cut off after the platform, or after `AppleWebKit/537.36`) and the
     Censys scanner.
