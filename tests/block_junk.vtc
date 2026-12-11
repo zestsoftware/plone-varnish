@@ -382,6 +382,54 @@ client c1 {
     txreq -url "/x?q=;idea"
     rxresp
     expect resp.status == 200
+    # Ordinary words and names that other software uses in the root, and
+    # names that start like the files of other software.
+    txreq -url "/telescope"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/telescopes-for-beginners"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/server-information"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/server-status-dashboard"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/sdk"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/remote/logins"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/blog/xmlrpc-explained"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/wp-contents"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/hudson"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/hudson/scripture"
+    rxresp
+    expect resp.status == 200
+    # Text that looks a bit like an attack.
+    txreq -url "/x?q=;sleepy"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=|echoes"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?price=$7*7"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?tpl=%24%7Bname%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=%24%7B7*7%7D"
+    rxresp
+    expect resp.status == 200
     txreq -url "/x?q=(id)"
     rxresp
     expect resp.status == 200
@@ -413,6 +461,9 @@ client c2 {
     rxresp
     expect resp.status == 400
     txreq -url "/" -hdr "User-Agent: 1;WAITFOR DELAY '0:0:6'--"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/" -hdr "User-Agent: () { :; }; /bin/bash -c id"
     rxresp
     expect resp.status == 400
 
@@ -571,6 +622,21 @@ client c2 {
     txreq -url "/remote/login?lang=en"
     rxresp
     expect resp.status == 404
+    txreq -url "/telescope/requests"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/server-status"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/server-info/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/sdk/vimServiceVersions.xml"
+    rxresp
+    expect resp.status == 404
+    txreq -req POST -url "/sdk"
+    rxresp
+    expect resp.status == 404
     txreq -url "/actuator/env"
     rxresp
     expect resp.status == 404
@@ -663,6 +729,21 @@ client c2 {
     txreq -url "/site/wp-admin/"
     rxresp
     expect resp.status == 404
+    txreq -url "/xmlrpc.php"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/blog/xmlrpc"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/wp-json/wp/v2/users"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/wp-includes/js/x.js"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/wp-login.php?redirect_to=x"
+    rxresp
+    expect resp.status == 404
     txreq -url "/manager/html"
     rxresp
     expect resp.status == 404
@@ -735,7 +816,7 @@ client c2 {
     txreq -url "/jenkins/view"
     rxresp
     expect resp.status == 404
-    txreq -url "/hudson"
+    txreq -url "/hudson/script"
     rxresp
     expect resp.status == 404
     txreq -req POST -url "/_vti_bin/shtml.dll/_vti_rpc"
@@ -891,6 +972,39 @@ client c2 {
     rxresp
     expect resp.status == 400
     txreq -url "/x?a=|id|x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=;sleep+10"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=%60sleep%205%60"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=|echo+abc"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=;%09id"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=$(nslookup+x.example)"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=|python3+-c"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=%24%7B7*7%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?a=%23%7B7*7%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?u=%24%7B%24%7Blower:j%7Dndi:ldap://x%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?u=%24%7B::-j%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@search?SearchableText=%24%7B%24%7Benv:x:-j%7Dndi"
     rxresp
     expect resp.status == 400
 

@@ -15,11 +15,20 @@
   and Log4j lookups in the user agent (`block_junk:ua-attack`).  403 for the
   Censys scanner (`block_junk:user-agent`).
 - The names of apps in the root are blocked by themselves, with all below
-  them, not only with their paths below them: `/jenkins`, `/hudson`,
-  `/grafana`, `/nacos`, `/umbraco` and `/sitecore` give a 404 unless the
-  site allows the software by name (`^software:jenkins$ -> allow`).
-  Ordinary words (`/manager`, `/exchange`, `/vpn`, `/debug`) still need the
-  path of the software below them.
+  them, not only with their paths below them: `/jenkins`, `/grafana`,
+  `/nacos`, `/umbraco` and `/sitecore` give a 404 unless the site allows the
+  software by name (`^software:jenkins$ -> allow`).  Ordinary words and names
+  (`/manager`, `/exchange`, `/vpn`, `/debug`, `/hudson`) still need the path
+  of the software below them.
+- Pages that were blocked by mistake are reachable again: `/telescope…`,
+  `/server-information`, `/server-status-…`, `/remote/logins`, `/sdk` (only a
+  POST is VMware's API), and `xmlrpc` or `wp-…` at the start of a longer name
+  (`/blog/xmlrpc-explained`).
+- More attacks get a 400: shell commands `sleep`, `echo`, `expr`, `nc`,
+  `python` and `perl` (`;sleep 5`), also after a tab; nested Log4j lookups
+  (`${${lower:j}ndi:`, `${::-j}`) in the query string and the user agent;
+  template injection `${7*7}` and `#{7*7}`; Shellshock (`() { :; };`) in the
+  user agent.
 
 
 ## 1.3.1 (2026-12-09)
