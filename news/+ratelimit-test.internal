@@ -1,1 +1,0 @@
-The rate limit test no longer fails now and then: it looks for a 429 among the requests over the limit, not on one exact request, which can be allowed because the limit refills all the time.

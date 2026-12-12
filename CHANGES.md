@@ -6,6 +6,18 @@ are news fragments in `news/`, see "Release" in the README.
 
 <!-- towncrier release notes start -->
 
+## 1.3.4 (2026-12-12)
+
+### Added
+
+- The `sentry-trace` and `baggage` headers of visitors are removed: with those, anyone could force Sentry in Volto and Plone to trace a request, whatever the sample rate. Direct requests from your own services (`plone_purge`) keep them. ([#38](https://github.com/zestsoftware/plone-varnish/issues/38))
+
+### Internal
+
+- A test that `/llms.txt` is not blocked, like `/robots.txt`.
+- The rate limit test no longer fails now and then: it looks for a 429 among the requests over the limit, not on one exact request, which can be allowed because the limit refills all the time.
+
+
 ## 1.3.3 (2026-12-11)
 
 ### Breaking changes
