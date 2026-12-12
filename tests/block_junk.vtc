@@ -1072,7 +1072,7 @@ client c2 {
     expect resp.status == 400
 
     # Path traversal encoded twice.
-    txreq -req DELETE -url "/x/%252E%252E%252F%252E%252E%252F%252E%252E%252Fetc%252fpasswd"
+    txreq -req PATCH -url "/x/%252E%252E%252F%252E%252E%252F%252E%252E%252Fetc%252fpasswd"
     rxresp
     expect resp.status == 400
     txreq -url "/x/image%3A%2F%2F..%252fetc%252fpasswd"
