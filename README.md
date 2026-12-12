@@ -274,7 +274,12 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
 - `plone_detect_client_ip`: sets `req.http.x-client-ip` from
   `X-Forwarded-For`, skipping your own proxies from the right (a fixed number
   of hops, and only addresses in `plone_proxies`).  Addresses the client put in
-  front itself are ignored.
+  front itself are ignored.  It also removes the `sentry-trace` and `baggage`
+  headers of visitors: with those, anyone can force Sentry in Volto and Plone
+  to trace a request, whatever the sample rate, and use up the quota.  Direct
+  requests from `plone_purge`, your own services, keep them.  A
+  trace that Sentry starts in the browser is therefore not continued on the
+  server.
 - `plone_forward_client_ip`: sends only that client to the backend in
   `X-Forwarded-For`, so Traefik, Volto and Plone can't be given a forged one.
 - `plone_purge_allowed`: PURGE and BAN only directly from `plone_purge`, never
