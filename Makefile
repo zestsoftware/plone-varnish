@@ -57,4 +57,7 @@ release:
 	@test "$$(git branch --show-current)" = "main" || { echo "Release from main, not $$(git branch --show-current)."; exit 1; }
 	git fetch origin main
 	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)" || { echo "main is not the same as origin/main: pull or push first."; exit 1; }
+	@version="$$(sed 's/\.dev0$$//' version.txt)"; \
+		git show HEAD:RELEASE_NOTES.md | grep -qF "## $$version, " \
+		|| { echo "RELEASE_NOTES.md has no section for $$version: add and push it first."; exit 1; }
 	uvx --from zest.releaser --with zestreleaser.towncrier fullrelease

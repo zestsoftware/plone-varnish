@@ -597,7 +597,8 @@ are `breaking` (a site has to do something), `feature`, `bugfix`,
 maintainers; towncrier adds the link to the issue.
 
 Before a release, add a section to `RELEASE_NOTES.md`: what the release
-means for a site, in plain terms, and what a site has to do.  Then, on an up
+means for a site, in plain terms, and what a site has to do.  `make release`
+stops when the version in `version.txt` has no section there.  Then, on an up
 to date `main`:
 
 ```

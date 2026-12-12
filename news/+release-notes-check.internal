@@ -1,0 +1,1 @@
+`make release` stops when `RELEASE_NOTES.md` has no section for the version in `version.txt`.
