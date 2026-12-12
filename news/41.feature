@@ -1,0 +1,1 @@
+`plone/cache-groups.vcl`: expire only the pages that show what changed, with the labels that Plone puts on each page (`Cache-Groups` and `Cache-Group-Invalidation`, RFC 9875). Experimental: it needs a plone.app.caching that sends them.
