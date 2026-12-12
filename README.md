@@ -32,25 +32,35 @@ and what you may have to do before you update.
 
 **Defense**
 
-- ✅ **Stops vulnerability scans.**  `.php`, `wp-login`, `.env`, `.git`,
+- ✅ **Stops vulnerability scans** (forced browsing, restricted file access).
+  `.php`, `wp-login`, `.env`, `.git`,
   `node_modules`, `/etc/passwd`, private keys, the login pages of other
   software: answered by Varnish, never by Plone.  Of 2,257 scanner requests
   in one day on a production site, Varnish answered 1,753 itself.
-- ✅ **Hides the ZMI and Plone's tools.**  `manage_main`, `portal_setup`,
-  `acl_users`, `MailHost` and the other system objects, where security
-  hotfixes keep closing holes, get a 404, also below a page and with
-  `:method` in the query string.  Use the ZMI through the backend itself.
-  Volto's `/ClassicUI` is blocked too, unless one line allows it.
-- ✅ **Rejects requests that crash Plone.**  Invalid UTF-8, path traversal, a
+- ✅ **Prevents access to management views and internal components** (admin
+  interface restriction, attack surface reduction).  The ZMI (`manage_main`)
+  and Plone's tools and system objects (`portal_setup`, `acl_users`,
+  `MailHost`), where security hotfixes keep closing holes, get a 404, also
+  below a page and with `:method` in the query string.  Use the ZMI through the
+  backend itself.  Volto's `/ClassicUI` is blocked too, unless one line allows
+  it.
+- ✅ **Blocks attacks in the URL** (SQL injection, XSS, path traversal, LFI,
+  command and template injection, Log4Shell).  They get a 400, while visitors
+  can still search for words such as `union select`.
+- ✅ **Rejects requests that crash Plone** (protocol enforcement, input
+  validation).  Invalid UTF-8, path traversal, a
   `b_start` that is not one number, and a `sort_on` that is not an index name
   get a 400, not a server error.
-- ✅ **Rate limits scrapers.**  100 backend requests per 10 seconds per
+- ✅ **Rate limits scrapers** (rate limiting, bot mitigation).  100 backend requests per 10 seconds per
   client, 300 for logged in users.  Cache hits don't count, so real visitors
   never notice.
-- ✅ **Knows the real client.**  The client address comes only from proxies
+- ✅ **Knows the real client** (IP spoofing protection).  The client address comes only from proxies
   you trust; a forged `X-Forwarded-For` is dropped before Plone sees it.
-- ✅ **Locks PURGE and BAN.**  Accepted only directly from your own
+- ✅ **Locks PURGE and BAN** (access control, IP allowlist).  Accepted only directly from your own
   containers, never from the internet.
+
+For security officers: [Security terms](#security-terms) maps every rule to
+OWASP CRS, CWE and OWASP Automated Threats, and says what is not covered.
 
 **Caching**
 
@@ -58,8 +68,9 @@ and what you may have to do before you update.
   in users, drops tracking cookies, and caches Volto's pages and build.
 - ✅ **Purges reliably.**  Plone's purge requests hit, whatever host name they
   are sent with.
-- ✅ **Keeps the site up.**  Stale pages are served while Plone restarts or is
-  slow.
+- ✅ **Bridges a restart.**  What is in the cache is still served while Plone
+  restarts or is slow, also when it has just expired.  Your
+  [Plone settings](#plone-settings) decide which pages are cached.
 
 **Maintenance**
 
@@ -349,10 +360,8 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   `test`, `api`, `status`, `health`, `info`, `version`, `mcp`.  The rate limit
   takes care of scanners that try those.
 
-  Each blocked request logs the rule that blocked it (`user-agent`,
-  `ua-attack`, `method`,
-  `utf-8`, `characters`, `not-a-url`, `scan`, `scan-root`, `software:<name>`,
-  `query-attack`, `query-files`, `b_start`, `sort_on`):
+  Each blocked request logs the rule that blocked it, see
+  [Security terms](#security-terms) for all rules:
 
   ```
   varnishlog -g request -q 'VCL_Log ~ "^block_junk:"'
@@ -425,7 +434,7 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   `Cache-Control` (plone.app.caching), never responses with `Set-Cookie`,
   `private`, `no-cache` or `no-store`, nor responses without any caching
   headers (no plone.app.caching rule: they may be personal).  404 for 5
-  minutes, except a pl ain text 404: that comes from a proxy without a route
+  minutes, except a plain text 404: that comes from a proxy without a route
   yet (Traefik during a deploy), not from Plone.  Icons for a day.  Sitemaps
   (`sitemap.xml.gz`, `sitemapN.xml.gz`, `sitemap-index.xml`, also in a
   language folder) for an hour, for anonymous visitors; they have no
@@ -457,6 +466,50 @@ A language is two letters, optionally with a region (`pt-br`), as in
 plone.app.multilingual.  On a site that is not multilingual, a top level
 folder with a two letter name is treated the same: harmless, because without
 plone.app.multilingual the cookie only sets the interface language.
+
+## Security terms
+
+plone-varnish is a set of application-specific WAF rules (virtual patching)
+and rate limiting, at the reverse proxy.  This table maps each rule to the
+terms of the [OWASP Core Rule Set](https://coreruleset.org/) (CRS),
+[CWE](https://cwe.mitre.org/), [CAPEC](https://capec.mitre.org/) and
+[OWASP Automated Threats](https://owasp.org/www-project-automated-threats-to-web-applications/)
+(OAT).  The comments in the VCL use the same terms.  They classify the rules:
+plone-varnish does not contain the rules of the CRS.
+
+| Rule in the log | Protection | Reference |
+|---|---|---|
+| `user-agent` | Bot mitigation, scanner detection | OAT-011 Scraping, OAT-014 Vulnerability Scanning |
+| `ua-attack` | SQL injection (SQLi), Log4Shell and Shellshock (RCE) in the `User-Agent` | CWE-89, CVE-2021-44228, CVE-2014-6271 |
+| `method` | Method enforcement: open proxy probes, Cross-Site Tracing (XST) | CWE-441, CAPEC-107 |
+| `utf-8` | Protocol enforcement: UTF-8 encoding abuse | CWE-176 |
+| `encoded` | Protocol enforcement: URL encoding abuse | CWE-177 |
+| `characters` | Path traversal, SQL injection, HTTP header injection (CRLF), null byte and other invalid characters in the path | CWE-22, CWE-89, CWE-113, CWE-158, CWE-174 |
+| `not-a-url` | Malformed requests of crawlers, not an attack | |
+| `scan`, `scan-root` | Forced browsing, restricted file access, backup files | OAT-014, CWE-425, CWE-552, CWE-530 |
+| `software:<name>` | Forced browsing for other software | OAT-014, CWE-425 |
+| `system` | Admin interface restriction: the ZMI, Plone's tools | CWE-749 |
+| `query-system` | The same, through a parameter name | CWE-749, CWE-177 |
+| `classic-ui` | Attack surface reduction: `/ClassicUI` on a Volto site | |
+| `query-attack` | SQL injection (SQLi), cross-site scripting (XSS), OS command injection, server-side template injection (SSTI), PHP-CGI argument injection, Log4Shell, null byte | CWE-89, CWE-79, CWE-78, CWE-1336, CVE-2024-4577, CVE-2021-44228, CWE-158 |
+| `query-files` | Path traversal, local file inclusion (LFI) | CWE-22 |
+| `b_start` | Input validation, HTTP Parameter Pollution (HPP) | CWE-20, CWE-235, CAPEC-460 |
+| `sort_on` | Input validation (allowlist of characters) | CWE-20 |
+| `ratelimit:<address>` | Rate limiting per client IP address | CWE-770, OAT-011, OAT-014, OAT-015 Denial of Service |
+
+All but the last are logged as `block_junk:<rule>`.  Without a log line of
+their own: IP spoofing protection (a forged `X-Forwarded-For`, CWE-348), access
+control for PURGE and BAN (IP allowlist), and no authenticated content in the
+shared cache (CWE-524).
+
+Not covered:
+
+- **Request bodies.**  The rules see the URL, the method and the `User-Agent`,
+  not what is posted in a form or as JSON, nor other headers.
+- **DDoS.**  The rate limit stops small application layer (L7) floods from a
+  few addresses, not a distributed or volumetric (L3/L4) attack.
+- **Vulnerabilities themselves.**  A rule makes a hole harder to reach; keep
+  installing the security updates of Plone.
 
 ## Supported extensions
 

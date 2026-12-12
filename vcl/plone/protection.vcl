@@ -1,4 +1,11 @@
-# Requests answered without the backend, and a rate limit.
+# Application-specific WAF rules (virtual patching) and rate limiting for
+# Plone: requests answered without the backend.
+#
+# The comments name each rule with the terms of the OWASP Core Rule Set (CRS),
+# the CWE or CAPEC of the weakness or attack, and the OWASP Automated Threats
+# (OAT).  The terms classify the rules; the rules themselves are not those of
+# the CRS.  They see the URL, the method and the User-Agent, not the request
+# body.  The README has a table of all rules, see "Security terms".
 #
 #     include "plone/client.vcl";
 #     include "plone/protection.vcl";
@@ -31,6 +38,7 @@ sub vcl_init {
     new plone_allow = cfg.rules("file:///etc/varnish/allow/plone.rules", period=10);
 }
 
+# Request filtering: the entry point of all rules except the rate limit.
 sub plone_block_junk {
     # PURGE and BAN never reach the backend: plone_purge_allowed decides.  A
     # BAN has a regular expression as its URL.
@@ -38,6 +46,9 @@ sub plone_block_junk {
         return;
     }
 
+    # Bot mitigation: scraping (OAT-011) and vulnerability scanning (OAT-014),
+    # by user agent (CRS: scanner detection).
+    #
     # A scraper on a proxy network (about 300 addresses at once) with this
     # truncated user agent.  Browsers send more.
     if (req.http.User-Agent == "Mozilla/5.0 (Windows NT 10.0; Win64; x64)") {
@@ -56,16 +67,21 @@ sub plone_block_junk {
         std.log("block_junk:user-agent");
         return (synth(403, "Forbidden"));
     }
-    # The syntax of an attack in the user agent: an SQL delay (sleep(8),
-    # pg_sleep(1), waitfor delay '...'), union select, a Log4j lookup (also
-    # hidden in nested lookups: ${${lower:j}ndi:, ${::-j}), Shellshock
-    # (() { :; };).  No browser or crawler sends that.
+    # Injection attacks in the User-Agent header.  No browser or crawler sends
+    # these:
+    # - SQL injection (SQLi, CWE-89): time-based blind (sleep(8), pg_sleep(1),
+    #   waitfor delay '...') and UNION-based (union select);
+    # - remote code execution (RCE) with Log4Shell (CVE-2021-44228): a JNDI
+    #   lookup of Log4j, also obfuscated in nested lookups (${${lower:j}ndi:,
+    #   ${::-j});
+    # - RCE with Shellshock (CVE-2014-6271): () { :; };
     if (req.http.User-Agent ~ "(?i)\b(pg_)?sleep\s{0,5}\(\s{0,5}[0-9]+\s{0,5}\)|\bunion\s{1,10}(all\s{1,10})?select\s|waitfor\s{1,10}delay\s{1,10}'|\$\{(jndi:|[^}]{0,20}\$\{|::-)|\(\)\s{0,5}\{\s{0,5}:\s{0,5};\s{0,5}\}\s{0,5};") {
         std.log("block_junk:ua-attack");
         return (synth(400, "Bad Request"));
     }
 
-    # Open proxy probes with CONNECT, and TRACE/TRACK.  (An absolute URL,
+    # Method enforcement: CONNECT (open proxy probes, CWE-441), and TRACE and
+    # TRACK (Cross-Site Tracing, XST, CAPEC-107).  (An absolute URL,
     # GET http://other.host/path, Varnish itself turns into a path and a
     # Host header, for which Traefik has no router.)
     if (req.method ~ "^(CONNECT|TRACE|TRACK)$") {
@@ -77,9 +93,9 @@ sub plone_block_junk {
     # (plone_block_junk_query, b_start, sort_on) after them.
     set req.http.x-plone-path = regsub(req.url, "\?.*$", "");
 
-    # Invalid UTF-8 (bytes cut out of font files and the like) gives a server
-    # error in Zope.  Valid sequences are removed, a high byte left over is
-    # invalid.
+    # Protocol enforcement: UTF-8 encoding abuse (CWE-176).  Invalid UTF-8
+    # (bytes cut out of font files and the like) gives a server error in Zope.
+    # Valid sequences are removed, a high byte left over is invalid.
     if (regsuball(req.http.x-plone-path,
             "(?i)%(c[2-9a-f]|d[0-9a-f])%[89ab][0-9a-f]|%e[0-9a-f](%[89ab][0-9a-f]){2}|%f[0-4](%[89ab][0-9a-f]){3}",
             "") ~ "(?i)%[89a-f][0-9a-f]") {
@@ -87,7 +103,8 @@ sub plone_block_junk {
         return (synth(400, "Bad Request"));
     }
 
-    # The path rules, unless the path, or the other software that it belongs
+    # The path rules, unless an exclusion for a false positive applies: the
+    # path, or the other software that it belongs
     # to, is in the allow list.
     call plone_detect_software;
     if (plone_allow.get(req.http.x-plone-path) == "allow" ||
@@ -105,6 +122,7 @@ sub plone_block_junk {
 
     call plone_block_junk_query;
 
+    # Input validation (CWE-20), a positive security model: only integers.
     # The Zope converter of b_start:int (also URL encoded, b_start%3Aint)
     # gives a server error in Plone for a value that is not an integer
     # (empty, letters, injection attempts).
@@ -113,6 +131,7 @@ sub plone_block_junk {
         return (synth(400, "Bad Request"));
     }
 
+    # HTTP Parameter Pollution (HPP, CAPEC-460, CWE-235).
     # b_start more than once, or as a list (b_start:int:list): Zope passes
     # a list, and the batch code that expects a number gives a server error.
     # Crawlers that keep appending &b_start:int=12 to the links they follow.
@@ -122,17 +141,20 @@ sub plone_block_junk {
         return (synth(400, "Bad Request"));
     }
 
-    # sort_on is the name of a catalog index: letters, digits and _.  Other
-    # values (SQL injection, markup) give a server error in the catalog.
+    # Input validation (CWE-20), a positive security model: an allowlist of
+    # characters.  sort_on is the name of a catalog index: letters, digits and
+    # _.  Other values (SQL injection, markup) give a server error in the
+    # catalog.
     if (req.url ~ "[?&]sort_on=[^&]*[^A-Za-z0-9_&]") {
         std.log("block_junk:sort_on");
         return (synth(400, "Bad Request"));
     }
 }
 
-# Other software that scanners look for: one regular expression for each, with
-# all its paths.  A site that has it next to Plone, behind this Varnish, allows
-# it by name in the allow list:
+# Vulnerability scanning (OAT-014) and forced browsing (CWE-425) for other
+# software: its login pages, admin interfaces and APIs.  One regular expression
+# for each, with all its paths.  A site that has it next to Plone, behind this
+# Varnish, allows it by name in the allow list:
 #
 #     ^software:wordpress$ -> allow
 #
@@ -212,7 +234,8 @@ sub plone_detect_software {
     }
 }
 
-# Attacks in the query string, also URL encoded (twice).  A false positive can
+# Injection, path traversal and access to Zope's methods in the query string,
+# also URL encoded or double encoded (CWE-174).  A false positive can
 # be allowed for a path, with query: before it:
 #
 #     ^query:/formulas$ -> allow
@@ -232,12 +255,17 @@ sub plone_block_junk_query {
 
     # The syntax of an attack, also in SearchableText.  Not the words: a visitor
     # may search for "union select", "sleep (children)" or "<script>".
-    # - SQL: union select with a value after it, a delay in an expression,
-    #   functions that leak data in an error, a quote with or 1=1;
-    # - script: a tag with an event handler, or a script that calls something;
-    # - a lookup of Log4j (also hidden in nested lookups: ${${lower:j}ndi:,
-    #   ${::-j}), and control characters (not tab and line ends, which
-    #   come along when text is pasted).
+    # - SQL injection (SQLi, CWE-89): UNION-based (union select with a value
+    #   after it), time-based blind (a delay in an expression), error-based
+    #   (functions that leak data in an error) and boolean-based (a quote with
+    #   or 1=1);
+    # - cross-site scripting (XSS, CWE-79): a tag with an event handler, or a
+    #   script that calls something;
+    # - Log4Shell (RCE, CVE-2021-44228): a JNDI lookup of Log4j, also
+    #   obfuscated in nested lookups (${${lower:j}ndi:, ${::-j});
+    # - protocol enforcement: control characters, such as the null byte
+    #   (CWE-158), but not tab and line ends, which come along when text is
+    #   pasted.
     # Invalid UTF-8 is fine here: old links have searches in Latin-1.
     if (req.http.x-plone-query ~ "(?i)(\b|%[0-9a-f]{2})union(\s|\+|%20|/\*\*/)+(all(\s|\+|%20|/\*\*/)+)?select(\s|\+|%20|/\*\*/)+([0-9*]+(,|%2c)|null(,|%2c)|'|%27|[a-z_]+(\(|%28)|(\(|%28)select)" ||
         req.http.x-plone-query ~ "(?i)(select|and|or|if|[(,;'*/]|%2[789ac]|%3b)(\+|%20|\(|%28)*(pg_)?sleep(\(|%28)[0-9]+(\)|%29)" ||
@@ -252,14 +280,16 @@ sub plone_block_junk_query {
 
     # More attacks, in every parameter but SearchableText, where a visitor may
     # search for such text:
-    # - SQL: a delay whatever comes before it (sleep(if(1=1,6,0)), ||pg_sleep(1));
-    # - template injection: {{7*7}}, ${7*7}, #{7*7} and {{groovy}} or {{async}}
-    #   blocks;
-    # - PHP-CGI arguments (CVE-2024-4577): a parameter name that starts with an
-    #   encoded soft hyphen, allow_url_include and auto_prepend_file;
-    # - shell commands: a value that starts with a pipe, semicolon, backtick or
-    #   $( and then a command (|id, ;wget, $(curl ...), $(id), `id`, ;sleep 5,
-    #   |echo ...).
+    # - time-based blind SQL injection (CWE-89): a delay whatever comes before
+    #   it (sleep(if(1=1,6,0)), ||pg_sleep(1));
+    # - server-side template injection (SSTI, CWE-1336): {{7*7}}, ${7*7},
+    #   #{7*7} and {{groovy}} or {{async}} blocks;
+    # - PHP-CGI argument injection (RCE, CVE-2024-4577): a parameter name that
+    #   starts with an encoded soft hyphen, allow_url_include and
+    #   auto_prepend_file;
+    # - OS command injection (RCE, CWE-78): a value that starts with a pipe,
+    #   semicolon, backtick or $( and then a command (|id, ;wget, $(curl ...),
+    #   $(id), `id`, ;sleep 5, |echo ...).
     if (req.http.x-plone-params ~ "(?i)(pg_)?sleep(\(|%28)(\+|%20)*([0-9]+(\+|%20)*(\)|%29)|if(\(|%28))" ||
         req.http.x-plone-params ~ "(?i)((\{|%7b){2}(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d){2}|(\$|%24|%23)(\{|%7b)(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d)|(\{|%7b){2}(groovy|async)\b)" ||
         req.http.x-plone-params ~ "(?i)(^|&)%ad[a-z]|(allow_url_include|auto_prepend_file)(=|%3d)" ||
@@ -267,13 +297,16 @@ sub plone_block_junk_query {
         set req.http.x-plone-attack = "query-attack";
     }
 
-    # Path traversal and files of the server, in any other parameter: a visitor
+    # Path traversal (CWE-22) and local file inclusion (LFI): OS files
+    # (/etc/passwd, win.ini) and file://, in any other parameter: a visitor
     # may search for ../../etc/passwd.
     if (req.http.x-plone-params ~ "(?i)((\.|%(25)?2e){2}(/|\\|%(25)?(2f|5c))){2}" ||
         req.http.x-plone-params ~ "(?i)((/|%(25)?2f)etc(/|%(25)?2f)+passwd|(=|/|\\|%(25)?(2f|5c))win\.ini|=file(:|%3a)(/|%2f){2})") {
         set req.http.x-plone-attack = "query-files";
     }
 
+    # Exposed dangerous methods (CWE-749): the admin interface of Zope, reached
+    # through a parameter name, and its evasion with URL encoding (CWE-177).
     # :method or :action in a parameter name makes Zope publish what the
     # parameter names, after the path: /?portal_setup/manage_doImport:method=1
     # and /?:action=acl_users/manage_main.  Plone itself only has buttons with
@@ -305,13 +338,16 @@ sub plone_block_junk_query {
 # The rules on req.http.x-plone-path that the allow list can switch off: the
 # ones where an editor's content can look like a scan.
 sub plone_block_junk_path {
-    # Path traversal (also encoded twice, %252e%252e%252f or %252e%252e/), SQL
-    # injection after an apostrophe (union select, sleep(8): a Plone id has
-    # neither), and characters that are never in the path of a Plone site:
-    # double quotes, <>, backslash, {}, |, ^, backtick, encoded control
-    # characters (NUL, and line breaks of header injection: %0D%0A), and ==
-    # or && from JavaScript cut out of the bundles.  This includes links
-    # scraped from the JSON in Volto's pages, with escaped slashes.
+    # - Path traversal (CWE-22), also double encoded (CWE-174: %252e%252e%252f
+    #   or %252e%252e/), and /etc/passwd;
+    # - SQL injection (SQLi, CWE-89) after an apostrophe (union select,
+    #   sleep(8): a Plone id has neither);
+    # - protocol enforcement, invalid characters: those that are never in the
+    #   path of a Plone site.  Double quotes, <>, backslash, {}, |, ^, backtick,
+    #   encoded control characters (the null byte, CWE-158, and the CRLF of HTTP
+    #   header injection, CWE-113: %0D%0A), and == or && from JavaScript cut out
+    #   of the bundles.  This includes links scraped from the JSON in Volto's
+    #   pages, with escaped slashes.
     if (req.http.x-plone-path ~ "(?i)(\.|%(25)*2e){2}(/|\\|%(25)*(2f|5c)|$)|etc(/|%(25)*2f)passwd" ||
         req.http.x-plone-path ~ "(?i)('|%27)[^/]{0,40}(union(\+|%20|/\*\*/)+(all(\+|%20)+)?select(\+|%20|\(|%28)|sleep(\(|%28)[0-9])" ||
         req.http.x-plone-path ~ "(?i)[\x22<>\\^`{|}]|%(0[0-9a-f]|1[0-9a-f]|22|3c|3e|5c|5e|60|7b|7c|7d|7f)|==|&&") {
@@ -319,6 +355,7 @@ sub plone_block_junk_path {
         return (synth(400, "Bad Request"));
     }
 
+    # Malformed requests of crawlers, not an attack.
     # Not a URL at all, but taken for one by crawlers that cut "links" out of
     # CSS, SVG and fonts: SVG path data (M1468 1156q...) and comma separated
     # lists (glyph names, polygon points).
@@ -328,13 +365,15 @@ sub plone_block_junk_path {
         return (synth(404, "Not Found"));
     }
 
-    # Vulnerability scans, anywhere in the site:
+    # Vulnerability scanning (OAT-014) and forced browsing (CWE-425) for
+    # sensitive files (CRS: restricted file access, restricted file extension;
+    # CWE-552, backups CWE-530), anywhere in the site:
     # - a segment starting with a dot (.git, .env, .ssh, .idea, glyph names
     #   like .notdef), except /.well-known/, also with the dot encoded
     #   (/%2Egit/config);
     # - extensions that are never Plone content: server side scripts,
-    #   configuration, backups, keys, logs, font glyph variants;
-    # - directories and files of other software, and secrets.
+    #   configuration, backups, private keys, logs, font glyph variants;
+    # - directories and files of other software, and credentials.
     if (req.http.x-plone-path ~ "(?i)/(\.|%2e)(?!well-known(/|$))[^/]" ||
         req.http.x-plone-path ~ "(?i)\.(php[0-9]?|phtml|asp|aspx|asax|asa|axd|jsp|cgi|env|ini|cfg|inc|sql|bak|old|orig|save|swp|ya?ml|toml|lock|tf|tfstate(\.backup)?|tfvars|pem|enc|gradle|properties|log|t?osf|ss[0-9]{2})(/|$)" ||
         req.http.x-plone-path ~ "[^/]~(/|$)" ||
@@ -355,6 +394,7 @@ sub plone_block_junk_path {
         return (synth(404, "Not Found"));
     }
 
+    # Admin interface restriction (attack surface reduction, CWE-749).
     # The tools of Plone and the system objects of Zope (those in the root of a
     # Plone 6.2 site and of Zope), and the ZMI (manage, manage_main and the
     # other manage_ methods): never on a public host.  Through acquisition Zope
@@ -378,14 +418,21 @@ sub plone_block_junk_path {
         return (synth(404, "Not Found"));
     }
 
-    # Letters, digits and _ URL encoded.  Browsers, Plone and Volto never
-    # encode them, and Zope decodes them: /%70ortal_skins is /portal_skins.
+    # Protocol enforcement: URL encoding abuse (CWE-177), to evade the rules
+    # above.  Letters, digits and _ URL encoded.  Browsers, Plone and Volto
+    # never encode them, and Zope decodes them: /%70ortal_skins is
+    # /portal_skins.
     if (req.http.x-plone-path ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
         std.log("block_junk:encoded");
         return (synth(400, "Bad Request"));
     }
 }
 
+# Rate limiting per client IP address (CWE-770), against scraping (OAT-011),
+# vulnerability scanning (OAT-014) and small application layer (L7) denial of
+# service (OAT-015).  No protection against a distributed (DDoS) or volumetric
+# (L3/L4) attack: that takes a service in front of the network.
+#
 # Only requests that go to Plone count, cache hits are cheap, so Varnish
 # keeps absorbing peaks.  100 requests per 10s per client: in production
 # logs that only hit scrapers and scanners.  Requests with a login cookie or

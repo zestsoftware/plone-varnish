@@ -17,6 +17,7 @@ import std;
 import var;
 
 sub plone_volto_recv {
+    # Attack surface reduction.
     # /ClassicUI, the Classic UI of Plone next to Volto: a 404 unless the site
     # allows it in its own vcl_init, which runs when the VCL is loaded, so no
     # request can change it:

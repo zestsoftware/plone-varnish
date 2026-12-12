@@ -58,6 +58,7 @@ sub plone_recv {
         return (pass);
     }
 
+    # No authenticated content in the shared cache (CWE-524).
     # Logged in: Classic UI (__ac), Volto (auth_token), a Zope session, or
     # basic authentication.  Never from the cache, except static resources:
     # they are the same for everybody, so they are asked without the cookie.

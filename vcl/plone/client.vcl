@@ -1,5 +1,6 @@
-# The client address, from X-Forwarded-For, who may PURGE or BAN, and headers
-# that only our own services may send.
+# The client address, from X-Forwarded-For (protection against IP spoofing),
+# who may PURGE or BAN (access control), and headers that only our own services
+# may send.
 #
 #     include "plone/client.vcl";
 #
@@ -23,6 +24,9 @@ import std;
 
 # Sets req.http.x-client-ip.
 #
+# Protection against IP spoofing with a forged X-Forwarded-For (use of a less
+# trusted source, CWE-348).
+#
 # Every proxy appends the address its connection came from to
 # X-Forwarded-For, and Varnish appends client.ip itself before vcl_recv.  So
 # the right end was written by our own proxies, and everything left of the
@@ -36,6 +40,7 @@ sub plone_detect_client_ip {
     call plone_strip_proxies;
     set req.http.x-client-ip = regsub(req.http.x-client-ip, "^.*,\s*", "");
 
+    # Header sanitization, against resource exhaustion (CWE-770).
     # The trace of Sentry in Volto and Plone.  A sentry-trace that ends in -1
     # forces a trace, and a profile, of the request whatever the sample rate:
     # a visitor could use up the Sentry quota.  Only a direct request of our
@@ -55,6 +60,7 @@ sub plone_strip_proxy {
     }
 }
 
+# IP spoofing protection for the backend (CWE-348).
 # Passes on only the client found by plone_detect_client_ip, not the
 # X-Forwarded-For the client sent: Traefik, Volto and Plone read the
 # leftmost address, which a client can forge.
@@ -63,6 +69,7 @@ sub plone_forward_client_ip {
     unset bereq.http.x-client-ip;
 }
 
+# Access control for cache invalidation: an IP allowlist (the ACL plone_purge).
 # Call before handling PURGE and BAN.
 #
 # Requests from outside come through a proxy, from an address in the
