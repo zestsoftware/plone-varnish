@@ -11,6 +11,60 @@ next time it pulls the image, so read "Before you update" of each release
 since the one you run.
 
 
+## 1.3.4, 2026-12-12
+
+**Summary:** visitors can no longer use up the Sentry quota of your site.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.3.4`
+
+### Before you update
+
+- **Did you turn on Sentry tracing in the browser yourself?** Sentry then no
+  longer connects what it measures in the browser to what it measures in
+  Volto and Plone. Error reports are not affected.
+
+### Added
+
+- **Visitors can't force Sentry to measure their requests:** with two special
+  headers (`sentry-trace` and `baggage`) anyone could make Sentry record every
+  request, whatever limit you set. Varnish now removes those headers. Direct
+  requests from your own services keep them.
+
+Details: [#38](https://github.com/zestsoftware/plone-varnish/issues/38).
+
+
+## 1.3.3, 2026-12-11
+
+**Summary:** blocks the names of five more apps that scanners look for, and
+lets you allow more software by name.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.3.3`
+
+### Before you update
+
+- Does your site have a page called `/solr`, `/geoserver`, `/ipfs`,
+  `/autodiscover` or `/developmentserver`, directly under the site root? After
+  the update, visitors get "Not found" for it, and for everything below it. To
+  keep it, add the name of the software to your allow list, for example:
+
+  ```
+  ^software:geoserver$ -> allow
+  ```
+
+  The names are `solr`, `geoserver`, `ipfs`, `exchange` (for `/autodiscover`)
+  and `sap` (for `/developmentserver`). Pages with these names deeper in the
+  site are not affected.
+
+### Added
+
+- **More software can be allowed by name:** does your site run other software
+  next to Plone, such as Solr, GeoServer or Magento? One line in the allow
+  list now lets its requests through, and the log shows which software a
+  blocked request was for.
+
+Details: [#33](https://github.com/zestsoftware/plone-varnish/issues/33).
+
+
 ## 1.3.2, 2026-12-11
 
 **Summary:** blocks more scanners and attacks before they reach Plone, and
