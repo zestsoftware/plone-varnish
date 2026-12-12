@@ -1,4 +1,5 @@
-# The client address, from X-Forwarded-For, and who may PURGE or BAN.
+# The client address, from X-Forwarded-For, who may PURGE or BAN, and headers
+# that only our own services may send.
 #
 #     include "plone/client.vcl";
 #
@@ -34,6 +35,15 @@ sub plone_detect_client_ip {
     set req.http.x-client-ip = req.http.X-Forwarded-For;
     call plone_strip_proxies;
     set req.http.x-client-ip = regsub(req.http.x-client-ip, "^.*,\s*", "");
+
+    # The trace of Sentry in Volto and Plone.  A sentry-trace that ends in -1
+    # forces a trace, and a profile, of the request whatever the sample rate:
+    # a visitor could use up the Sentry quota.  Only a direct request of our
+    # own services keeps it (see plone_purge_allowed).
+    if (!client.ip ~ plone_purge || req.http.X-Forwarded-For ~ ",") {
+        unset req.http.sentry-trace;
+        unset req.http.baggage;
+    }
 }
 
 # Removes the rightmost address of x-client-ip if it is one of plone_proxies,

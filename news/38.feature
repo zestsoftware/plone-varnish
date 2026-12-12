@@ -1,0 +1,1 @@
+The `sentry-trace` and `baggage` headers of visitors are removed: with those, anyone could force Sentry in Volto and Plone to trace a request, whatever the sample rate. Direct requests from your own services (`plone_purge`) keep them.

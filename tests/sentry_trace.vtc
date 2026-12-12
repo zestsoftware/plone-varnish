@@ -1,0 +1,79 @@
+varnishtest "plone_detect_client_ip removes the Sentry trace of visitors"
+
+server s1 {
+    # A visitor, through the proxy.
+    rxreq
+    expect req.http.sentry-trace == <undef>
+    expect req.http.baggage == <undef>
+    expect req.http.X-Forwarded-For == "192.0.2.10"
+    txresp
+
+    # The same with an X-Forwarded-For of their own.
+    rxreq
+    expect req.http.sentry-trace == <undef>
+    expect req.http.baggage == <undef>
+    txresp
+
+    # Our own services, directly.
+    rxreq
+    expect req.http.sentry-trace == "771a43a4192642f0b136d5159a501700-7a7a7a7a7a7a7a7a-1"
+    expect req.http.baggage == "sentry-sampled=true"
+    txresp
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+
+    acl plone_proxies { "127.0.0.1"; "10.0.1.0"/24; }
+    sub plone_strip_proxies { call plone_strip_proxy; call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        return (pass);
+    }
+    sub vcl_backend_fetch {
+        call plone_forward_client_ip;
+    }
+} -start
+
+client c1 {
+    txreq -hdr "X-Forwarded-For: 192.0.2.10" -hdr "Sentry-Trace: 771a43a4192642f0b136d5159a501700-7a7a7a7a7a7a7a7a-1" -hdr "Baggage: sentry-sampled=true"
+    rxresp
+    expect resp.status == 200
+    txreq -hdr "X-Forwarded-For: 127.0.0.1, 192.0.2.10" -hdr "sentry-trace: 771a43a4192642f0b136d5159a501700-7a7a7a7a7a7a7a7a-1" -hdr "baggage: sentry-sampled=true"
+    rxresp
+    expect resp.status == 200
+    txreq -hdr "sentry-trace: 771a43a4192642f0b136d5159a501700-7a7a7a7a7a7a7a7a-1" -hdr "baggage: sentry-sampled=true"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# A direct request from outside the stack.
+server s2 {
+    rxreq
+    expect req.http.sentry-trace == <undef>
+    expect req.http.baggage == <undef>
+    txresp
+} -start
+
+varnish v2 -arg "-p vcc_feature=-err_unref" -vcl {
+    import std;
+    backend default { .host = "${s2_addr}"; .port = "${s2_port}"; }
+    include "plone/client.vcl";
+
+    acl plone_proxies { "10.0.1.0"/24; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "10.0.1.0"/24; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        return (pass);
+    }
+} -start
+
+client c2 -connect ${v2_sock} {
+    txreq -hdr "sentry-trace: 771a43a4192642f0b136d5159a501700-7a7a7a7a7a7a7a7a-1" -hdr "baggage: sentry-sampled=true"
+    rxresp
+    expect resp.status == 200
+} -run
