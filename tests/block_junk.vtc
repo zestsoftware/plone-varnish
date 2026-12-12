@@ -27,6 +27,9 @@ client c1 {
     txreq -url "/robots.txt"
     rxresp
     expect resp.status == 200
+    txreq -url "/llms.txt"
+    rxresp
+    expect resp.status == 200
     txreq -url "/sitemap.xml.gz"
     rxresp
     expect resp.status == 200
