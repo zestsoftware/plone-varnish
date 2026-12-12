@@ -1,11 +1,11 @@
 varnishtest "plone_ratelimit"
 
-# vsthrottle is a token bucket: it starts full and refills at limit/period
-# (10 or 30 per second).  Allowed requests get a 204 from Varnish itself, so
-# the requests are fast and only a few tokens come back during the test.  The
-# requests of slack before the expected 429 absorb those, also on a busy
-# machine (3 ms per request: 1 token per 33 requests anonymous, 1 per 11
-# logged in).
+# vsthrottle is a token bucket: it starts full and refills all the time, at
+# limit/period (10 or 30 per second).  So a client over its limit still gets a
+# request through now and then, and no single request is sure to get a 429.
+# The requests up to the limit must all be allowed; for the ones over it, the
+# logexpects wait for a 429 somewhere among them.  Without one, the test fails
+# with a timeout.  Allowed requests get a 204 from Varnish itself.
 
 server s1 {
 } -start
@@ -28,6 +28,16 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
     }
 } -start
 
+logexpect l1 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.10' and RespStatus == 429" {
+    expect * * RespStatus 429
+} -start
+logexpect l2 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.20' and ReqHeader:Cookie and RespStatus == 429" {
+    expect * * RespStatus 429
+} -start
+logexpect l3 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.20' and ReqHeader:Authorization and RespStatus == 429" {
+    expect * * RespStatus 429
+} -start
+
 client c1 {
     # Anonymous: 100.
     loop 100 {
@@ -39,9 +49,6 @@ client c1 {
         txreq -hdr "X-Forwarded-For: 192.0.2.10"
         rxresp
     }
-    txreq -hdr "X-Forwarded-For: 192.0.2.10"
-    rxresp
-    expect resp.status == 429
 
     # Another client has its own budget.
     txreq -hdr "X-Forwarded-For: 192.0.2.11"
@@ -63,7 +70,12 @@ client c1 {
         txreq -hdr "X-Forwarded-For: 192.0.2.20" -hdr "Authorization: Basic eDp5"
         rxresp
     }
-    txreq -hdr "X-Forwarded-For: 192.0.2.20" -hdr "Cookie: auth_token=abc"
-    rxresp
-    expect resp.status == 429
+    loop 30 {
+        txreq -hdr "X-Forwarded-For: 192.0.2.20" -hdr "Cookie: auth_token=abc"
+        rxresp
+    }
 } -run
+
+logexpect l1 -wait
+logexpect l2 -wait
+logexpect l3 -wait
