@@ -601,6 +601,19 @@ much it does.  Tried with Plone 6.2 (see the examples):
   Image and News Item by default).  Add the types whose pages you cache, or
   an edited page stays old in Varnish until its TTL ends.
 
+## Deploys
+
+A deploy can change anything on a page: the theme, translations, templates,
+JavaScript.  So empty the whole cache after each deploy of the backend or the
+frontend, as the last step, when all old containers have stopped:
+
+```
+docker exec <varnish container> varnishadm ban "obj.status != 0"
+```
+
+That is every page and file, of every site behind this Varnish.  The first
+visitors after it wait for Plone, so deploy outside office hours.
+
 ## The image
 
 Varnish refuses VCL with a subroutine that is never called, so once you
