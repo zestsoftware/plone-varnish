@@ -1,0 +1,126 @@
+varnishtest "plone_block_junk: WebDAV and XML-RPC"
+
+# Answers everything that gets through.  Those requests all have a body: the
+# server waits for one after every method but GET and HEAD.
+server s0 {
+    rxreq
+    txresp -hdr "X-Plone: yes"
+} -dispatch
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (pass);
+    }
+} -start
+
+logexpect l1 -v v1 -g raw {
+    expect * * VCL_Log "^block_junk:webdav$"
+    expect * * VCL_Log "^block_junk:xmlrpc$"
+} -start
+
+client c1 {
+    # WebDAV only.
+    txreq -req PROPFIND -url "/" -hdr "Depth: 1"
+    rxresp
+    expect resp.status == 405
+    txreq -req LOCK -url "/page"
+    rxresp
+    expect resp.status == 405
+    txreq -req MKCOL -url "/++api++/folder"
+    rxresp
+    expect resp.status == 405
+    txreq -req UNKNOWN -url "/"
+    rxresp
+    expect resp.status == 405
+
+    # PUT and DELETE: WebDAV on a page, also with the API in the query string.
+    txreq -req PUT -url "/page" -hdr "Content-Type: text/html" -body "x"
+    rxresp
+    expect resp.status == 405
+    txreq -req DELETE -url "/page?x=/++api++/"
+    rxresp
+    expect resp.status == 405
+    txreq -req DELETE -url "/page" -hdr "Accept: */*"
+    rxresp
+    expect resp.status == 405
+
+    # The REST API: Volto, and a client that asks for JSON.
+    txreq -req DELETE -url "/++api++/page" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req DELETE -url "/%2B%2Bapi%2B%2B/page" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req PUT -url "/++api++/@types/Document" -body "{}"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req DELETE -url "/page" -hdr "Accept: application/json" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req PATCH -url "/++api++/page/@tus-upload/1" -hdr "Content-Type: application/offset+octet-stream" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req OPTIONS -url "/++api++/page" -hdr "Origin: https://example.org" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+
+    # XML-RPC.
+    txreq -req POST -url "/" -hdr "Content-Type: text/xml" -body "<methodCall/>"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/page" -hdr "Content-Type: Text/XML; charset=utf-8" -body "<methodCall/>"
+    rxresp
+    expect resp.status == 415
+
+    # Forms, uploads and JSON.
+    txreq -req POST -url "/page/edit" -hdr "Content-Type: application/x-www-form-urlencoded" -body "a=1"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req POST -url "/page/edit" -hdr "Content-Type: multipart/form-data; boundary=x" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req POST -url "/++api++/@login" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+} -run
+
+logexpect l1 -wait
+
+# A site that needs them.
+shell {printf '^software:webdav$ -> allow\n^software:xmlrpc$ -> allow\n' > ${tmpdir}/plone.rules}
+shell {sed 's|/etc/varnish/allow/plone.rules|${tmpdir}/plone.rules|' /etc/varnish/plone/protection.vcl > ${tmpdir}/protection.vcl}
+varnish v1 -vcl+backend {
+    include "plone/client.vcl";
+    include "${tmpdir}/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (pass);
+    }
+}
+client c2 {
+    txreq -req PROPFIND -url "/" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req POST -url "/" -hdr "Content-Type: text/xml" -body "<methodCall/>"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    # Never.
+    txreq -req TRACE -url "/"
+    rxresp
+    expect resp.status == 405
+} -run

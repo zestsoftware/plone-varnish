@@ -89,6 +89,31 @@ sub plone_block_junk {
         return (synth(405, "Method Not Allowed"));
     }
 
+    # Method enforcement, a positive security model: the methods of a browser
+    # and of plone.restapi.  The others are those of WebDAV (PROPFIND, LOCK,
+    # MKCOL, ...), or unknown.  WebDAV also has PUT and DELETE: those are only
+    # for the API, which is /++api++ or a request for JSON, as in plone.rest.
+    # A site that needs WebDAV allows it: ^software:webdav$ -> allow
+    if ((req.method !~ "^(GET|HEAD|POST|OPTIONS|PUT|PATCH|DELETE)$" ||
+         (req.method ~ "^(PUT|DELETE)$" &&
+          req.url !~ "^[^?]*/(\+|%2[bB]){2}api(\+|%2[bB]){2}(/|\?|$)" &&
+          req.http.Accept !~ "(?i)application/json")) &&
+        plone_allow.get("software:webdav") != "allow") {
+        std.log("block_junk:webdav");
+        return (synth(405, "Method Not Allowed"));
+    }
+
+    # XML-RPC (CWE-749): calls any method of Zope that can be published, and is
+    # used to guess passwords (OAT-007 Credential Cracking).  Zope takes every
+    # POST of text/xml for it.  Plone 6.2 refuses it by default, older versions
+    # don't.
+    # A site that needs XML-RPC allows it: ^software:xmlrpc$ -> allow
+    if (req.method == "POST" && req.http.Content-Type ~ "(?i)text/xml" &&
+        plone_allow.get("software:xmlrpc") != "allow") {
+        std.log("block_junk:xmlrpc");
+        return (synth(415, "Unsupported Media Type"));
+    }
+
     # The rules on the path come first, those on the query string
     # (plone_block_junk_query, b_start, sort_on) after them.
     set req.http.x-plone-path = regsub(req.url, "\?.*$", "");

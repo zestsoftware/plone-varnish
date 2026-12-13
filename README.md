@@ -44,6 +44,9 @@ and what you may have to do before you update.
   below a page and with `:method` in the query string.  Use the ZMI through the
   backend itself.  Volto's `/ClassicUI` is blocked too, unless one line allows
   it.
+- ✅ **Blocks WebDAV and XML-RPC** (method enforcement, attack surface
+  reduction).  Old ways to change content and call methods from outside, which
+  hardly any site uses.  The REST API keeps working, and one line allows them.
 - ✅ **Blocks attacks in the URL** (SQL injection, XSS, path traversal, LFI,
   command and template injection, Log4Shell).  They get a 400, while visitors
   can still search for words such as `union select`.
@@ -352,7 +355,11 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     (see below).  Ordinary words and names (`/manager`, `/exchange`, `/vpn`,
     `/debug`, `/hudson`, `/telescope`, `/sdk`) are blocked only with the
     paths of that software below them.
-  - 405 for CONNECT, TRACE and TRACK; 403 for truncated scraper user agents
+  - 405 for CONNECT, TRACE and TRACK, and for WebDAV: every method but GET,
+    HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT and DELETE outside the
+    REST API (`/++api++`, or a request with `Accept: application/json`).
+  - 415 for XML-RPC: a POST with `Content-Type: text/xml`.
+  - 403 for truncated scraper user agents
     (cut off after the platform, or after `AppleWebKit/537.36`) and the
     Censys scanner.
 
@@ -386,6 +393,13 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
 
   ```
   ^software:wordpress$ -> allow
+  ```
+
+  WebDAV and XML-RPC have a name too, for a site that needs them:
+
+  ```
+  ^software:webdav$ -> allow
+  ^software:xmlrpc$ -> allow
   ```
 
   For a false positive of `query-attack` or `query-files`, put `query:` before
@@ -482,6 +496,8 @@ plone-varnish does not contain the rules of the CRS.
 | `user-agent` | Bot mitigation, scanner detection | OAT-011 Scraping, OAT-014 Vulnerability Scanning |
 | `ua-attack` | SQL injection (SQLi), Log4Shell and Shellshock (RCE) in the `User-Agent` | CWE-89, CVE-2021-44228, CVE-2014-6271 |
 | `method` | Method enforcement: open proxy probes, Cross-Site Tracing (XST) | CWE-441, CAPEC-107 |
+| `webdav` | Method enforcement (allowlist of methods): WebDAV | CWE-749 |
+| `xmlrpc` | Attack surface reduction: XML-RPC | CWE-749, OAT-007 Credential Cracking |
 | `utf-8` | Protocol enforcement: UTF-8 encoding abuse | CWE-176 |
 | `encoded` | Protocol enforcement: URL encoding abuse | CWE-177 |
 | `characters` | Path traversal, SQL injection, HTTP header injection (CRLF), null byte and other invalid characters in the path | CWE-22, CWE-89, CWE-113, CWE-158, CWE-174 |
