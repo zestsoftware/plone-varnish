@@ -11,6 +11,52 @@ next time it pulls the image, so read "Before you update" of each release
 since the one you run.
 
 
+## 1.3.5, 2026-12-13
+
+**Summary:** closes two old ways into Plone that almost no site uses, WebDAV
+and XML-RPC.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.3.5`
+
+### Before you update
+
+- **Does anyone open your site as a network drive, or edit files with an
+  external editor?** That uses WebDAV, and stops working after the update. To
+  keep it, add this line to your allow list:
+
+  ```
+  ^software:webdav$ -> allow
+  ```
+
+- **Does another system or a script talk to your site with XML-RPC?** That
+  stops working too. To keep it, add:
+
+  ```
+  ^software:xmlrpc$ -> allow
+  ```
+
+- **Does a script delete content through the REST API?** It keeps working
+  if it uses `/++api++` in the address or asks for JSON
+  (`Accept: application/json`), as the documentation of the API says. A
+  `DELETE` or `PUT` without either of these counts as WebDAV.
+
+Working in Plone with a browser does not change, in Volto or in Classic UI.
+
+### Added
+
+- **WebDAV and XML-RPC are blocked:** Plone's own screens and its REST API
+  don't need them, but Plone can still answer them. Attackers use XML-RPC to
+  guess passwords. Varnish now refuses both before they reach Plone.
+
+### Documentation
+
+- **What protects your site, and what doesn't:** the [README](README.md) has a
+  table of all rules with the common security terms, useful for a security
+  audit, and says what is not covered.
+- **After a deploy:** the README explains how to empty the cache, so visitors
+  don't get old pages after an update of your site.
+
+
 ## 1.3.4, 2026-12-12
 
 **Summary:** visitors can no longer use up the Sentry quota of your site.
