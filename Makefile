@@ -50,13 +50,13 @@ check-csp-reporting:
 	$(call csp_reporting_vcl,$(CSP_REPORTING_VERSION)) | diff -u - vcl/csp-reporting.vcl \
 		&& echo "vcl/csp-reporting.vcl is the one of plone-csp-reporting $(CSP_REPORTING_VERSION)."
 
-# A release with zest.releaser, from an up to date main: the version from
-# version.txt, CHANGES.md, a tag, back to development, push.  CI builds the
-# image from the tag.
+# A release with zest.releaser, from an up to date main or support branch
+# (1.3.x): the version from version.txt, CHANGES.md, a tag, back to
+# development, push.  CI builds the image from the tag.
 release:
-	@test "$$(git branch --show-current)" = "main" || { echo "Release from main, not $$(git branch --show-current)."; exit 1; }
-	git fetch origin main
-	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/main)" || { echo "main is not the same as origin/main: pull or push first."; exit 1; }
+	@git branch --show-current | grep -qxE 'main|[0-9]+\.[0-9]+\.x' || { echo "Release from main or a support branch such as 1.3.x."; exit 1; }
+	git fetch origin
+	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse @{upstream})" || { echo "This branch is not the same as on GitHub: pull or push first."; exit 1; }
 	@version="$$(sed 's/\.dev0$$//' version.txt)"; \
 		git show HEAD:RELEASE_NOTES.md | grep -qF "## $$version, " \
 		|| { echo "RELEASE_NOTES.md has no section for $$version: add and push it first."; exit 1; }
