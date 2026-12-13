@@ -503,6 +503,14 @@ sub vcl_deliver {
 }
 ```
 
+With Volto, call `plone_volto_recv` after `plone_groups_recv`, and
+`plone_volto_backend_response` after `plone_groups_backend_response`.  The
+pages need labels too: a Volto that takes them over from the REST API
+(experimental, branch `cache-labels`), and that asks Plone directly
+(`RAZZLE_INTERNAL_API_PATH`), because the labels don't leave Varnish.  Set
+`querystringSearchGet` to `true`: a listing that Volto requests with a POST has
+no labels.
+
 ## Security terms
 
 plone-varnish is a set of application-specific WAF rules (virtual patching)
