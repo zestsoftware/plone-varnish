@@ -467,6 +467,50 @@ plone.app.multilingual.  On a site that is not multilingual, a top level
 folder with a two letter name is treated the same: harmless, because without
 plone.app.multilingual the cookie only sets the interface language.
 
+`plone/cache-groups.vcl`, on top of `caching.vcl`, for a Plone that sends
+cache labels (experimental: [plone.app.caching](https://github.com/plone/plone.app.caching),
+branch `magic-wand`):
+
+- Plone gives each page labels for what it shows, in the `Cache-Groups` header
+  of [RFC 9875](https://www.rfc-editor.org/rfc/rfc9875.html).  A change expires
+  only the pages with the labels it affects, so pages can be cached for a day.
+- `plone_groups_recv`: a PURGE of `/@@purge-labels/<label>,<label>`, only from
+  `plone_purge`.
+- `plone_groups_backend_response`: the `Cache-Group-Invalidation` header on the
+  response to a POST, PUT, PATCH or DELETE.  The pages have expired before the
+  editor sees the result.
+- `plone_groups_hit`: while Plone is healthy, nobody gets an expired page.  While
+  it is down, an expired page is better than none.
+- `plone_groups_deliver`: the labels don't leave Varnish.
+
+```vcl
+include "plone/cache-groups.vcl";       # after caching.vcl
+
+sub vcl_recv {
+    ...
+    call plone_block_junk;
+    call plone_groups_recv;
+    call plone_recv;
+}
+sub vcl_hit { call plone_groups_hit; }
+sub vcl_backend_response {
+    call plone_groups_backend_response;
+    call plone_backend_response;
+}
+sub vcl_deliver {
+    call plone_deliver;
+    call plone_groups_deliver;
+}
+```
+
+With Volto, call `plone_volto_recv` after `plone_groups_recv`, and
+`plone_volto_backend_response` after `plone_groups_backend_response`.  The
+pages need labels too: a Volto that takes them over from the REST API
+(experimental, branch `cache-labels`), and that asks Plone directly
+(`RAZZLE_INTERNAL_API_PATH`), because the labels don't leave Varnish.  Set
+`querystringSearchGet` to `true`: a listing that Volto requests with a POST has
+no labels.
+
 ## Security terms
 
 plone-varnish is a set of application-specific WAF rules (virtual patching)

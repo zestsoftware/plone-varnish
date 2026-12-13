@@ -1,0 +1,121 @@
+varnishtest "plone/cache-groups.vcl: expire the pages with a label"
+
+server s1 {
+    rxreq
+    expect req.url == "/news"
+    txresp -hdr {Cache-Groups: "aaaaaaaa", "bbbbbbbb"} -hdr "Cache-Control: max-age=0, s-maxage=86400, must-revalidate" -body "news 1"
+    rxreq
+    expect req.url == "/about"
+    txresp -hdr {Cache-Groups: "cccccccc"} -hdr "Cache-Control: max-age=0, s-maxage=86400, must-revalidate" -body "about 1"
+    # After the PURGE.
+    rxreq
+    expect req.url == "/news"
+    txresp -hdr {Cache-Groups: "aaaaaaaa", "bbbbbbbb"} -hdr "Cache-Control: max-age=0, s-maxage=86400, must-revalidate" -body "news 2"
+    # A save.
+    rxreq
+    expect req.method == "POST"
+    txresp -status 302 -hdr {Cache-Group-Invalidation: "bbbbbbbb", "dddddddd"} -hdr "Location: /news"
+    rxreq
+    expect req.url == "/news"
+    txresp -hdr {Cache-Groups: "aaaaaaaa", "bbbbbbbb"} -hdr "Cache-Control: max-age=0, s-maxage=86400, must-revalidate" -body "news 3"
+    # The header on a GET is ignored.
+    rxreq
+    expect req.url == "/evil"
+    txresp -hdr {Cache-Group-Invalidation: "aaaaaaaa", "cccccccc"} -hdr "Cache-Control: private" -body "evil"
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+    include "plone/cache-groups.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call plone_groups_recv;
+        call plone_recv;
+    }
+    sub vcl_hit { call plone_groups_hit; }
+    sub vcl_backend_response {
+        call plone_groups_backend_response;
+        call plone_backend_response;
+    }
+    sub vcl_deliver {
+        call plone_deliver;
+        call plone_groups_deliver;
+    }
+} -start
+
+client c1 {
+    txreq -url /news
+    rxresp
+    expect resp.body == "news 1"
+    # Labels stay inside.
+    expect resp.http.Cache-Groups == <undef>
+    expect resp.http.xkey == <undef>
+    txreq -url /about
+    rxresp
+    expect resp.body == "about 1"
+
+    # Not through a proxy.
+    txreq -req PURGE -url "/@@purge-labels/aaaaaaaa" -hdr "X-Forwarded-For: 192.0.2.10"
+    rxresp
+    expect resp.status == 405
+    txreq -url /news
+    rxresp
+    expect resp.body == "news 1"
+    expect resp.http.X-Cache == "HIT"
+
+    txreq -req PURGE -url "/@@purge-labels/zzzzzzzz,aaaaaaaa"
+    rxresp
+    expect resp.status == 200
+    expect resp.reason == "Expired 1"
+
+    # The first visitor already gets the new page; the other page stays.
+    txreq -url /news
+    rxresp
+    expect resp.body == "news 2"
+    txreq -url /about
+    rxresp
+    expect resp.body == "about 1"
+    expect resp.http.X-Cache == "HIT"
+
+    # A save expires pages before the editor gets the response.
+    txreq -req POST -url /news/edit -hdr "Cookie: __ac=editor"
+    rxresp
+    expect resp.status == 302
+    expect resp.http.Cache-Group-Invalidation == <undef>
+    txreq -url /news
+    rxresp
+    expect resp.body == "news 3"
+    txreq -url /about
+    rxresp
+    expect resp.body == "about 1"
+    expect resp.http.X-Cache == "HIT"
+
+    txreq -url /evil
+    rxresp
+    expect resp.http.Cache-Group-Invalidation == <undef>
+    txreq -url /about
+    rxresp
+    expect resp.http.X-Cache == "HIT"
+} -run
+
+# Plone is down: an expired page is better than none.
+client c2 {
+    txreq -req PURGE -url "/@@purge-labels/aaaaaaaa"
+    rxresp
+    expect resp.reason == "Expired 1"
+} -run
+varnish v1 -cliok "backend.set_health s1 sick"
+client c3 {
+    txreq -url /news
+    rxresp
+    expect resp.status == 200
+    expect resp.body == "news 3"
+} -run
