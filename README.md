@@ -331,7 +331,8 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     `/.well-known/`),
     extensions that are never Plone content (`.php`, `.yml`, `.env`, `.log`,
     `.tfstate`, `.pem`, `.axd`, backups, ...), `node_modules`, `phpinfo`,
-    secrets such as `id_rsa`, Postman collections, and "links" that crawlers cut out of CSS, SVG
+    secrets such as `id_rsa`, Postman collections, the cloud metadata address
+    `169.254.169.254` (SSRF probes), and "links" that crawlers cut out of CSS, SVG
     and fonts (SVG path data, glyph names, comma lists).
   - 404 only in the root: archives, `package.json` and other build files,
     `Makefile` and friends, `*.config.js`, the runtime configuration of
@@ -347,9 +348,12 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     FrontPage), `grafana`, `phpmyadmin`, `adminer`, `atlassian`
     (`/rest/applinks/`), `apache` (`/server-status`), `laravel` (Telescope),
     `vmware` (`/sdk/`), `spring` (`/actuator`), `solr`, `geoserver`, `sap`
-    (`/developmentserver`), `kubernetes`, `magento`, `yii` (debug), `ipfs`;
-    container registries count as `docker`, `/autodiscover` as `exchange`,
-    `/webui/` as `router` and `/remote/login` as `vpn`.  The name of an app in
+    (`/developmentserver`), `kubernetes`, `magento`, `yii` (debug), `ipfs`,
+    `gitlab`, `kibana`, `sonarqube`, `nagios`, `zabbix`, `iis`
+    (`/aspnet_client`), `drupal`, `joomla`; container registries count as
+    `docker`, `/autodiscover` as `exchange`, `/webui/` as `router`, `/mysql`
+    and `/dbadmin` as `phpmyadmin`, and `/remote/login`, Pulse Secure
+    (`/dana-na`) and Citrix (`/vpn/index.html`) as `vpn`.  The name of an app in
     the root (`/jenkins`, `/grafana`, `/solr`) is blocked by itself, with
     all below it; a site with a page of that name allows the software by name
     (see below).  Ordinary words and names (`/manager`, `/exchange`, `/vpn`,

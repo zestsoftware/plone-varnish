@@ -208,7 +208,10 @@ sub plone_detect_software {
         set req.http.x-plone-software = "router";
     } elseif (req.http.x-plone-path ~ "(?i)^/(owa|autodiscover)(/|$)") {
         set req.http.x-plone-software = "exchange";
-    } elseif (req.http.x-plone-path ~ "(?i)^/(global-protect/(login\.esp$|portal/)|(\+|%2b)cscoe(\+|%2b)/|remote/login(/|$))") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/(global-protect/((pre)?login\.esp$|portal/)|(\+|%2b)cscoe(\+|%2b)/|remote/login(/|$)|dana-na(/|$)|vpn/index\.html$|sslvpn/login\.html$)") {
+        # GlobalProtect, Cisco, Fortinet, Pulse Secure (/dana-na), Citrix
+        # NetScaler and other SSL VPN appliances.  The ordinary word vpn only
+        # with the file of the appliance.
         set req.http.x-plone-software = "vpn";
     } elseif (req.http.x-plone-path ~ "(?i)^/umbraco(/|$)") {
         set req.http.x-plone-software = "umbraco";
@@ -226,7 +229,7 @@ sub plone_detect_software {
         set req.http.x-plone-software = "sharepoint";
     } elseif (req.http.x-plone-path ~ "(?i)^/grafana(/|$)") {
         set req.http.x-plone-software = "grafana";
-    } elseif (req.http.x-plone-path ~ "(?i)^/phpmyadmin(/|$)") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/(phpmyadmin|mysql|dbadmin)(/|$)") {
         set req.http.x-plone-software = "phpmyadmin";
     } elseif (req.http.x-plone-path ~ "(?i)^/adminer(/|$)") {
         set req.http.x-plone-software = "adminer";
@@ -250,12 +253,28 @@ sub plone_detect_software {
         set req.http.x-plone-software = "sap";
     } elseif (req.http.x-plone-path ~ "(?i)^/api/v1/namespaces/") {
         set req.http.x-plone-software = "kubernetes";
-    } elseif (req.http.x-plone-path ~ "(?i)^/app/etc/local\.xml$") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/(app/etc/local\.xml$|magento(/|$))") {
         set req.http.x-plone-software = "magento";
     } elseif (req.http.x-plone-path ~ "(?i)^/debug/default/view") {
         set req.http.x-plone-software = "yii";
     } elseif (req.http.x-plone-path ~ "(?i)^/ipfs(/|$)") {
         set req.http.x-plone-software = "ipfs";
+    } elseif (req.http.x-plone-path ~ "(?i)^/gitlab(/|$)") {
+        set req.http.x-plone-software = "gitlab";
+    } elseif (req.http.x-plone-path ~ "(?i)^/kibana(/|$)") {
+        set req.http.x-plone-software = "kibana";
+    } elseif (req.http.x-plone-path ~ "(?i)^/sonarqube(/|$)") {
+        set req.http.x-plone-software = "sonarqube";
+    } elseif (req.http.x-plone-path ~ "(?i)^/nagios(/|$)") {
+        set req.http.x-plone-software = "nagios";
+    } elseif (req.http.x-plone-path ~ "(?i)^/zabbix(/|$)") {
+        set req.http.x-plone-software = "zabbix";
+    } elseif (req.http.x-plone-path ~ "(?i)^/aspnet_client(/|$)") {
+        set req.http.x-plone-software = "iis";
+    } elseif (req.http.x-plone-path ~ "(?i)^/drupal(/|$)") {
+        set req.http.x-plone-software = "drupal";
+    } elseif (req.http.x-plone-path ~ "(?i)^/joomla(/|$)") {
+        set req.http.x-plone-software = "joomla";
     }
 }
 
@@ -398,13 +417,17 @@ sub plone_block_junk_path {
     #   (/%2Egit/config);
     # - extensions that are never Plone content: server side scripts,
     #   configuration, backups, private keys, logs, font glyph variants;
-    # - directories and files of other software, and credentials.
+    # - directories and files of other software, and credentials;
+    # - the cloud instance metadata address 169.254.169.254 as a segment, also
+    #   encoded (server-side request forgery and open proxy probes for
+    #   credentials, CWE-918).
     if (req.http.x-plone-path ~ "(?i)/(\.|%2e)(?!well-known(/|$))[^/]" ||
         req.http.x-plone-path ~ "(?i)\.(php[0-9]?|phtml|asp|aspx|asax|asa|axd|jsp|cgi|env|ini|cfg|inc|sql|bak|old|orig|save|swp|ya?ml|toml|lock|tf|tfstate(\.backup)?|tfvars|pem|enc|gradle|properties|log|t?osf|ss[0-9]{2})(/|$)" ||
         req.http.x-plone-path ~ "[^/]~(/|$)" ||
         req.http.x-plone-path ~ "(?i)/(node_modules|phpinfo|cgi-bin|_ignition|@fs|storage/logs|var/log)(/|$)" ||
         req.http.x-plone-path ~ "(?i)/((local_)?settings(_local)?|config|wsgi|manage)\.py$" ||
-        req.http.x-plone-path ~ "(?i)/(id_(rsa|dsa|ecdsa|ed25519)|master\.key|secret_token\.rb|(aws-)?credentials(\.[a-z]+)?|appsettings\.[^/]*\.json|postman(_collection)?\.json)$") {
+        req.http.x-plone-path ~ "(?i)/(id_(rsa|dsa|ecdsa|ed25519)|master\.key|secret_token\.rb|(aws-)?credentials(\.[a-z]+)?|appsettings\.[^/]*\.json|postman(_collection)?\.json)$" ||
+        req.http.x-plone-path ~ "(?i)(^|/|%2f)169\.254\.169\.254(/|:|%2f|%3a|$)") {
         std.log("block_junk:scan");
         return (synth(404, "Not Found"));
     }
