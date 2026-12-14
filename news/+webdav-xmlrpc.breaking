@@ -1,1 +1,0 @@
-WebDAV and XML-RPC are blocked. WebDAV: a 405 for all methods but those of browsers and of plone.restapi, and for PUT and DELETE outside the REST API. XML-RPC: a 415 for a POST of `text/xml`. A site that needs them allows them by name: `^software:webdav$ -> allow`, `^software:xmlrpc$ -> allow`.
