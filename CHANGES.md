@@ -6,6 +6,23 @@ are news fragments in `news/`, see "Release" in the README.
 
 <!-- towncrier release notes start -->
 
+## 1.3.5 (2026-12-14)
+
+### Breaking changes
+
+- More names in the root are blocked by themselves, with all below them: `/gitlab`, `/kibana`, `/sonarqube`, `/nagios`, `/zabbix`, `/drupal`, `/joomla`, `/magento`, `/aspnet_client` (`iis`), and `/mysql` and `/dbadmin` (`phpmyadmin`) give a 404 (`block_junk:software:<name>`). A site with a page of such a name allows the software by name (`^software:gitlab$ -> allow`). Also a 404 for more VPN logins (`/dana-na`, `/vpn/index.html`, `/sslvpn/login.html`, `/global-protect/prelogin.esp`, `block_junk:software:vpn`) and for the cloud metadata address `169.254.169.254` as a segment of the path (`block_junk:scan`). ([#37](https://github.com/zestsoftware/plone-varnish/issues/37))
+- WebDAV and XML-RPC are blocked. WebDAV: a 405 for all methods but those of browsers and of plone.restapi, and for PUT and DELETE outside the REST API. XML-RPC: a 415 for a POST of `text/xml`. A site that needs them allows them by name: `^software:webdav$ -> allow`, `^software:xmlrpc$ -> allow`.
+
+### Documentation
+
+- The README and the comments in the VCL name each rule with the common security terms (OWASP Core Rule Set, CWE, CAPEC, OWASP Automated Threats). The README has a table of all rules, and says what is not covered.
+
+### Internal
+
+- `make release` also works on a support branch, such as `1.3.x`.
+- `make release` stops when `RELEASE_NOTES.md` has no section for the version in `version.txt`.
+
+
 ## 1.3.4 (2026-12-12)
 
 ### Added
