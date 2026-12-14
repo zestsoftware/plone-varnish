@@ -364,6 +364,80 @@ client c1 {
     txreq -url "/news/adminer"
     rxresp
     expect resp.status == 200
+    txreq -url "/mysql-course"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/docs/mysql/config.json"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/dbadmins"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/gitlab-tips"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/services/gitlab"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/kibana-tips"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/sonarqube-rules"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/nagios-plugins"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/docs/zabbix"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/aspnet_clients"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/drupal-migration"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/blog/drupal"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/magento-shops"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/joomla-vs-plone"
+    rxresp
+    expect resp.status == 200
+    # VPN pages without the files of the appliances.
+    txreq -url "/vpn/index"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/vpn/howto.html"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/sslvpn"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/sslvpn/login"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/dana-nails"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/global-protect/prelogin"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/help/vpn/index.html"
+    rxresp
+    expect resp.status == 200
+    # Addresses that only look like the cloud metadata address.
+    txreq -url "/network/169.254.169.25"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/network/169.254.169.2540"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/network/link-local-169.254.169.254"
+    rxresp
+    expect resp.status == 200
     # Crawlers and user agents with words that attacks use too.
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
     rxresp
@@ -940,6 +1014,98 @@ client c2 {
     rxresp
     expect resp.status == 404
     txreq -url "/adminer"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/mysql/config.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/mysql/config.js"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/mysql"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/dbadmin/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/vpn/index.html"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/dana-na"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/dana-na/auth/url_default/welcome.cgi"
+    rxresp
+    expect resp.status == 404
+    txreq -req POST -url "/global-protect/prelogin.esp?tmp=tmp&clientVer=4100&clientos=Windows"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/sslvpn/login.html"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/gitlab/api/v4/application/settings"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/gitlab"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/GitLab/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/kibana"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/kibana/api/status"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/sonarqube/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/sonarqube"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/nagios"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/nagios/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/zabbix"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/zabbix/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/aspnet_client"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/aspnet_client/test.txt"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/drupal"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/drupal/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/magento"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/Magento/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/joomla"
+    rxresp
+    expect resp.status == 404
+
+    # The cloud metadata address, also encoded.
+    txreq -url "/169.254.169.254"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/169.254.169.254/latest/meta-data/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/proxy/http:%2F%2F169.254.169.254%2Flatest%2Fmeta-data"
     rxresp
     expect resp.status == 404
 
