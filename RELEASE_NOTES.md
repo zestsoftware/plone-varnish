@@ -11,10 +11,10 @@ next time it pulls the image, so read "Before you update" of each release
 since the one you run.
 
 
-## 1.3.5, 2026-12-13
+## 1.3.5, 2026-12-14
 
 **Summary:** closes two old ways into Plone that almost no site uses, WebDAV
-and XML-RPC.
+and XML-RPC, and blocks the names of more apps that scanners look for.
 
 Image: `ghcr.io/zestsoftware/plone-varnish:1.3.5`
 
@@ -40,6 +40,20 @@ Image: `ghcr.io/zestsoftware/plone-varnish:1.3.5`
   (`Accept: application/json`), as the documentation of the API says. A
   `DELETE` or `PUT` without either of these counts as WebDAV.
 
+- **Does your site have a page called `/gitlab`, `/kibana`, `/sonarqube`,
+  `/nagios`, `/zabbix`, `/drupal`, `/joomla`, `/magento`, `/mysql`,
+  `/dbadmin` or `/aspnet_client`, directly under the site root?** After the
+  update, visitors get "Not found" for it, and for everything below it. To
+  keep it, add the name of the software to your allow list, for example:
+
+  ```
+  ^software:gitlab$ -> allow
+  ```
+
+  The name of the software is the name of the page, except for `/mysql` and
+  `/dbadmin` (`phpmyadmin`) and `/aspnet_client` (`iis`). Pages with these
+  names deeper in the site, such as `/services/gitlab`, are not affected.
+
 Working in Plone with a browser does not change, in Volto or in Classic UI.
 
 ### Added
@@ -47,6 +61,13 @@ Working in Plone with a browser does not change, in Volto or in Classic UI.
 - **WebDAV and XML-RPC are blocked:** Plone's own screens and its REST API
   don't need them, but Plone can still answer them. Attackers use XML-RPC to
   guess passwords. Varnish now refuses both before they reach Plone.
+- **More scanners are turned away:** requests for GitLab, Kibana, SonarQube,
+  Nagios, Zabbix, Drupal, Joomla, Magento, phpMyAdmin, IIS and the login pages
+  of more VPN products get "Not found" from Varnish, so Plone does not have to
+  spend time on them. These rules come from logs that site owners contributed.
+- **Attempts to steal cloud passwords are refused:** scanners put the internal
+  address where cloud servers keep their credentials (`169.254.169.254`) in
+  the path, hoping that your site fetches it for them. They get "Not found".
 
 ### Documentation
 
@@ -55,6 +76,8 @@ Working in Plone with a browser does not change, in Volto or in Classic UI.
   audit, and says what is not covered.
 - **After a deploy:** the README explains how to empty the cache, so visitors
   don't get old pages after an update of your site.
+
+Details: [#37](https://github.com/zestsoftware/plone-varnish/issues/37).
 
 
 ## 1.3.4, 2026-12-12
