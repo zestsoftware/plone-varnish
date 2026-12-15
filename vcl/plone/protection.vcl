@@ -334,6 +334,13 @@ sub plone_block_junk_body {
         elseif (bodyaccess.rematch_req_body("(?i)allowedRolesAndUsers") != 0) {
             set req.http.x-plone-waf = "body-catalog CWE-639";
         }
+        # URL encoding abuse (CWE-177): a letter, digit or _ URL encoded in a
+        # value, which hides a name from the rules above, such as
+        # query.i:records=%61llowedRolesAndUsers_range.  Browsers never
+        # encode them.
+        elseif (bodyaccess.rematch_req_body("(?i)%(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") != 0) {
+            set req.http.x-plone-waf = "body-encoded attack-protocol CWE-177";
+        }
     }
     unset req.http.x-plone-form;
     if (req.http.x-plone-waf) {
@@ -520,6 +527,17 @@ sub plone_block_junk_query {
         set req.http.x-plone-waf = "query-files attack-lfi CWE-22 CAPEC-126";
     }
 
+    # URL encoding abuse (CWE-177), in every parameter but SearchableText: a
+    # letter, digit or _ URL encoded in a value, and a JSON escape of a
+    # printable character (\u0061 or %5Cu0061, which @querystring-search reads
+    # in its query parameter).  They hide a name from the rules below, such
+    # as %61llowedRolesAndUsers_range.  Browsers and Volto never encode them;
+    # a % typed by a visitor is sent as %25.  The names of parameters are in
+    # query-system.
+    if (req.http.x-plone-params ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)|(\\|%5c)u00[2-7][0-9a-f]") {
+        set req.http.x-plone-waf = "query-encoded attack-protocol CWE-177";
+    }
+
     # Exposed dangerous methods (CWE-749): the admin interface of Zope, reached
     # through a parameter name, and its evasion with URL encoding (CWE-177).
     # :method or :action in a parameter name makes Zope publish what the
@@ -545,7 +563,7 @@ sub plone_block_junk_query {
     # security filter of the catalog in a query, such as
     # allowedRolesAndUsers_range=min in /++api++/@search, shows private items
     # (Plone Security Hotfix 20261215).  Plone and Volto never send it, and
-    # the allow list can't switch this off.
+    # the allow list can't switch this off.  Encoded, it is query-encoded.
     if (req.http.x-plone-params ~ "(?i)allowedRolesAndUsers") {
         set req.http.x-plone-waf = "query-catalog CWE-639";
         call plone_waf_log;

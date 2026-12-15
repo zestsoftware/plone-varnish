@@ -448,8 +448,9 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   ^software:xmlrpc$ -> allow
   ```
 
-  For a false positive of `query-attack` or `query-files`, put `query:` before
-  the path.  This skips only those two rules:
+  For a false positive of `query-attack`, `query-files` or `query-encoded`,
+  put `query:` before the path.  This skips the rules on the query string,
+  except `query-catalog`:
 
   ```
   ^query:/formulas$ -> allow
@@ -626,6 +627,7 @@ blocked requests as JSON, see `plone_block_junk` above.
 | `body-system` | The same, through a field of a form in the body | | CWE-749 | CAPEC-1 |
 | `body-system` | The same, hidden with URL encoding | `attack-protocol` | CWE-177 | |
 | `query-catalog`, `body-catalog` | Authorization bypass: the security filter of the catalog in a query | | CWE-639 | |
+| `query-encoded`, `body-encoded` | Protocol enforcement: URL encoding abuse in a value, and JSON escapes in the query string | `attack-protocol` | CWE-177 | |
 | `body-charset` | Protocol enforcement: the charset of a form | `attack-protocol` | CWE-172 | |
 | `body-size` | A form too big to read | `attack-protocol` | CWE-770 | |
 | `classic-ui` | Attack surface reduction: `/ClassicUI` on a Volto site | | CWE-749 | |

@@ -229,6 +229,11 @@ logexpect l1 -v v1 -g request {
     expect * = VCL_Log {^waf:sort_on$}
     expect 0 = VCL_Log {^waf-cwe:CWE-20$}
     expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
+    expect * * ReqURL {^/q15\?query=%61b$}
+    expect * = VCL_Log {^waf:query-encoded$}
+    expect 0 = VCL_Log {^waf-attack:attack-protocol$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-177$}
+    expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
     expect * * ReqURL {^/b1$}
     expect * = VCL_Log {^waf:body-charset$}
     expect 0 = VCL_Log {^waf-attack:attack-protocol$}
@@ -252,6 +257,11 @@ logexpect l1 -v v1 -g request {
     expect * * ReqURL {^/b5$}
     expect * = VCL_Log {^waf:body-catalog$}
     expect 0 = VCL_Log {^waf-cwe:CWE-639$}
+    expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
+    expect * * ReqURL {^/b6$}
+    expect * = VCL_Log {^waf:body-encoded$}
+    expect 0 = VCL_Log {^waf-attack:attack-protocol$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-177$}
     expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
 } -start
 
@@ -364,6 +374,9 @@ client c1 {
     txreq -url "/q14?sort_on=a'b"
     rxresp
     expect resp.status == 400
+    txreq -url "/q15?query=%61b"
+    rxresp
+    expect resp.status == 400
     txreq -url "/b1" -req POST -hdr "Content-Type: application/x-www-form-urlencoded; charset=utf-7" -body "a=1"
     rxresp
     expect resp.status == 415
@@ -377,6 +390,9 @@ client c1 {
     rxresp
     expect resp.status == 400
     txreq -url "/b5" -req POST -hdr "Content-Type: application/x-www-form-urlencoded" -body "allowedRolesAndUsers=x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/b6" -req POST -hdr "Content-Type: application/x-www-form-urlencoded" -body "query.i:records=%61b"
     rxresp
     expect resp.status == 400
 } -run
