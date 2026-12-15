@@ -151,7 +151,7 @@ services:
       - traefik.http.routers.rt-frontend.service=svc-frontend
 
   backend:
-    image: plone/plone-backend:6.2.3
+    image: plone/plone-backend:6.2.4
     environment:
       SITE: Plone
     volumes:
