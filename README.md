@@ -363,6 +363,28 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT and DELETE outside the
     REST API (`/++api++`, or a request with `Accept: application/json`).
   - 415 for XML-RPC: a POST with `Content-Type: text/xml`.
+  - 400 for `allowedRolesAndUsers` in the query string (except in
+    `SearchableText`): the security filter of the catalog, which
+    `allowedRolesAndUsers_range=min` turns off in `/@search` (Plone Security
+    Hotfix 20261215).  Plone and Volto never send it.
+  - A form in the body (a POST, PUT or PATCH that is urlencoded,
+    `multipart/form-data`, or has no `Content-Type`) is read too, because
+    Zope reads its fields like those of the query string:
+    `plone_utils/deleteObjectsByPaths:method=1` in a body calls the tool just
+    the same.  400 for a field with `:method` or `:action` together with one
+    of Plone's tools or an encoded letter (in multipart: any part named with
+    `:method` or `:action`), and for `allowedRolesAndUsers`; 415 for a
+    charset other than UTF-8, ASCII or Latin-1, which would hide the names of
+    the fields.  JSON, the API of Volto, is not read.  Varnish keeps the body
+    in memory while it reads it, up to 10 MB; a bigger form gets a 413.  A
+    Classic UI site where editors upload bigger files raises the limit in
+    its `vcl_init`:
+
+    ```vcl
+    sub vcl_init {
+        var.global_set("plone_body_limit", "100MB");
+    }
+    ```
   - 403 for truncated scraper user agents
     (cut off after the platform, or after `AppleWebKit/537.36`) and the
     Censys scanner.
@@ -510,6 +532,10 @@ plone-varnish does not contain the rules of the CRS.
 | `software:<name>` | Forced browsing for other software | OAT-014, CWE-425 |
 | `system` | Admin interface restriction: the ZMI, Plone's tools | CWE-749 |
 | `query-system` | The same, through a parameter name | CWE-749, CWE-177 |
+| `body-system` | The same, through a field of a form in the body | CWE-749, CWE-177 |
+| `query-catalog`, `body-catalog` | Authorization bypass: the security filter of the catalog in a query | CWE-639 |
+| `body-charset` | Protocol enforcement: the charset of a form | CWE-172 |
+| `body-size` | A form too big to read | CWE-770 |
 | `classic-ui` | Attack surface reduction: `/ClassicUI` on a Volto site | |
 | `query-attack` | SQL injection (SQLi), cross-site scripting (XSS), OS command injection, server-side template injection (SSTI), PHP-CGI argument injection, Log4Shell, null byte | CWE-89, CWE-79, CWE-78, CWE-1336, CVE-2024-4577, CVE-2021-44228, CWE-158 |
 | `query-files` | Path traversal, local file inclusion (LFI) | CWE-22 |
@@ -524,8 +550,11 @@ shared cache (CWE-524).
 
 Not covered:
 
-- **Request bodies.**  The rules see the URL, the method and the `User-Agent`,
-  not what is posted in a form or as JSON, nor other headers.
+- **JSON and most headers.**  The rules see the URL, the method, the
+  `User-Agent` and the `Content-Type`, and of the body only a form (for
+  `:method`, `:action` and `allowedRolesAndUsers`), not JSON, so not
+  `allowedRolesAndUsers` in a query that is posted to
+  `/++api++/@querystring-search`.
 - **DDoS.**  The rate limit stops small application layer (L7) floods from a
   few addresses, not a distributed or volumetric (L3/L4) attack.
 - **Vulnerabilities themselves.**  A rule makes a hole harder to reach; keep

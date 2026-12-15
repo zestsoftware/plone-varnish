@@ -1,0 +1,236 @@
+varnishtest "plone_block_junk: the catalog's security filter in the query, :method and :action in a form body"
+
+server s1 {
+    rxreq
+    expect req.method == "POST"
+    expect req.bodylen == 58
+    txresp -body "from Plone"
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        if (req.url == "/backend") {
+            return (pass);
+        }
+        return (synth(200, "allowed"));
+    }
+} -start
+
+# The security filter of the catalog in the query string (CMFPlone
+# GHSA-r838-823j-rv6g).  A visitor may search for the word.
+client c1 {
+    txreq -url "/++api++/@search?allowedRolesAndUsers_range=min"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@search?SearchableText=x&allowedRolesAndUsers:list=Anonymous" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@search?SearchableText=allowedRolesAndUsers"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# :method and :action in an urlencoded body (CMFPlone GHSA-h88x-9c9j-f6mv,
+# CMFEditions GHSA-qxgj-7v34-qg7f, CMFDiffTool GHSA-6647-rh6j-733p).
+client c2 {
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "plone_utils/deleteObjectsByPaths:method=1&paths:list=/Plone&_authenticator=x"
+    rxresp
+    expect resp.status == 400
+    # The marker in the name, the object in the value.
+    txreq -req POST -url "/news" -hdr "Content-Type: application/x-www-form-urlencoded" -body "paths:list=/Plone&:method=plone_utils/deleteObjectsByPaths"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "id=x&portal_modifier/orderedFolderSetObject:default_method=1"
+    rxresp
+    expect resp.status == 400
+    # URL encoded, and with an encoded letter.
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "plone_utils%2FdeleteObjectsByPaths%3Amethod=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "%3Aaction=%70ortal_diff/setDiffField"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "x=1&plone_utils/deleteObjectsByPaths%3Am%65thod=1"
+    rxresp
+    expect resp.status == 400
+    # Without a Content-Type Zope reads the body as a form too.
+    txreq -req POST -url "/" -body "portal_diff/setDiffField:method=1&field=__getattribute__"
+    rxresp
+    expect resp.status == 400
+    # Two Content-Type headers are joined, as the WSGI server does: the type
+    # is what comes before the first ;.
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded; charset=utf-8" -hdr "Content-Type: text/plain" -body "plone_utils/deleteObjectsByPaths:method=1"
+    rxresp
+    expect resp.status == 400
+    # PUT and PATCH have a form body too.
+    txreq -req PATCH -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "plone_utils/deleteObjectsByPaths:method=1"
+    rxresp
+    expect resp.status == 400
+    # The catalog's security filter in a form.
+    txreq -req POST -url "/@@querybuilder_html_results" -hdr "Content-Type: application/x-www-form-urlencoded" -body "query.i:records=allowedRolesAndUsers&query.o:records=x"
+    rxresp
+    expect resp.status == 400
+} -run
+
+# A charset that hides the names of the fields.
+client c3 {
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded; charset=utf-7" -body "plone+AF8-utils/deleteObjectsByPaths+ADo-method=1"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded; charset=cp037" -body "x"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded; charset=utf-8; charset=utf-16" -body "x"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded; charset=\"UTF-8\"" -body "x=1"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded;charset=ISO-8859-1" -body "x=1"
+    rxresp
+    expect resp.status == 200
+    # Not a form: Zope does not read the charset.
+    txreq -req POST -url "/++api++/@login" -hdr "Content-Type: application/json; charset=utf-16" -body "{}"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# Forms of Plone that stay.
+client c4 {
+    # Login.
+    txreq -req POST -url "/login" -hdr "Content-Type: application/x-www-form-urlencoded" -body "__ac_name=editor&__ac_password=s%C3%A9cret%26%3D&buttons.login=Log+in&_authenticator=abc"
+    rxresp
+    expect resp.status == 200
+    # Add portlet: the :action names a view.
+    txreq -req POST -url "/news/@@manage-portlets" -hdr "Content-Type: application/x-www-form-urlencoded" -body ":action=%2B%2Bcontextportlets%2B%2Bplone.leftcolumn%2F%2B%2Fportlets.Calendar&referer=http%3A%2F%2Flocalhost%2Fnews"
+    rxresp
+    expect resp.status == 200
+    # Content about the tools, without a marker.
+    txreq -req POST -url "/news/edit" -hdr "Content-Type: application/x-www-form-urlencoded" -body "title=Clean+portal_catalog&text=%3Cp%3Euse+manage_main+in+the+ZMI%3C%2Fp%3E"
+    rxresp
+    expect resp.status == 200
+    # JSON is not a form: Volto's API.
+    txreq -req POST -url "/++api++/news" -hdr "Content-Type: application/json" -body "{\"title\": \"plone_utils/deleteObjectsByPaths:method\"}"
+    rxresp
+    expect resp.status == 200
+    # A POST without a body.
+    txreq -req POST -url "/news/@@logout" -hdr "Content-Type: application/x-www-form-urlencoded"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/news/@@logout"
+    rxresp
+    expect resp.status == 200
+    # GET: Zope reads no body.
+    txreq -url "/news" -body "plone_utils/deleteObjectsByPaths:method=1"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# multipart/form-data.
+client c5 {
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"plone_utils/deleteObjectsByPaths:method\"\r\n\r\n1\r\n--XyZ\r\nContent-Disposition: form-data; name=\"paths:list\"\r\n\r\n/Plone\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: Multipart/Form-Data; boundary=XyZ" -body "--XyZ\r\nCONTENT-DISPOSITION: form-data; name=\":action\"\r\n\r\nportal_modifier/orderedFolderSetObject\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"allowedRolesAndUsers_range\"\r\n\r\nmin\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    # An upload: the marker in the file, not in a name.
+    txreq -req POST -url "/news/@@fileUpload" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"notes.txt\"\r\nContent-Type: text/plain\r\n\r\nUse plone_utils/deleteObjectsByPaths:method and allowedRolesAndUsers.\r\n--XyZ\r\nContent-Disposition: form-data; name=\"_authenticator\"\r\n\r\nabc\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# The body is passed on to Plone as it came.
+client c6 {
+    txreq -req POST -url "/backend" -hdr "Content-Type: application/x-www-form-urlencoded" -body "__ac_name=editor&__ac_password=secret&buttons.login=Log+in"
+    rxresp
+    expect resp.status == 200
+    expect resp.body == "from Plone"
+} -run
+
+# Size: 10 MB by default.  Just under it the rules still run (no error of the
+# regular expressions); just over it is refused.
+client c7 {
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -bodylen 10485000
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -bodylen 10485000
+    rxresp
+    expect resp.status == 200
+} -run
+
+client c8 {
+    txreq -req POST -url "/" -nolen -hdr "Content-Type: multipart/form-data; boundary=XyZ" -hdr "Content-Length: 10485761"
+    rxresp
+    expect resp.status == 413
+} -run
+
+# Chunked, without a length: Varnish fails the request when the body is too
+# big to buffer.
+client c11 {
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -hdr "Transfer-Encoding: chunked"
+    loop 11 {
+        chunkedlen 1000000
+    }
+    chunkedlen 0
+    rxresp
+    expect resp.status == 400
+} -run
+
+client c12 {
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -hdr "Transfer-Encoding: chunked"
+    chunked "x=1&plone_utils/deleteObjects"
+    chunked "ByPaths:method=1"
+    chunkedlen 0
+    rxresp
+    expect resp.status == 400
+    expect resp.reason == "Bad Request"
+} -run
+
+# A body that is not a form is not read, whatever its size.
+client c9 {
+    txreq -req POST -url "/++api++/news" -hdr "Content-Type: application/json" -bodylen 11000000
+    rxresp
+    expect resp.status == 200
+} -run
+
+# A site with bigger uploads raises the limit in its vcl_init.
+varnish v2 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_body_limit", "12MB");
+    }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+client c10 -connect ${v2_sock} {
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -bodylen 11000000
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -nolen -hdr "Content-Type: multipart/form-data; boundary=XyZ" -hdr "Content-Length: 13000000"
+    rxresp
+    expect resp.status == 413
+} -run
