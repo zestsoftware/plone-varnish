@@ -86,7 +86,7 @@ services:
       - traefik.http.routers.rt-public.service=svc-varnish
 
   backend:
-    image: plone/plone-backend:6.2.3
+    image: plone/plone-backend:6.2.4
     environment:
       # Creates the site at the first start.
       SITE: Plone
