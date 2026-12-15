@@ -45,6 +45,13 @@ acl plone_purge {
     "172.31.232.0"/24;
 }
 
+# The biggest upload: Varnish reads a form in the request body (to check it)
+# up to this size, and refuses a bigger one with a 413.  Raise it if editors
+# upload bigger files.
+sub vcl_init {
+    var.global_set("plone_body_limit", "10MB");
+}
+
 sub vcl_recv {
     set req.backend_hint = traefik;
     call plone_detect_client_ip;

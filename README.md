@@ -207,8 +207,10 @@ acl plone_purge {
 }
 
 # Access to /ClassicUI: "block" (a 404) or "allow".  Volto only.
+# The biggest form (upload) in a request body; a bigger one gets a 413.
 sub vcl_init {
-    var.global_set("plone_classic_ui", "block");
+    var.global_set("plone_classic_ui", "block");   # Volto only
+    var.global_set("plone_body_limit", "10MB");
 }
 
 sub vcl_recv {
