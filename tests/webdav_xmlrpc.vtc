@@ -23,8 +23,13 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
 } -start
 
 logexpect l1 -v v1 -g raw {
-    expect * * VCL_Log "^block_junk:webdav$"
-    expect * * VCL_Log "^block_junk:xmlrpc$"
+    expect * * VCL_Log {^waf:webdav$}
+    expect 0 = VCL_Log {^waf-attack:attack-generic$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-749$}
+    expect * * VCL_Log {^waf:xmlrpc$}
+    expect 0 = VCL_Log {^waf-attack:attack-protocol$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-749$}
+    expect 0 = VCL_Log {^waf-oat:OAT-007$}
 } -start
 
 client c1 {

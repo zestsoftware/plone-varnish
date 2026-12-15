@@ -29,7 +29,12 @@ sub plone_volto_recv {
     # The ZMI and Plone's tools stay blocked below it (plone_block_junk).
     if (req.url ~ "^/ClassicUI(/|\?|$)" &&
         var.global_get("plone_classic_ui") != "allow") {
-        std.log("block_junk:classic-ui");
+        # As plone_waf_log in protection.vcl, which this file doesn't need.
+        std.log("waf:classic-ui");
+        std.log("waf-cwe:CWE-749");
+        if (req.http.x-client-ip) {
+            std.log("waf-client:" + req.http.x-client-ip);
+        }
         return (synth(404, "Not Found"));
     }
 

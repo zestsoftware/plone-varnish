@@ -22,6 +22,12 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
     }
 } -start
 
+logexpect l1 -v v1 -g request {
+    expect * * ReqURL {^/ClassicUI$}
+    expect * = VCL_Log {^waf:classic-ui$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-749$}
+} -start
+
 client c1 {
     txreq -url "/ClassicUI"
     rxresp
@@ -39,6 +45,8 @@ client c1 {
     rxresp
     expect resp.status == 200
 } -run
+
+logexpect l1 -wait
 
 # Allowed in vcl_init: through, but the ZMI and the tools stay blocked.
 varnish v2 -arg "-p vcc_feature=-err_unref" -vcl+backend {

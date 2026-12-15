@@ -29,6 +29,10 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
 } -start
 
 logexpect l1 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.10' and RespStatus == 429" {
+    expect * * VCL_Log {^waf:ratelimit$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-770$}
+    expect 0 = VCL_Log {^waf-oat:OAT-015$}
+    expect 0 = VCL_Log {^waf-client:192\.0\.2\.10$}
     expect * * RespStatus 429
 } -start
 logexpect l2 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.20' and ReqHeader:Cookie and RespStatus == 429" {

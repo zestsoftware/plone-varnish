@@ -22,13 +22,24 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
 
 logexpect l1 -v v1 -g request {
     expect * * ReqURL "^/backup\\.zip$"
-    expect * = VCL_Log "^block_junk:allowed$"
+    expect * = VCL_Log {^waf:allowed$}
     expect * * ReqURL "^/backup2\\.zip$"
-    expect * = VCL_Log "^block_junk:scan-root$"
+    expect * = VCL_Log {^waf:scan-root$}
+    expect 0 = VCL_Log {^waf-attack:attack-lfi$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-552$}
+    expect 0 = VCL_Log {^waf-capec:CAPEC-87$}
+    expect 0 = VCL_Log {^waf-oat:OAT-014$}
     expect * * ReqURL "^/other\\.php$"
-    expect * = VCL_Log "^block_junk:scan$"
+    expect * = VCL_Log {^waf:scan$}
+    expect 0 = VCL_Log {^waf-attack:attack-lfi$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-552$}
+    expect 0 = VCL_Log {^waf-capec:CAPEC-87$}
+    expect 0 = VCL_Log {^waf-oat:OAT-014$}
     expect * * ReqURL "^/solr/admin/cores$"
-    expect * = VCL_Log "^block_junk:software:solr$"
+    expect * = VCL_Log {^waf:software:solr$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-425$}
+    expect 0 = VCL_Log {^waf-capec:CAPEC-87$}
+    expect 0 = VCL_Log {^waf-oat:OAT-014$}
 } -start
 
 client c1 {
@@ -109,7 +120,11 @@ client c1 {
     txreq -url "/backup.zip?f=%7B%7B7*7%7D%7D"
     rxresp
     expect resp.status == 400
-    txreq -url "/x" -hdr "x-plone-attack: query-attack"
+    # A header of the rules sent by the client blocks nothing.
+    txreq -url "/x" -hdr "x-plone-waf: query-attack attack-sqli"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=1" -hdr "x-plone-waf: query-attack attack-sqli"
     rxresp
     expect resp.status == 200
 } -run

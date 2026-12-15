@@ -15,8 +15,9 @@
 # rewrite happens behind Varnish.  Call plone_block_junk in vcl_recv after
 # plone_detect_client_ip, and plone_ratelimit in vcl_miss and vcl_pass.
 #
-# Each blocked request logs the rule that blocked it:
-#   varnishlog -g request -q 'VCL_Log ~ "^block_junk:"'
+# Each blocked request logs the rule that blocked it, and the type of attack
+# in standard terms (see plone_waf_log):
+#   varnishlog -g request -q 'VCL_Log ~ "^waf:"'
 vcl 4.1;
 
 import bodyaccess;
@@ -41,6 +42,45 @@ sub vcl_init {
     new plone_allow = cfg.rules("file:///etc/varnish/allow/plone.rules", period=10);
 }
 
+# Logs the rule in req.http.x-plone-waf, and removes it.  x-plone-waf has
+# the rule, then the type of attack in standard terms: "query-attack
+# attack-sqli CWE-89 CAPEC-66".  Each gets a log line of its own:
+#
+#     waf:query-attack          the rule of plone-varnish, as in the allow list
+#     waf-attack:attack-sqli    the attack tag of the OWASP Core Rule Set (CRS)
+#                               for that kind of rule
+#     waf-cwe:CWE-89            the weakness (CWE)
+#     waf-capec:CAPEC-66        the attack pattern (CAPEC)
+#     waf-oat:OAT-014           the OWASP Automated Threat
+#     waf-cve:CVE-2021-44228    the vulnerability, for rules against one exploit
+#     waf-client:192.0.2.10     the client address of plone_detect_client_ip
+#
+# A term that doesn't apply is not logged.  varnishncsa writes each with
+# %{VCL_Log:waf-cwe}x and the like: one line per field, so that a JSON log
+# of varnishncsa -j can have a field for each (see the README).
+sub plone_waf_log {
+    std.log("waf:" + regsub(req.http.x-plone-waf, " .*$", ""));
+    if (req.http.x-plone-waf ~ " attack-") {
+        std.log("waf-attack:" + regsub(req.http.x-plone-waf, "^.* (attack-[a-z-]+).*$", "\1"));
+    }
+    if (req.http.x-plone-waf ~ " CWE-") {
+        std.log("waf-cwe:" + regsub(req.http.x-plone-waf, "^.* (CWE-[0-9]+).*$", "\1"));
+    }
+    if (req.http.x-plone-waf ~ " CAPEC-") {
+        std.log("waf-capec:" + regsub(req.http.x-plone-waf, "^.* (CAPEC-[0-9]+).*$", "\1"));
+    }
+    if (req.http.x-plone-waf ~ " OAT-") {
+        std.log("waf-oat:" + regsub(req.http.x-plone-waf, "^.* (OAT-[0-9]+).*$", "\1"));
+    }
+    if (req.http.x-plone-waf ~ " CVE-") {
+        std.log("waf-cve:" + regsub(req.http.x-plone-waf, "^.* (CVE-[0-9]+-[0-9]+).*$", "\1"));
+    }
+    if (req.http.x-client-ip) {
+        std.log("waf-client:" + req.http.x-client-ip);
+    }
+    unset req.http.x-plone-waf;
+}
+
 # Request filtering: the entry point of all rules except the rate limit.
 sub plone_block_junk {
     # PURGE and BAN never reach the backend: plone_purge_allowed decides.  A
@@ -48,6 +88,8 @@ sub plone_block_junk {
     if (req.method == "PURGE" || req.method == "BAN") {
         return;
     }
+    # Set by the rules only, for plone_waf_log.
+    unset req.http.x-plone-waf;
 
     # Bot mitigation: scraping (OAT-011) and vulnerability scanning (OAT-014),
     # by user agent (CRS: scanner detection).
@@ -55,19 +97,22 @@ sub plone_block_junk {
     # A scraper on a proxy network (about 300 addresses at once) with this
     # truncated user agent.  Browsers send more.
     if (req.http.User-Agent == "Mozilla/5.0 (Windows NT 10.0; Win64; x64)") {
-        std.log("block_junk:user-agent");
+        set req.http.x-plone-waf = "user-agent attack-reputation-scanner OAT-011";
+        call plone_waf_log;
         return (synth(403, "Forbidden"));
     }
     # The same, cut off after AppleWebKit: Chrome and Safari always send
     # "(KHTML, like Gecko)" after it.  Hundreds of cloud addresses at once,
     # scanning for .git, .env and the like.
     if (req.http.User-Agent ~ "^Mozilla/5\.0 \([^)]*\) AppleWebKit/[0-9.]+$") {
-        std.log("block_junk:user-agent");
+        set req.http.x-plone-waf = "user-agent attack-reputation-scanner CAPEC-310 OAT-014";
+        call plone_waf_log;
         return (synth(403, "Forbidden"));
     }
     # The Censys scanner: not a search engine, it brings no visitors.
     if (req.http.User-Agent ~ "CensysInspect/") {
-        std.log("block_junk:user-agent");
+        set req.http.x-plone-waf = "user-agent attack-reputation-scanner CAPEC-310 OAT-014";
+        call plone_waf_log;
         return (synth(403, "Forbidden"));
     }
     # Injection attacks in the User-Agent header.  No browser or crawler sends
@@ -78,8 +123,15 @@ sub plone_block_junk {
     #   lookup of Log4j, also obfuscated in nested lookups (${${lower:j}ndi:,
     #   ${::-j});
     # - RCE with Shellshock (CVE-2014-6271): () { :; };
-    if (req.http.User-Agent ~ "(?i)\b(pg_)?sleep\s{0,5}\(\s{0,5}[0-9]+\s{0,5}\)|\bunion\s{1,10}(all\s{1,10})?select\s|waitfor\s{1,10}delay\s{1,10}'|\$\{(jndi:|[^}]{0,20}\$\{|::-)|\(\)\s{0,5}\{\s{0,5}:\s{0,5};\s{0,5}\}\s{0,5};") {
-        std.log("block_junk:ua-attack");
+    if (req.http.User-Agent ~ "(?i)\b(pg_)?sleep\s{0,5}\(\s{0,5}[0-9]+\s{0,5}\)|\bunion\s{1,10}(all\s{1,10})?select\s|waitfor\s{1,10}delay\s{1,10}'") {
+        set req.http.x-plone-waf = "ua-attack attack-sqli CWE-89 CAPEC-66";
+    } elseif (req.http.User-Agent ~ "\$\{(jndi:|[^}]{0,20}\$\{|::-)") {
+        set req.http.x-plone-waf = "ua-attack attack-rce CWE-917 CVE-2021-44228";
+    } elseif (req.http.User-Agent ~ "\(\)\s{0,5}\{\s{0,5}:\s{0,5};\s{0,5}\}\s{0,5};") {
+        set req.http.x-plone-waf = "ua-attack attack-rce CWE-78 CVE-2014-6271";
+    }
+    if (req.http.x-plone-waf) {
+        call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
 
@@ -87,8 +139,14 @@ sub plone_block_junk {
     # TRACK (Cross-Site Tracing, XST, CAPEC-107).  (An absolute URL,
     # GET http://other.host/path, Varnish itself turns into a path and a
     # Host header, for which Traefik has no router.)
-    if (req.method ~ "^(CONNECT|TRACE|TRACK)$") {
-        std.log("block_junk:method");
+    if (req.method == "CONNECT") {
+        set req.http.x-plone-waf = "method attack-generic CWE-441";
+        call plone_waf_log;
+        return (synth(405, "Method Not Allowed"));
+    }
+    if (req.method ~ "^(TRACE|TRACK)$") {
+        set req.http.x-plone-waf = "method attack-generic CAPEC-107";
+        call plone_waf_log;
         return (synth(405, "Method Not Allowed"));
     }
 
@@ -102,7 +160,8 @@ sub plone_block_junk {
           req.url !~ "^[^?]*/(\+|%2[bB]){2}api(\+|%2[bB]){2}(/|\?|$)" &&
           req.http.Accept !~ "(?i)application/json")) &&
         plone_allow.get("software:webdav") != "allow") {
-        std.log("block_junk:webdav");
+        set req.http.x-plone-waf = "webdav attack-generic CWE-749";
+        call plone_waf_log;
         return (synth(405, "Method Not Allowed"));
     }
 
@@ -113,7 +172,8 @@ sub plone_block_junk {
     # A site that needs XML-RPC allows it: ^software:xmlrpc$ -> allow
     if (req.method == "POST" && req.http.Content-Type ~ "(?i)text/xml" &&
         plone_allow.get("software:xmlrpc") != "allow") {
-        std.log("block_junk:xmlrpc");
+        set req.http.x-plone-waf = "xmlrpc attack-protocol CWE-749 OAT-007";
+        call plone_waf_log;
         return (synth(415, "Unsupported Media Type"));
     }
 
@@ -127,7 +187,8 @@ sub plone_block_junk {
     if (regsuball(req.http.x-plone-path,
             "(?i)%(c[2-9a-f]|d[0-9a-f])%[89ab][0-9a-f]|%e[0-9a-f](%[89ab][0-9a-f]){2}|%f[0-4](%[89ab][0-9a-f]){3}",
             "") ~ "(?i)%[89a-f][0-9a-f]") {
-        std.log("block_junk:utf-8");
+        set req.http.x-plone-waf = "utf-8 attack-protocol CWE-176";
+        call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
 
@@ -138,9 +199,12 @@ sub plone_block_junk {
     if (plone_allow.get(req.http.x-plone-path) == "allow" ||
         (req.http.x-plone-software &&
          plone_allow.get("software:" + req.http.x-plone-software) == "allow")) {
-        std.log("block_junk:allowed");
+        set req.http.x-plone-waf = "allowed";
+        call plone_waf_log;
     } elseif (req.http.x-plone-software) {
-        std.log("block_junk:software:" + req.http.x-plone-software);
+        set req.http.x-plone-waf = "software:" + req.http.x-plone-software +
+            " CWE-425 CAPEC-87 OAT-014";
+        call plone_waf_log;
         return (synth(404, "Not Found"));
     } else {
         call plone_block_junk_path;
@@ -155,7 +219,8 @@ sub plone_block_junk {
     # gives a server error in Plone for a value that is not an integer
     # (empty, letters, injection attempts).
     if (req.url ~ "[?&]b_start(:|%3[aA])int=([^&]*[^0-9&][^&]*)?(&|$)") {
-        std.log("block_junk:b_start");
+        set req.http.x-plone-waf = "b_start CWE-20";
+        call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
 
@@ -165,7 +230,8 @@ sub plone_block_junk {
     # Crawlers that keep appending &b_start:int=12 to the links they follow.
     if (req.url ~ "[?&]b_start(:|%3[aA]|=)[^#]*&b_start(:|%3[aA]|=)" ||
         req.url ~ "(?i)[?&]b_start(:|%3a)([a-z]+(:|%3a))?list(=|&|$)") {
-        std.log("block_junk:b_start");
+        set req.http.x-plone-waf = "b_start attack-protocol CWE-235 CAPEC-460";
+        call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
 
@@ -174,7 +240,8 @@ sub plone_block_junk {
     # _.  Other values (SQL injection, markup) give a server error in the
     # catalog.
     if (req.url ~ "[?&]sort_on=[^&]*[^A-Za-z0-9_&]") {
-        std.log("block_junk:sort_on");
+        set req.http.x-plone-waf = "sort_on CWE-20";
+        call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
 
@@ -218,7 +285,8 @@ sub plone_block_junk_body {
     # Content-Type, and in UTF-7, UTF-16 or EBCDIC (cp037) the rules below
     # don't find them.  Browsers send none, or UTF-8.
     if (req.http.Content-Type ~ "(?i)charset\s*+=\s*+\x22?+(?!(utf[-_]?8|(us-)?ascii|iso[-_]?8859[-_]1|latin[-_]?1)\x22?\s*(;|,|$))") {
-        std.log("block_junk:body-charset");
+        set req.http.x-plone-waf = "body-charset attack-protocol CWE-172";
+        call plone_waf_log;
         return (synth(415, "Unsupported Media Type"));
     }
 
@@ -228,7 +296,8 @@ sub plone_block_junk_body {
     # with a 400 from Varnish itself.
     if (std.bytes(req.http.Content-Length, 0B) > std.bytes(var.global_get("plone_body_limit"), 10MB) ||
         !std.cache_req_body(std.bytes(var.global_get("plone_body_limit"), 10MB))) {
-        std.log("block_junk:body-size");
+        set req.http.x-plone-waf = "body-size attack-protocol CWE-770";
+        call plone_waf_log;
         return (synth(413, "Content Too Large"));
     }
 
@@ -238,11 +307,11 @@ sub plone_block_junk_body {
         # Plone's own forms with :action are urlencoded, those with :method
         # are in the ZMI.
         if (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:[^\r\n]*:(default_)?(method|action)\b") != 0) {
-            set req.http.x-plone-attack = "body-system";
+            set req.http.x-plone-waf = "body-system CWE-749 CAPEC-1";
         }
         # The security filter of the catalog (CWE-639), as a field name.
         elseif (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:[^\r\n]*allowedRolesAndUsers") != 0) {
-            set req.http.x-plone-attack = "body-catalog";
+            set req.http.x-plone-waf = "body-catalog CWE-639";
         }
     } else {
         # Exposed dangerous methods (CWE-749): any field with :method in its
@@ -252,21 +321,23 @@ sub plone_block_junk_body {
         # plone_block_junk_path or a letter, digit or _ URL encoded: Plone's
         # own fields with :action (portlets, content rules) name a view.  And
         # a name with one encoded, which would hide the marker: browsers
-        # never encode them.
+        # never encode them (URL encoding abuse, CWE-177).
         if (bodyaccess.rematch_req_body("(?:^|&)[^&=]*?(?::|%3[aA])(?:default_)?method(?:[=&:]|%3[aAdD]|$)") != 0 ||
-            bodyaccess.rematch_req_body("(?:^|&)(?=[^&]*?(?::|%3[aA])(?:default_)?action(?:[=&:]|%3[aAdD]|$))[^&]*?(?:(?:^|(?<=[&=/:])|%2[fF]|%3[aAdD])(?:portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(?:_[A-Za-z0-9_]+)?)(?:[/:=&]|%2[fF]|%3[aAdD]|$)|%(?i:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))") != 0 ||
-            bodyaccess.rematch_req_body("(?i)(?:^|&)(?>[^&=%]*+(?:%(?!(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") != 0) {
-            set req.http.x-plone-attack = "body-system";
+            bodyaccess.rematch_req_body("(?:^|&)(?=[^&]*?(?::|%3[aA])(?:default_)?action(?:[=&:]|%3[aAdD]|$))[^&]*?(?:(?:^|(?<=[&=/:])|%2[fF]|%3[aAdD])(?:portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(?:_[A-Za-z0-9_]+)?)(?:[/:=&]|%2[fF]|%3[aAdD]|$)|%(?i:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))") != 0) {
+            set req.http.x-plone-waf = "body-system CWE-749 CAPEC-1";
+        }
+        elseif (bodyaccess.rematch_req_body("(?i)(?:^|&)(?>[^&=%]*+(?:%(?!(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") != 0) {
+            set req.http.x-plone-waf = "body-system attack-protocol CWE-177";
         }
         # The security filter of the catalog (CWE-639): the same as in the
         # query string.
         elseif (bodyaccess.rematch_req_body("(?i)allowedRolesAndUsers") != 0) {
-            set req.http.x-plone-attack = "body-catalog";
+            set req.http.x-plone-waf = "body-catalog CWE-639";
         }
     }
     unset req.http.x-plone-form;
-    if (req.http.x-plone-attack) {
-        std.log("block_junk:" + req.http.x-plone-attack);
+    if (req.http.x-plone-waf) {
+        call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
 }
@@ -385,7 +456,6 @@ sub plone_detect_software {
 # which takes half a second for a URL with 7000 question marks, and a long URL
 # reaches pcre2_match_limit, a 503.
 sub plone_block_junk_query {
-    unset req.http.x-plone-attack;
     if (req.url !~ "\?") {
         return;
     }
@@ -406,19 +476,9 @@ sub plone_block_junk_query {
     #   (CWE-158), but not tab and line ends, which come along when text is
     #   pasted.
     # Invalid UTF-8 is fine here: old links have searches in Latin-1.
-    if (req.http.x-plone-query ~ "(?i)(\b|%[0-9a-f]{2})union(\s|\+|%20|/\*\*/)+(all(\s|\+|%20|/\*\*/)+)?select(\s|\+|%20|/\*\*/)+([0-9*]+(,|%2c)|null(,|%2c)|'|%27|[a-z_]+(\(|%28)|(\(|%28)select)" ||
-        req.http.x-plone-query ~ "(?i)(select|and|or|if|[(,;'*/]|%2[789ac]|%3b)(\+|%20|\(|%28)*(pg_)?sleep(\(|%28)[0-9]+(\)|%29)" ||
-        req.http.x-plone-query ~ "(?i)(waitfor(\+|%20)+delay(\+|%20)+('|%27)|(extractvalue|updatexml)(\(|%28)[^&]*(,|%2c))" ||
-        req.http.x-plone-query ~ "(?i)('|%27)(\+|%20)*(or|and)(\+|%20)+('|%27)?([0-9]+)('|%27)?(=|%3d)('|%27)?[0-9]" ||
-        req.http.x-plone-query ~ "(?i)(<|%(25)?3c)(svg|img|iframe|body)(/|%2f|\+|%20)[^&]{0,100}on(load|error)(=|%3d)" ||
-        req.http.x-plone-query ~ "(?i)(<|%(25)?3c)script[^&]{0,100}(alert|confirm|prompt|eval)(\(|%28)" ||
-        req.http.x-plone-query ~ "(?i)(\$|%24)(\{|%7b)(jndi(:|%3a)|[^}&]{0,20}?(\$|%24)(\{|%7b)|(:|%3a){2}-)" ||
-        req.http.x-plone-query ~ "(?i)%(0[0-8bcef]|1[0-9a-f]|7f)") {
-        set req.http.x-plone-attack = "query-attack";
-    }
-
-    # More attacks, in every parameter but SearchableText, where a visitor may
-    # search for such text:
+    #
+    # More attacks, in every parameter but SearchableText (x-plone-params),
+    # where a visitor may search for such text:
     # - time-based blind SQL injection (CWE-89): a delay whatever comes before
     #   it (sleep(if(1=1,6,0)), ||pg_sleep(1));
     # - server-side template injection (SSTI, CWE-1336): {{7*7}}, ${7*7},
@@ -429,11 +489,27 @@ sub plone_block_junk_query {
     # - OS command injection (RCE, CWE-78): a value that starts with a pipe,
     #   semicolon, backtick or $( and then a command (|id, ;wget, $(curl ...),
     #   $(id), `id`, ;sleep 5, |echo ...).
-    if (req.http.x-plone-params ~ "(?i)(pg_)?sleep(\(|%28)(\+|%20)*([0-9]+(\+|%20)*(\)|%29)|if(\(|%28))" ||
-        req.http.x-plone-params ~ "(?i)((\{|%7b){2}(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d){2}|(\$|%24|%23)(\{|%7b)(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d)|(\{|%7b){2}(groovy|async)\b)" ||
-        req.http.x-plone-params ~ "(?i)(^|&)%ad[a-z]|(allow_url_include|auto_prepend_file)(=|%3d)" ||
-        req.http.x-plone-params ~ "(?i)=(\||%7c|;|%3b|`|%60|\$\(|%24%28)(\+|%20|%09){0,5}(id|whoami|uname|cat|wget|curl|ping|nslookup|sh|bash|sleep|echo|expr|nc|python[0-9.]*|perl)(\+|%20|%09|&|$|%7c|%3b|%26|\||;|`|%60|\)|%29)") {
-        set req.http.x-plone-attack = "query-attack";
+    #
+    # One chain: the first match names the attack.
+    if (req.http.x-plone-query ~ "(?i)(\b|%[0-9a-f]{2})union(\s|\+|%20|/\*\*/)+(all(\s|\+|%20|/\*\*/)+)?select(\s|\+|%20|/\*\*/)+([0-9*]+(,|%2c)|null(,|%2c)|'|%27|[a-z_]+(\(|%28)|(\(|%28)select)" ||
+        req.http.x-plone-query ~ "(?i)(select|and|or|if|[(,;'*/]|%2[789ac]|%3b)(\+|%20|\(|%28)*(pg_)?sleep(\(|%28)[0-9]+(\)|%29)" ||
+        req.http.x-plone-query ~ "(?i)(waitfor(\+|%20)+delay(\+|%20)+('|%27)|(extractvalue|updatexml)(\(|%28)[^&]*(,|%2c))" ||
+        req.http.x-plone-query ~ "(?i)('|%27)(\+|%20)*(or|and)(\+|%20)+('|%27)?([0-9]+)('|%27)?(=|%3d)('|%27)?[0-9]" ||
+        req.http.x-plone-params ~ "(?i)(pg_)?sleep(\(|%28)(\+|%20)*([0-9]+(\+|%20)*(\)|%29)|if(\(|%28))") {
+        set req.http.x-plone-waf = "query-attack attack-sqli CWE-89 CAPEC-66";
+    } elseif (req.http.x-plone-query ~ "(?i)(<|%(25)?3c)(svg|img|iframe|body)(/|%2f|\+|%20)[^&]{0,100}on(load|error)(=|%3d)" ||
+              req.http.x-plone-query ~ "(?i)(<|%(25)?3c)script[^&]{0,100}(alert|confirm|prompt|eval)(\(|%28)") {
+        set req.http.x-plone-waf = "query-attack attack-xss CWE-79 CAPEC-63";
+    } elseif (req.http.x-plone-query ~ "(?i)(\$|%24)(\{|%7b)(jndi(:|%3a)|[^}&]{0,20}?(\$|%24)(\{|%7b)|(:|%3a){2}-)") {
+        set req.http.x-plone-waf = "query-attack attack-rce CWE-917 CVE-2021-44228";
+    } elseif (req.http.x-plone-query ~ "(?i)%(0[0-8bcef]|1[0-9a-f]|7f)") {
+        set req.http.x-plone-waf = "query-attack attack-protocol CWE-158";
+    } elseif (req.http.x-plone-params ~ "(?i)((\{|%7b){2}(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d){2}|(\$|%24|%23)(\{|%7b)(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d)|(\{|%7b){2}(groovy|async)\b)") {
+        set req.http.x-plone-waf = "query-attack attack-ssti CWE-1336";
+    } elseif (req.http.x-plone-params ~ "(?i)(^|&)%ad[a-z]|(allow_url_include|auto_prepend_file)(=|%3d)") {
+        set req.http.x-plone-waf = "query-attack attack-injection-php CWE-78 CVE-2024-4577";
+    } elseif (req.http.x-plone-params ~ "(?i)=(\||%7c|;|%3b|`|%60|\$\(|%24%28)(\+|%20|%09){0,5}(id|whoami|uname|cat|wget|curl|ping|nslookup|sh|bash|sleep|echo|expr|nc|python[0-9.]*|perl)(\+|%20|%09|&|$|%7c|%3b|%26|\||;|`|%60|\)|%29)") {
+        set req.http.x-plone-waf = "query-attack attack-rce CWE-78 CAPEC-88";
     }
 
     # Path traversal (CWE-22) and local file inclusion (LFI): OS files
@@ -441,7 +517,7 @@ sub plone_block_junk_query {
     # may search for ../../etc/passwd.
     if (req.http.x-plone-params ~ "(?i)((\.|%(25)?2e){2}(/|\\|%(25)?(2f|5c))){2}" ||
         req.http.x-plone-params ~ "(?i)((/|%(25)?2f)etc(/|%(25)?2f)+passwd|(=|/|\\|%(25)?(2f|5c))win\.ini|=file(:|%3a)(/|%2f){2})") {
-        set req.http.x-plone-attack = "query-files";
+        set req.http.x-plone-waf = "query-files attack-lfi CWE-22 CAPEC-126";
     }
 
     # Exposed dangerous methods (CWE-749): the admin interface of Zope, reached
@@ -453,13 +529,16 @@ sub plone_block_junk_query {
     # parameter but SearchableText: such a marker together with a system object
     # of plone_block_junk_path (the same list),
     # or with a letter, digit or _ URL encoded; and in the whole query string a
-    # parameter name with one encoded, which would hide the marker.  Simple
-    # scans or atomic groups only: a long query string must not backtrack.
+    # parameter name with one encoded, which would hide the marker (URL
+    # encoding abuse, CWE-177).  Simple scans or atomic groups only: a long
+    # query string must not backtrack.
     if (req.http.x-plone-params ~ "(:|%3[aA])(default_)?(method|action)(=|&|$|:|%3[aA])" &&
-        (req.http.x-plone-params ~ "(^|[&=/:]|%2[fF]|%3[aAdD])(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|:|=|&|$|%2[fF]|%3[aAdD])" ||
-         req.http.x-plone-params ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") ||
-        req.http.x-plone-query ~ "(?i)(^|&)(?>[^&=%]*+(%(?!(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
-        set req.http.x-plone-attack = "query-system";
+        req.http.x-plone-params ~ "(^|[&=/:]|%2[fF]|%3[aAdD])(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|:|=|&|$|%2[fF]|%3[aAdD])") {
+        set req.http.x-plone-waf = "query-system CWE-749 CAPEC-1";
+    } elseif ((req.http.x-plone-params ~ "(:|%3[aA])(default_)?(method|action)(=|&|$|:|%3[aA])" &&
+               req.http.x-plone-params ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") ||
+              req.http.x-plone-query ~ "(?i)(^|&)(?>[^&=%]*+(%(?!(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
+        set req.http.x-plone-waf = "query-system attack-protocol CWE-177";
     }
 
     # Authorization bypass through a user-controlled key (CWE-639): the
@@ -468,19 +547,20 @@ sub plone_block_junk_query {
     # (Plone Security Hotfix 20261215).  Plone and Volto never send it, and
     # the allow list can't switch this off.
     if (req.http.x-plone-params ~ "(?i)allowedRolesAndUsers") {
-        std.log("block_junk:query-catalog");
+        set req.http.x-plone-waf = "query-catalog CWE-639";
+        call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
     unset req.http.x-plone-query;
     unset req.http.x-plone-params;
 
-    if (req.http.x-plone-attack) {
+    if (req.http.x-plone-waf) {
         if (plone_allow.get("query:" + regsub(req.url, "\?.*$", "")) != "allow") {
-            std.log("block_junk:" + req.http.x-plone-attack);
+            call plone_waf_log;
             return (synth(400, "Bad Request"));
         }
-        std.log("block_junk:allowed");
-        unset req.http.x-plone-attack;
+        set req.http.x-plone-waf = "allowed";
+        call plone_waf_log;
     }
 }
 
@@ -497,10 +577,19 @@ sub plone_block_junk_path {
     #   header injection, CWE-113: %0D%0A), and == or && from JavaScript cut out
     #   of the bundles.  This includes links scraped from the JSON in Volto's
     #   pages, with escaped slashes.
-    if (req.http.x-plone-path ~ "(?i)(\.|%(25)*2e){2}(/|\\|%(25)*(2f|5c)|$)|etc(/|%(25)*2f)passwd" ||
-        req.http.x-plone-path ~ "(?i)('|%27)[^/]{0,40}(union(\+|%20|/\*\*/)+(all(\+|%20)+)?select(\+|%20|\(|%28)|sleep(\(|%28)[0-9])" ||
-        req.http.x-plone-path ~ "(?i)[\x22<>\\^`{|}]|%(0[0-9a-f]|1[0-9a-f]|22|3c|3e|5c|5e|60|7b|7c|7d|7f)|==|&&") {
-        std.log("block_junk:characters");
+    if (req.http.x-plone-path ~ "(?i)(\.|%(25)*2e){2}(/|\\|%(25)*(2f|5c)|$)|etc(/|%(25)*2f)passwd") {
+        set req.http.x-plone-waf = "characters attack-lfi CWE-22 CAPEC-126";
+    } elseif (req.http.x-plone-path ~ "(?i)('|%27)[^/]{0,40}(union(\+|%20|/\*\*/)+(all(\+|%20)+)?select(\+|%20|\(|%28)|sleep(\(|%28)[0-9])") {
+        set req.http.x-plone-waf = "characters attack-sqli CWE-89 CAPEC-66";
+    } elseif (req.http.x-plone-path ~ "(?i)%0[ad]") {
+        set req.http.x-plone-waf = "characters attack-protocol CWE-113";
+    } elseif (req.http.x-plone-path ~ "(?i)%(0[0-9a-f]|1[0-9a-f]|7f)") {
+        set req.http.x-plone-waf = "characters attack-protocol CWE-158";
+    } elseif (req.http.x-plone-path ~ "(?i)[\x22<>\\^`{|}]|%(22|3c|3e|5c|5e|60|7b|7c|7d)|==|&&") {
+        set req.http.x-plone-waf = "characters attack-protocol CWE-20";
+    }
+    if (req.http.x-plone-waf) {
+        call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
 
@@ -510,7 +599,8 @@ sub plone_block_junk_path {
     # lists (glyph names, polygon points).
     if (req.http.x-plone-path ~ "(?i)/M-?[0-9]+(\.[0-9]+)?%20-?[0-9]+(\.[0-9]+)?[a-z]" ||
         req.http.x-plone-path ~ "/[^/]*,[^/]*,[^/]*,[^/]*") {
-        std.log("block_junk:not-a-url");
+        set req.http.x-plone-waf = "not-a-url";
+        call plone_waf_log;
         return (synth(404, "Not Found"));
     }
 
@@ -526,14 +616,20 @@ sub plone_block_junk_path {
     # - the cloud instance metadata address 169.254.169.254 as a segment, also
     #   encoded (server-side request forgery and open proxy probes for
     #   credentials, CWE-918).
-    if (req.http.x-plone-path ~ "(?i)/(\.|%2e)(?!well-known(/|$))[^/]" ||
-        req.http.x-plone-path ~ "(?i)\.(php[0-9]?|phtml|asp|aspx|asax|asa|axd|jsp|cgi|env|ini|cfg|inc|sql|bak|old|orig|save|swp|ya?ml|toml|lock|tf|tfstate(\.backup)?|tfvars|pem|enc|gradle|properties|log|t?osf|ss[0-9]{2})(/|$)" ||
-        req.http.x-plone-path ~ "[^/]~(/|$)" ||
+    if (req.http.x-plone-path ~ "(?i)\.(bak|old|orig|save|swp)(/|$)" ||
+        req.http.x-plone-path ~ "[^/]~(/|$)") {
+        set req.http.x-plone-waf = "scan attack-lfi CWE-530 CAPEC-87 OAT-014";
+    } elseif (req.http.x-plone-path ~ "(?i)/(\.|%2e)(?!well-known(/|$))[^/]" ||
+        req.http.x-plone-path ~ "(?i)\.(php[0-9]?|phtml|asp|aspx|asax|asa|axd|jsp|cgi|env|ini|cfg|inc|sql|ya?ml|toml|lock|tf|tfstate(\.backup)?|tfvars|pem|enc|gradle|properties|log|t?osf|ss[0-9]{2})(/|$)" ||
         req.http.x-plone-path ~ "(?i)/(node_modules|phpinfo|cgi-bin|_ignition|@fs|storage/logs|var/log)(/|$)" ||
         req.http.x-plone-path ~ "(?i)/((local_)?settings(_local)?|config|wsgi|manage)\.py$" ||
-        req.http.x-plone-path ~ "(?i)/(id_(rsa|dsa|ecdsa|ed25519)|master\.key|secret_token\.rb|(aws-)?credentials(\.[a-z]+)?|appsettings\.[^/]*\.json|postman(_collection)?\.json)$" ||
-        req.http.x-plone-path ~ "(?i)(^|/|%2f)169\.254\.169\.254(/|:|%2f|%3a|$)") {
-        std.log("block_junk:scan");
+        req.http.x-plone-path ~ "(?i)/(id_(rsa|dsa|ecdsa|ed25519)|master\.key|secret_token\.rb|(aws-)?credentials(\.[a-z]+)?|appsettings\.[^/]*\.json|postman(_collection)?\.json)$") {
+        set req.http.x-plone-waf = "scan attack-lfi CWE-552 CAPEC-87 OAT-014";
+    } elseif (req.http.x-plone-path ~ "(?i)(^|/|%2f)169\.254\.169\.254(/|:|%2f|%3a|$)") {
+        set req.http.x-plone-waf = "scan attack-ssrf CWE-918 CAPEC-664";
+    }
+    if (req.http.x-plone-waf) {
+        call plone_waf_log;
         return (synth(404, "Not Found"));
     }
 
@@ -543,7 +639,8 @@ sub plone_block_junk_path {
     # plone_detect_software).
     if (req.http.x-plone-path ~ "(?i)^/([^/]*\.(zip|tar|tgz|tar\.gz|rar|7z|py|rb|md|key|crt|db|sqlite3?|config)|(package(-lock)?|composer|tsconfig|jsconfig|angular|vercel|railway|settings|secrets|mix-manifest|appsettings|firebase|app|config)\.json|[^/]*\.config\.(js|ts|mjs|cjs)|(make|rake|cap|gem|pip|proc|vagrant|gulp|grunt|jenkins|brew|docker)file(\.lock|\.js)?|(crossdomain|clientaccesspolicy|phpunit|pom)\.xml|(requirements|build|env|wp-config)\.txt|(client_secrets|auth)\.json|(env|__env|env-config|aws-exports|config)\.js|main\.dart\.js|firebase-messaging-sw\.js|direnv|consul\.kv|env|hnap1|_debugbar)$" ||
         req.http.x-plone-path ~ "(?i)^/(odinhttpcall|config/[^/]*\.json$|evox/)") {
-        std.log("block_junk:scan-root");
+        set req.http.x-plone-waf = "scan-root attack-lfi CWE-552 CAPEC-87 OAT-014";
+        call plone_waf_log;
         return (synth(404, "Not Found"));
     }
 
@@ -567,7 +664,8 @@ sub plone_block_junk_path {
     if (req.http.x-plone-path ~ "/(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|$)" &&
         req.http.x-plone-path !~ "^(/ClassicUI)?/(acl_users/credentials_cookie_auth/require_login|portal_actions/[^/]+/[^/]+/@@action-form|portal_registry(/(@@)?(configuration_registry|configuration_registry_export_xml|delete-record)|/edit/[^/]+)?)$" &&
         req.url !~ "^(/ClassicUI)?/error_log/getLogEntryAsText\?id=[0-9.]+$") {
-        std.log("block_junk:system");
+        set req.http.x-plone-waf = "system CWE-749 CAPEC-1";
+        call plone_waf_log;
         return (synth(404, "Not Found"));
     }
 
@@ -576,7 +674,8 @@ sub plone_block_junk_path {
     # never encode them, and Zope decodes them: /%70ortal_skins is
     # /portal_skins.
     if (req.http.x-plone-path ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
-        std.log("block_junk:encoded");
+        set req.http.x-plone-waf = "encoded attack-protocol CWE-177";
+        call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
 }
@@ -592,15 +691,20 @@ sub plone_block_junk_path {
 # Authorization get 300, for several editors behind one office address
 # (a client can send a fake cookie too, so 300 is the real ceiling).
 # Rejected requests are logged, see them with:
-#   varnishlog -g request -q 'VCL_Log:ratelimit'
+#   varnishlog -g request -q 'VCL_Log ~ "^waf:" and RespStatus == 429'
 sub plone_ratelimit {
     if (req.http.Cookie ~ "(^|;\s*)(__ac|auth_token)=" || req.http.Authorization) {
         if (vsthrottle.is_denied("auth:" + req.http.x-client-ip, 300, 10s)) {
-            std.log("ratelimit:" + req.http.x-client-ip);
+            call plone_ratelimit_log;
             return (synth(429, "Too Many Requests"));
         }
     } elseif (vsthrottle.is_denied("client:" + req.http.x-client-ip, 100, 10s)) {
-        std.log("ratelimit:" + req.http.x-client-ip);
+        call plone_ratelimit_log;
         return (synth(429, "Too Many Requests"));
     }
+}
+
+sub plone_ratelimit_log {
+    set req.http.x-plone-waf = "ratelimit CWE-770 OAT-015";
+    call plone_waf_log;
 }

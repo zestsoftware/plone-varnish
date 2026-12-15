@@ -402,11 +402,22 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   `test`, `api`, `status`, `health`, `info`, `version`, `mcp`.  The rate limit
   takes care of scanners that try those.
 
-  Each blocked request logs the rule that blocked it, see
+  Each blocked request logs the rule that blocked it, the type of attack in
+  standard terms and the client address, see
   [Security terms](#security-terms) for all rules:
 
   ```
-  varnishlog -g request -q 'VCL_Log ~ "^block_junk:"'
+  varnishlog -g request -q 'VCL_Log ~ "^waf:"'
+  ```
+
+  A log of blocked requests as JSON, one line each, with `varnishncsa -j`:
+
+  ```
+  varnishncsa -j -q 'VCL_Log ~ "^waf:"' -F '{"time":"%{%Y-%m-%dT%H:%M:%S%z}t","method":"%m","url":"%U%q","status":%s,"waf":{"rule":"%{VCL_Log:waf}x","attack":"%{VCL_Log:waf-attack}x","cwe":"%{VCL_Log:waf-cwe}x","capec":"%{VCL_Log:waf-capec}x","oat":"%{VCL_Log:waf-oat}x","cve":"%{VCL_Log:waf-cve}x","client":"%{VCL_Log:waf-client}x"}}'
+  ```
+
+  ```json
+  {"time":"2026-12-15T20:36:54+0000","method":"GET","url":"/?q=%3Cscript%3Ealert(1)","status":400,"waf":{"rule":"query-attack","attack":"attack-xss","cwe":"CWE-79","capec":"CAPEC-63","oat":"","cve":"","client":"192.0.2.10"}}
   ```
 
   For a false positive, such as an uploaded `backup.zip` in the root, put the
@@ -453,13 +464,13 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     replacing it, and a bind mount of a file keeps showing the old one.  On
     a Swarm, use a bind mount too: a Swarm config can't change.
   - A file that is removed leaves the last list in place: empty it instead.
-  - An allowed request logs `block_junk:allowed`.
+  - An allowed request logs `waf:allowed`.
 - `plone_ratelimit`: 100 backend requests per 10 seconds per client, 300 with a
   login cookie or `Authorization`.  Cache hits don't count.  Rejected requests
-  get a 429 and are logged:
+  get a 429 and are logged as `waf:ratelimit`:
 
   ```
-  varnishlog -g request -q 'VCL_Log:ratelimit'
+  varnishlog -g request -q 'VCL_Log ~ "^waf:" and RespStatus == 429'
   ```
 
 `plone/caching.vcl`
@@ -570,36 +581,71 @@ terms of the [OWASP Core Rule Set](https://coreruleset.org/) (CRS),
 (OAT).  The comments in the VCL use the same terms.  They classify the rules:
 plone-varnish does not contain the rules of the CRS.
 
-| Rule in the log | Protection | Reference |
-|---|---|---|
-| `user-agent` | Bot mitigation, scanner detection | OAT-011 Scraping, OAT-014 Vulnerability Scanning |
-| `ua-attack` | SQL injection (SQLi), Log4Shell and Shellshock (RCE) in the `User-Agent` | CWE-89, CVE-2021-44228, CVE-2014-6271 |
-| `method` | Method enforcement: open proxy probes, Cross-Site Tracing (XST) | CWE-441, CAPEC-107 |
-| `webdav` | Method enforcement (allowlist of methods): WebDAV | CWE-749 |
-| `xmlrpc` | Attack surface reduction: XML-RPC | CWE-749, OAT-007 Credential Cracking |
-| `utf-8` | Protocol enforcement: UTF-8 encoding abuse | CWE-176 |
-| `encoded` | Protocol enforcement: URL encoding abuse | CWE-177 |
-| `characters` | Path traversal, SQL injection, HTTP header injection (CRLF), null byte and other invalid characters in the path | CWE-22, CWE-89, CWE-113, CWE-158, CWE-174 |
-| `not-a-url` | Malformed requests of crawlers, not an attack | |
-| `scan`, `scan-root` | Forced browsing, restricted file access, backup files | OAT-014, CWE-425, CWE-552, CWE-530 |
-| `software:<name>` | Forced browsing for other software | OAT-014, CWE-425 |
-| `system` | Admin interface restriction: the ZMI, Plone's tools | CWE-749 |
-| `query-system` | The same, through a parameter name | CWE-749, CWE-177 |
-| `body-system` | The same, through a field of a form in the body | CWE-749, CWE-177 |
-| `query-catalog`, `body-catalog` | Authorization bypass: the security filter of the catalog in a query | CWE-639 |
-| `body-charset` | Protocol enforcement: the charset of a form | CWE-172 |
-| `body-size` | A form too big to read | CWE-770 |
-| `classic-ui` | Attack surface reduction: `/ClassicUI` on a Volto site | |
-| `query-attack` | SQL injection (SQLi), cross-site scripting (XSS), OS command injection, server-side template injection (SSTI), PHP-CGI argument injection, Log4Shell, null byte | CWE-89, CWE-79, CWE-78, CWE-1336, CVE-2024-4577, CVE-2021-44228, CWE-158 |
-| `query-files` | Path traversal, local file inclusion (LFI) | CWE-22 |
-| `b_start` | Input validation, HTTP Parameter Pollution (HPP) | CWE-20, CWE-235, CAPEC-460 |
-| `sort_on` | Input validation (allowlist of characters) | CWE-20 |
-| `ratelimit:<address>` | Rate limiting per client IP address | CWE-770, OAT-011, OAT-014, OAT-015 Denial of Service |
+Each blocked request logs these terms, one `VCL_Log` line each:
 
-All but the last are logged as `block_junk:<rule>`.  Without a log line of
-their own: IP spoofing protection (a forged `X-Forwarded-For`, CWE-348), access
-control for PURGE and BAN (IP allowlist), and no authenticated content in the
-shared cache (CWE-524).
+```
+waf:query-attack          the rule of plone-varnish, as in the allow list
+waf-attack:attack-sqli    the attack tag of the CRS for that kind of rule
+waf-cwe:CWE-89            the weakness
+waf-capec:CAPEC-66        the attack pattern
+waf-oat:OAT-014           the automated threat
+waf-cve:CVE-2021-44228    the vulnerability, for rules against one exploit
+waf-client:192.0.2.10     the client address
+```
+
+A term that doesn't apply is not logged.  A rule that covers more than one
+attack logs the one that matched: one row each in the table.  For a log of
+blocked requests as JSON, see `plone_block_junk` above.
+
+| `waf` | Protection | `waf-attack` | `waf-cwe` | `waf-capec`, `waf-oat`, `waf-cve` |
+|---|---|---|---|---|
+| `user-agent` | Bot mitigation: a truncated user agent of a scraper | `attack-reputation-scanner` | | OAT-011 Scraping |
+| `user-agent` | Scanner detection: truncated user agent of a scanner, Censys | `attack-reputation-scanner` | | CAPEC-310, OAT-014 Vulnerability Scanning |
+| `ua-attack` | SQL injection (SQLi) in the `User-Agent` | `attack-sqli` | CWE-89 | CAPEC-66 |
+| `ua-attack` | Log4Shell (RCE) in the `User-Agent` | `attack-rce` | CWE-917 | CVE-2021-44228 |
+| `ua-attack` | Shellshock (RCE) in the `User-Agent` | `attack-rce` | CWE-78 | CVE-2014-6271 |
+| `method` | Method enforcement: CONNECT, open proxy probes | `attack-generic` | CWE-441 | |
+| `method` | Method enforcement: TRACE and TRACK, Cross-Site Tracing (XST) | `attack-generic` | | CAPEC-107 |
+| `webdav` | Method enforcement (allowlist of methods): WebDAV | `attack-generic` | CWE-749 | |
+| `xmlrpc` | Attack surface reduction: XML-RPC | `attack-protocol` | CWE-749 | OAT-007 Credential Cracking |
+| `utf-8` | Protocol enforcement: UTF-8 encoding abuse | `attack-protocol` | CWE-176 | |
+| `encoded` | Protocol enforcement: URL encoding abuse | `attack-protocol` | CWE-177 | |
+| `characters` | Path traversal in the path, also double encoded | `attack-lfi` | CWE-22 | CAPEC-126 |
+| `characters` | SQL injection in the path | `attack-sqli` | CWE-89 | CAPEC-66 |
+| `characters` | HTTP header injection: CR or LF in the path | `attack-protocol` | CWE-113 | |
+| `characters` | Null byte and other control characters in the path | `attack-protocol` | CWE-158 | |
+| `characters` | Other invalid characters in the path | `attack-protocol` | CWE-20 | |
+| `not-a-url` | Malformed requests of crawlers, not an attack | | | |
+| `scan` | Forced browsing: backup files | `attack-lfi` | CWE-530 | CAPEC-87, OAT-014 |
+| `scan`, `scan-root` | Forced browsing, restricted file access | `attack-lfi` | CWE-552 | CAPEC-87, OAT-014 |
+| `scan` | Server-side request forgery: the cloud metadata address | `attack-ssrf` | CWE-918 | CAPEC-664 |
+| `software:<name>` | Forced browsing for other software | | CWE-425 | CAPEC-87, OAT-014 |
+| `system` | Admin interface restriction: the ZMI, Plone's tools | | CWE-749 | CAPEC-1 |
+| `query-system` | The same, through a parameter name | | CWE-749 | CAPEC-1 |
+| `query-system` | The same, hidden with URL encoding | `attack-protocol` | CWE-177 | |
+| `body-system` | The same, through a field of a form in the body | | CWE-749 | CAPEC-1 |
+| `body-system` | The same, hidden with URL encoding | `attack-protocol` | CWE-177 | |
+| `query-catalog`, `body-catalog` | Authorization bypass: the security filter of the catalog in a query | | CWE-639 | |
+| `body-charset` | Protocol enforcement: the charset of a form | `attack-protocol` | CWE-172 | |
+| `body-size` | A form too big to read | `attack-protocol` | CWE-770 | |
+| `classic-ui` | Attack surface reduction: `/ClassicUI` on a Volto site | | CWE-749 | |
+| `query-attack` | SQL injection (SQLi) | `attack-sqli` | CWE-89 | CAPEC-66 |
+| `query-attack` | Cross-site scripting (XSS) | `attack-xss` | CWE-79 | CAPEC-63 |
+| `query-attack` | Log4Shell (RCE) | `attack-rce` | CWE-917 | CVE-2021-44228 |
+| `query-attack` | Null byte and other control characters | `attack-protocol` | CWE-158 | |
+| `query-attack` | Server-side template injection (SSTI) | `attack-ssti` | CWE-1336 | |
+| `query-attack` | PHP-CGI argument injection (RCE) | `attack-injection-php` | CWE-78 | CVE-2024-4577 |
+| `query-attack` | OS command injection (RCE) | `attack-rce` | CWE-78 | CAPEC-88 |
+| `query-files` | Path traversal, local file inclusion (LFI) | `attack-lfi` | CWE-22 | CAPEC-126 |
+| `b_start` | Input validation: not an integer | | CWE-20 | |
+| `b_start` | HTTP Parameter Pollution (HPP) | `attack-protocol` | CWE-235 | CAPEC-460 |
+| `sort_on` | Input validation (allowlist of characters) | | CWE-20 | |
+| `ratelimit` | Rate limiting per client IP address | | CWE-770 | OAT-015 Denial of Service |
+| `allowed` | Not blocked: a rule was skipped by the allow list | | | |
+
+Without a log line of their own: IP spoofing protection (a forged
+`X-Forwarded-For`, CWE-348), access control for PURGE and BAN (IP allowlist),
+and no authenticated content in the shared cache (CWE-524).
 
 Not covered:
 
