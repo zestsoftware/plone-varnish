@@ -4,8 +4,9 @@
 # The comments name each rule with the terms of the OWASP Core Rule Set (CRS),
 # the CWE or CAPEC of the weakness or attack, and the OWASP Automated Threats
 # (OAT).  The terms classify the rules; the rules themselves are not those of
-# the CRS.  They see the URL, the method and the User-Agent, not the request
-# body.  The README has a table of all rules, see "Security terms".
+# the CRS.  They see the URL, the method and the User-Agent, and of the
+# request body only a form (plone_block_junk_body), not JSON.  The README has
+# a table of all rules, see "Security terms".
 #
 #     include "plone/client.vcl";
 #     include "plone/protection.vcl";
@@ -18,8 +19,10 @@
 #   varnishlog -g request -q 'VCL_Log ~ "^block_junk:"'
 vcl 4.1;
 
+import bodyaccess;
 import cfg;
 import std;
+import var;
 import vsthrottle;
 
 sub vcl_init {
@@ -172,6 +175,98 @@ sub plone_block_junk {
     # catalog.
     if (req.url ~ "[?&]sort_on=[^&]*[^A-Za-z0-9_&]") {
         std.log("block_junk:sort_on");
+        return (synth(400, "Bad Request"));
+    }
+
+    call plone_block_junk_body;
+}
+
+# The rules of plone_block_junk_query for a form in the request body
+# (virtual patching of Plone Security Hotfix 20261215).  Zope reads the fields
+# of a form body like those of the query string, so a :method in the body
+# calls a tool just the same:
+#
+#     POST /    plone_utils/deleteObjectsByPaths:method=1&paths:list=/Plone
+#
+# Zope reads the body of a POST, PUT or PATCH as a form when it is
+# urlencoded or multipart/form-data, or has no Content-Type; JSON, the API of
+# Volto, it leaves alone, and so does this.
+#
+# The body is buffered in Varnish to read it, up to 10 MB.  A Classic UI site
+# where editors upload bigger files raises the limit in its own vcl_init:
+#
+#     sub vcl_init {
+#         var.global_set("plone_body_limit", "100MB");
+#     }
+sub plone_block_junk_body {
+    if (req.method !~ "^(POST|PUT|PATCH)$" ||
+        (!req.http.Transfer-Encoding && std.integer(req.http.Content-Length, 0) == 0)) {
+        return;
+    }
+    # The type up to the ;, as Zope takes it.  Two Content-Type headers are
+    # joined, as the WSGI server does.
+    std.collect(req.http.Content-Type);
+    set req.http.x-plone-form = std.tolower(regsuball(
+        regsub(req.http.Content-Type, ";.*$", ""), "^\s+|\s+$", ""));
+    if (req.http.x-plone-form !~ "^(multipart/form-data|application/x-www-form-urlencoded|application/x-url-encoded)?$") {
+        unset req.http.x-plone-form;
+        return;
+    }
+
+    # Protocol enforcement: the charset of a form (CWE-172, encoding error).
+    # Zope decodes the names of the fields with the charset of the
+    # Content-Type, and in UTF-7, UTF-16 or EBCDIC (cp037) the rules below
+    # don't find them.  Browsers send none, or UTF-8.
+    if (req.http.Content-Type ~ "(?i)charset\s*+=\s*+\x22?+(?!(utf[-_]?8|(us-)?ascii|iso[-_]?8859[-_]1|latin[-_]?1)\x22?\s*(;|,|$))") {
+        std.log("block_junk:body-charset");
+        return (synth(415, "Unsupported Media Type"));
+    }
+
+    # Resource exhaustion (CWE-770): Varnish keeps the body in memory while
+    # it reads it.  A bigger body can't be read, and is refused: by its
+    # Content-Length with a 413, and a chunked one, when it turns out too big,
+    # with a 400 from Varnish itself.
+    if (std.bytes(req.http.Content-Length, 0B) > std.bytes(var.global_get("plone_body_limit"), 10MB) ||
+        !std.cache_req_body(std.bytes(var.global_get("plone_body_limit"), 10MB))) {
+        std.log("block_junk:body-size");
+        return (synth(413, "Content Too Large"));
+    }
+
+    if (req.http.x-plone-form == "multipart/form-data") {
+        # Exposed dangerous methods (CWE-749): a part named with :method or
+        # :action.  Zope decodes no other characters in these names.
+        # Plone's own forms with :action are urlencoded, those with :method
+        # are in the ZMI.
+        if (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:[^\r\n]*:(default_)?(method|action)\b") != 0) {
+            set req.http.x-plone-attack = "body-system";
+        }
+        # The security filter of the catalog (CWE-639), as a field name.
+        elseif (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:[^\r\n]*allowedRolesAndUsers") != 0) {
+            set req.http.x-plone-attack = "body-catalog";
+        }
+    } else {
+        # Exposed dangerous methods (CWE-749): any field with :method in its
+        # name, whatever it calls: only the forms of the ZMI have one, and
+        # those are used on the backend itself.  A field with :action, when
+        # that field (name or value) has a system object of
+        # plone_block_junk_path or a letter, digit or _ URL encoded: Plone's
+        # own fields with :action (portlets, content rules) name a view.  And
+        # a name with one encoded, which would hide the marker: browsers
+        # never encode them.
+        if (bodyaccess.rematch_req_body("(?:^|&)[^&=]*?(?::|%3[aA])(?:default_)?method(?:[=&:]|%3[aAdD]|$)") != 0 ||
+            bodyaccess.rematch_req_body("(?:^|&)(?=[^&]*?(?::|%3[aA])(?:default_)?action(?:[=&:]|%3[aAdD]|$))[^&]*?(?:(?:^|(?<=[&=/:])|%2[fF]|%3[aAdD])(?:portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(?:_[A-Za-z0-9_]+)?)(?:[/:=&]|%2[fF]|%3[aAdD]|$)|%(?i:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))") != 0 ||
+            bodyaccess.rematch_req_body("(?i)(?:^|&)(?>[^&=%]*+(?:%(?!(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") != 0) {
+            set req.http.x-plone-attack = "body-system";
+        }
+        # The security filter of the catalog (CWE-639): the same as in the
+        # query string.
+        elseif (bodyaccess.rematch_req_body("(?i)allowedRolesAndUsers") != 0) {
+            set req.http.x-plone-attack = "body-catalog";
+        }
+    }
+    unset req.http.x-plone-form;
+    if (req.http.x-plone-attack) {
+        std.log("block_junk:" + req.http.x-plone-attack);
         return (synth(400, "Bad Request"));
     }
 }
@@ -365,6 +460,16 @@ sub plone_block_junk_query {
          req.http.x-plone-params ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") ||
         req.http.x-plone-query ~ "(?i)(^|&)(?>[^&=%]*+(%(?!(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
         set req.http.x-plone-attack = "query-system";
+    }
+
+    # Authorization bypass through a user-controlled key (CWE-639): the
+    # security filter of the catalog in a query, such as
+    # allowedRolesAndUsers_range=min in /++api++/@search, shows private items
+    # (Plone Security Hotfix 20261215).  Plone and Volto never send it, and
+    # the allow list can't switch this off.
+    if (req.http.x-plone-params ~ "(?i)allowedRolesAndUsers") {
+        std.log("block_junk:query-catalog");
+        return (synth(400, "Bad Request"));
     }
     unset req.http.x-plone-query;
     unset req.http.x-plone-params;
