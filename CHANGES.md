@@ -6,6 +6,17 @@ are news fragments in `news/`, see "Release" in the README.
 
 <!-- towncrier release notes start -->
 
+## 1.3.7 (2026-12-15)
+
+### Breaking changes
+
+- Block a letter, digit or `_` that is URL encoded in a parameter value or in the value of an urlencoded form, and a JSON escape of a printable character (`\u0061`) in the query string: Plone decodes both, so `%61llowedRolesAndUsers_range` got past `query-catalog` and `body-catalog` of 1.3.6 (`block_junk:query-encoded`, `block_junk:body-encoded`, a 400). Browsers, Plone and Volto never encode these characters. A false positive in the query string is allowed for a path with `^query:<path>$ -> allow`. ([#49](https://github.com/zestsoftware/plone-varnish/issues/49))
+
+### Documentation
+
+- The examples and the README use the Plone 6.2.4 backend image, the latest security release.
+
+
 ## 1.3.6 (2026-12-15)
 
 ### Breaking changes
