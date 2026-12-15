@@ -92,6 +92,9 @@ services:
   frontend:
     image: plone/plone-frontend:19.8.3
     environment:
+      # The public address: without it, Volto builds its links from the Host
+      # header of each request.
+      RAZZLE_API_PATH: http://plone.localhost
       # Server side rendering asks Plone directly, not through Varnish.
       RAZZLE_INTERNAL_API_PATH: http://backend:8080/Plone
     depends_on:
