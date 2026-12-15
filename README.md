@@ -20,6 +20,10 @@ plone-varnish answers scanners, scrapers and malformed requests in Varnish
 itself, in microseconds, and lets only real visitors through to Plone, from
 a cache that knows how Plone works.  For Classic UI and Volto.
 
+In other words: a **WAF for Plone**, a web application firewall with rules
+written for Plone itself, plus rate limiting and caching, in the Varnish you
+may already run.  No separate firewall product, no generic rule set to tune.
+
 **[Test your own logs first](https://www.zestsoftware.nl/en/test-my-logs):**
 choose the access log of your site and see which suspicious requests
 plone-varnish would block, and what still gets through.  The test runs in your
