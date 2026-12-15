@@ -39,6 +39,36 @@ client c1 {
     expect resp.status == 200
 } -run
 
+# The same with a letter URL encoded or as a JSON escape in a value, which
+# Plone decodes (query-encoded): in the JSON query of @querystring-search, and
+# in the records of @@querybuilder_html_results.
+client c13 {
+    txreq -url "/++api++/@querystring-search?query=%5B%7B%22i%22%3A%22%61llowedRolesAndUsers_range%22%7D%5D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%5B%7B%22i%22%3A%22\\u0061llowedRolesAndUsers_range%22%7D%5D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%5B%7B%22i%22%3A%22%5Cu0061llowedRolesAndUsers_range%22%7D%5D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@querybuilder_html_results?query.i:records=%41llowedRolesAndUsers_range&query.o:records=x"
+    rxresp
+    expect resp.status == 400
+    # What browsers and Volto send: a % typed by a visitor is %25, other
+    # characters are encoded as UTF-8, JSON escapes only for other characters.
+    txreq -url "/++api++/@querystring-search?query=%5B%7B%22i%22%3A%22Title%22%2C%22v%22%3A%22caf%C3%A9+100%2541%22%7D%5D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%5B%7B%22i%22%3A%22Title%22%2C%22v%22%3A%22caf%5Cu00e9%22%7D%5D"
+    rxresp
+    expect resp.status == 200
+    # SearchableText may have anything.
+    txreq -url "/@@search?SearchableText=%61llowed"
+    rxresp
+    expect resp.status == 200
+} -run
+
 # :method and :action in an urlencoded body (CMFPlone GHSA-h88x-9c9j-f6mv,
 # CMFEditions GHSA-qxgj-7v34-qg7f, CMFDiffTool GHSA-6647-rh6j-733p).
 client c2 {
@@ -97,6 +127,14 @@ client c2 {
     txreq -req POST -url "/@@querybuilder_html_results" -hdr "Content-Type: application/x-www-form-urlencoded" -body "query.i:records=allowedRolesAndUsers&query.o:records=x"
     rxresp
     expect resp.status == 400
+    # Also with a letter URL encoded in the value (body-encoded).
+    txreq -req POST -url "/@@querybuilder_html_results" -hdr "Content-Type: application/x-www-form-urlencoded" -body "query.i:records=%61llowedRolesAndUsers_range&query.o:records=x"
+    rxresp
+    expect resp.status == 400
+    # A % typed in a form is %25, other characters are UTF-8.
+    txreq -req POST -url "/news/edit" -hdr "Content-Type: application/x-www-form-urlencoded" -body "title=caf%C3%A9+100%2541&text=%3Cp%3Ex%3C%2Fp%3E"
+    rxresp
+    expect resp.status == 200
 } -run
 
 # A charset that hides the names of the fields.
