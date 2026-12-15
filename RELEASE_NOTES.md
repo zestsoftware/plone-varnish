@@ -11,6 +11,48 @@ next time it pulls the image, so read "Before you update" of each release
 since the one you run.
 
 
+## 1.3.6, 2026-12-15
+
+**Summary:** closes a way around the block on Plone's tools, which today's
+Plone security hotfix showed: the name of the tool can be hidden in a form.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.3.6`
+
+### Before you update
+
+- **Do editors upload files bigger than 10 MB in Classic UI?** Such uploads
+  get "Content Too Large" after the update. Set the largest upload in the
+  `vcl_init` of your `default.vcl`, as the examples now do:
+
+  ```vcl
+  sub vcl_init {
+      var.global_set("plone_body_limit", "100MB");
+  }
+  ```
+
+  Uploads in Volto are not affected.
+
+- **Do you build Varnish yourself, without Docker?** It now also needs the
+  modules `bodyaccess` and `var` from varnish-modules.
+
+Install the Plone security hotfix of 2026-12-15 or the fixed Plone versions
+anyway: Varnish makes the holes harder to reach, it does not close them.
+
+### Added
+
+- **Forms can no longer call Plone's tools:** Varnish already refused
+  addresses with Plone's tools in them, such as the tool that deletes
+  content. But a form can tell Plone which method to call, and so reach the
+  tool through the address of any page; today's Plone security hotfix fixed
+  three holes that could be reached like that. Varnish now reads forms too,
+  and refuses ones that call a method, or that use a trick to hide it.
+- **Private items no longer show up in search results through a trick:**
+  a search with `allowedRolesAndUsers` in it, which turns off the check on
+  who may see an item, is refused.
+
+Details: [#45](https://github.com/zestsoftware/plone-varnish/issues/45).
+
+
 ## 1.3.5, 2026-12-14
 
 **Summary:** closes two old ways into Plone that almost no site uses, WebDAV
