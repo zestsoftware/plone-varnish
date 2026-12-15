@@ -245,13 +245,16 @@ sub plone_block_junk_body {
             set req.http.x-plone-attack = "body-catalog";
         }
     } else {
-        # Exposed dangerous methods (CWE-749): a field with :method or
-        # :action in its name, and in that field (name or value) a system
-        # object of plone_block_junk_path or a letter, digit or _ URL encoded.
-        # Plone's own fields with :action (portlets, content rules) name a
-        # view.  And a name with one encoded, which would hide the marker:
-        # browsers never encode them.
-        if (bodyaccess.rematch_req_body("(?:^|&)(?=[^&]*?(?::|%3[aA])(?:default_)?(?:method|action)(?:[=&:]|%3[aAdD]|$))[^&]*?(?:(?:^|(?<=[&=/:])|%2[fF]|%3[aAdD])(?:portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(?:_[A-Za-z0-9_]+)?)(?:[/:=&]|%2[fF]|%3[aAdD]|$)|%(?i:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))") != 0 ||
+        # Exposed dangerous methods (CWE-749): any field with :method in its
+        # name, whatever it calls: only the forms of the ZMI have one, and
+        # those are used on the backend itself.  A field with :action, when
+        # that field (name or value) has a system object of
+        # plone_block_junk_path or a letter, digit or _ URL encoded: Plone's
+        # own fields with :action (portlets, content rules) name a view.  And
+        # a name with one encoded, which would hide the marker: browsers
+        # never encode them.
+        if (bodyaccess.rematch_req_body("(?:^|&)[^&=]*?(?::|%3[aA])(?:default_)?method(?:[=&:]|%3[aAdD]|$)") != 0 ||
+            bodyaccess.rematch_req_body("(?:^|&)(?=[^&]*?(?::|%3[aA])(?:default_)?action(?:[=&:]|%3[aAdD]|$))[^&]*?(?:(?:^|(?<=[&=/:])|%2[fF]|%3[aAdD])(?:portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(?:_[A-Za-z0-9_]+)?)(?:[/:=&]|%2[fF]|%3[aAdD]|$)|%(?i:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))") != 0 ||
             bodyaccess.rematch_req_body("(?i)(?:^|&)(?>[^&=%]*+(?:%(?!(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") != 0) {
             set req.http.x-plone-attack = "body-system";
         }

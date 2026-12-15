@@ -75,6 +75,24 @@ client c2 {
     txreq -req PATCH -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "plone_utils/deleteObjectsByPaths:method=1"
     rxresp
     expect resp.status == 400
+    # :method whatever it calls, also content and objects that are not in
+    # the list of tools.
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "news/someMethod:method=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/news" -hdr "Content-Type: application/x-www-form-urlencoded" -body "title=x&:method=someMethod"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "x=1&folder_contents:default_method=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "someMethod%3Amethod:list=1"
+    rxresp
+    expect resp.status == 400
+    # The word in a value is no marker.
+    txreq -req POST -url "/news/edit" -hdr "Content-Type: application/x-www-form-urlencoded" -body "title=The+:method+of+Zope&text=x:action"
+    rxresp
+    expect resp.status == 200
     # The catalog's security filter in a form.
     txreq -req POST -url "/@@querybuilder_html_results" -hdr "Content-Type: application/x-www-form-urlencoded" -body "query.i:records=allowedRolesAndUsers&query.o:records=x"
     rxresp

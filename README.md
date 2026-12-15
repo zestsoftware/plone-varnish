@@ -373,9 +373,12 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     `multipart/form-data`, or has no `Content-Type`) is read too, because
     Zope reads its fields like those of the query string:
     `plone_utils/deleteObjectsByPaths:method=1` in a body calls the tool just
-    the same.  400 for a field with `:method` or `:action` together with one
-    of Plone's tools or an encoded letter (in multipart: any part named with
-    `:method` or `:action`), and for `allowedRolesAndUsers`; 415 for a
+    the same.  400 for any field with `:method` (only the ZMI has those,
+    and it is used on the backend itself), for a field with `:action`
+    together with one of Plone's tools or an encoded letter (Plone's
+    portlet and content rule forms use `:action` with a view; in multipart:
+    any part named with `:method` or `:action`), and for
+    `allowedRolesAndUsers`; 415 for a
     charset other than UTF-8, ASCII or Latin-1, which would hide the names of
     the fields.  JSON, the API of Volto, is not read.  Varnish keeps the body
     in memory while it reads it, up to 10 MB; a bigger form gets a 413.  A
