@@ -11,6 +11,36 @@ next time it pulls the image, so read "Before you update" of each release
 since the one you run.
 
 
+## 1.3.7, 2026-12-15
+
+**Summary:** closes a way around the block of 1.3.6 on the search trick that
+showed private items: the name could be hidden by writing a letter of it in
+code.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.3.7`
+
+### Before you update
+
+- **Do you have links or tools that write letters or digits as codes in an
+  address,** such as `%61` for `a`? Browsers, Plone and Volto never do that,
+  but such a request now gets "Bad Request". If it happens on one address,
+  put that address in the allow list with `query:` before it, as for the
+  other rules on the part after the `?`.
+
+Install the Plone security hotfix of 2026-12-15 or Plone 6.2.4 anyway:
+Varnish makes the hole harder to reach, it does not close it.
+
+### Fixed
+
+- **The trick that showed private items in search results is blocked in
+  every form:** 1.3.6 refused a search with `allowedRolesAndUsers` in it,
+  but not when a letter of that name was written as a code (`%61` or
+  `\u0061` for `a`), which Plone reads as the letter. Varnish now refuses
+  letters and digits written as a code in the address and in forms.
+
+Details: [#49](https://github.com/zestsoftware/plone-varnish/issues/49).
+
+
 ## 1.3.6, 2026-12-15
 
 **Summary:** closes a way around the block on Plone's tools, which today's
