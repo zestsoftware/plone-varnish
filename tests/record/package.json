@@ -1,0 +1,8 @@
+{
+  "name": "plone-varnish-record",
+  "private": true,
+  "description": "Drives Volto in Chromium for make record",
+  "dependencies": {
+    "playwright": "1.56.1"
+  }
+}

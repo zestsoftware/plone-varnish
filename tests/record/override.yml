@@ -1,0 +1,31 @@
+# Added to example/volto/docker-compose.yml by `make record`: a recorder
+# between Traefik and Varnish.  Paths are relative to example/volto.
+services:
+  varnish:
+    volumes:
+      - ../../tests/record/out/default.vcl:/etc/varnish/default.vcl:ro
+    labels:
+      # Traefik sends the public requests to the recorder instead.
+      - traefik.enable=false
+
+  recorder:
+    # Any image with Python 3; this one is in the stack already.
+    image: plone/plone-backend:6.2.4
+    entrypoint: ["python", "-I", "/record/recorder.py"]
+    healthcheck:
+      disable: true
+    volumes:
+      - ../../tests/record/recorder.py:/record/recorder.py:ro
+      - ../../tests/record/out:/out
+    depends_on:
+      - varnish
+    networks:
+      default:
+        # In plone_proxies of out/default.vcl (prepare.py).
+        ipv4_address: 172.31.231.12
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.svc-recorder.loadbalancer.server.port=8000
+      - traefik.http.routers.rt-rec.rule=Host(`plone.localhost`)
+      - traefik.http.routers.rt-rec.entrypoints=web
+      - traefik.http.routers.rt-rec.service=svc-recorder
