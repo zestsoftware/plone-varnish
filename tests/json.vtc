@@ -28,54 +28,54 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
 
 client c1 {
     # The security filter of the catalog (Plone Security Hotfix 20261215).
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"allowedRolesAndUsers_range\",\"o\":\"plone.app.querystring.operation.string.is\",\"v\":\"min\"},{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}]}"
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"allowedRolesAndUsers_range\",\"o\":\"plone.app.querystring.operation.string.is\",\"v\":\"min\"},{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}]}"
     rxresp
     expect resp.status == 400
     # Also with a letter as a JSON escape.
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"\\u0061llowedRolesAndUsers_range\",\"o\":\"x\",\"v\":\"min\"}]}"
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"\\u0061llowedRolesAndUsers_range\",\"o\":\"x\",\"v\":\"min\"}]}"
     rxresp
     expect resp.status == 400
     # Also with another Content-Type, which plone.restapi reads as JSON too.
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: text/plain" -body "{\"query\":[{\"i\":\"allowedRolesAndUsers_range\"}]}"
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: text/plain" -body "{\"query\":[{\"i\":\"allowedRolesAndUsers_range\"}]}"
     rxresp
     expect resp.status == 400
     # Also with JSON in Accept instead of /++api++.
-    txreq -req POST -url "/news/@querystring-search" -hdr "Accept: application/json" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"allowedRolesAndUsers_range\"}]}"
+    txreq -req POST -url "/news/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Accept: application/json" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"allowedRolesAndUsers_range\"}]}"
     rxresp
     expect resp.status == 400
     # Also in the field data of a multipart form.
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"data\"\r\n\r\n{\"query\":[{\"i\":\"allowedRolesAndUsers_range\"}]}\r\n--XyZ--\r\n"
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"data\"\r\n\r\n{\"query\":[{\"i\":\"allowedRolesAndUsers_range\"}]}\r\n--XyZ--\r\n"
     rxresp
     expect resp.status == 400
     # Also without a Content-Type: plone.restapi reads JSON, Zope a form.
-    txreq -req POST -url "/++api++/@querystring-search" -body "{\"query\":[{\"i\":\"\\u0061llowedRolesAndUsers_range\"}]}"
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -body "{\"query\":[{\"i\":\"\\u0061llowedRolesAndUsers_range\"}]}"
     rxresp
     expect resp.status == 400
     # Too deep: 100 arrays in a row.
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
     rxresp
     expect resp.status == 400
     # Too deep: 100 objects in a row.
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
     rxresp
     expect resp.status == 400
     # 50 is fine.
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
     rxresp
     expect resp.status == 200
     # Escapes of characters that are no letter, digit or _ (an accent, < as
     # Go escapes it).
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"blocks\":{\"a\":{\"@type\":\"gridBlock\",\"blocks\":{\"b\":{\"@type\":\"slate\",\"value\":[{\"type\":\"p\",\"children\":[{\"text\":\"café \\u00e9 \\u003cb> sleep(5) union select\"}]}]}}}},\"blocks_layout\":{\"items\":[\"a\"]}}"
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"blocks\":{\"a\":{\"@type\":\"gridBlock\",\"blocks\":{\"b\":{\"@type\":\"slate\",\"value\":[{\"type\":\"p\",\"children\":[{\"text\":\"café \\u00e9 \\u003cb> sleep(5) union select\"}]}]}}}},\"blocks_layout\":{\"items\":[\"a\"]}}"
     rxresp
     expect resp.status == 200
     # The text blocks of a page about the catalog and JSON escapes, as Volto
     # sent them: the names and escapes are text in a value, no JSON, and the
     # form rules (:method, %31) don't apply to JSON.
-    txreq -req POST -url "/++api++/" -hdr "Content-Type: application/json" -body "{\"blocks\":{\"b34afa4a-51d2-43d1-9015-f4330576d728\":{\"@type\":\"slate\",\"value\":[{\"type\":\"p\",\"children\":[{\"text\":\"In JSON, \\\\u0041 is the letter A; the catalog index allowedRolesAndUsers holds the roles.\"}]}],\"plaintext\":\"In JSON, \\\\u0041 is the letter A; the catalog index allowedRolesAndUsers holds the roles.\"},\"66696bbd-b079-43cf-8ad6-c4e683fa9b8a\":{\"@type\":\"slate\",\"value\":[{\"type\":\"p\",\"children\":[{\"text\":\"Quoted: \\\"allowedRolesAndUsers\\\", a field name like title:method or form.button:action, and a link to https://example.org/a%31b?q=%41.\"}]}],\"plaintext\":\"Quoted: \\\"allowedRolesAndUsers\\\", a field name like title:method or form.button:action, and a link to https://example.org/a%31b?q=%41.\"}},\"title\":\"Page about JSON and Plone\",\"@type\":\"Document\"}"
+    txreq -req POST -url "/++api++/" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"blocks\":{\"b34afa4a-51d2-43d1-9015-f4330576d728\":{\"@type\":\"slate\",\"value\":[{\"type\":\"p\",\"children\":[{\"text\":\"In JSON, \\\\u0041 is the letter A; the catalog index allowedRolesAndUsers holds the roles.\"}]}],\"plaintext\":\"In JSON, \\\\u0041 is the letter A; the catalog index allowedRolesAndUsers holds the roles.\"},\"66696bbd-b079-43cf-8ad6-c4e683fa9b8a\":{\"@type\":\"slate\",\"value\":[{\"type\":\"p\",\"children\":[{\"text\":\"Quoted: \\\"allowedRolesAndUsers\\\", a field name like title:method or form.button:action, and a link to https://example.org/a%31b?q=%41.\"}]}],\"plaintext\":\"Quoted: \\\"allowedRolesAndUsers\\\", a field name like title:method or form.button:action, and a link to https://example.org/a%31b?q=%41.\"}},\"title\":\"Page about JSON and Plone\",\"@type\":\"Document\"}"
     rxresp
     expect resp.status == 200
     # A normal query.
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}]}"
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}]}"
     rxresp
     expect resp.status == 200
     # Not an API request: Plone does not read it as JSON.
@@ -83,11 +83,11 @@ client c1 {
     rxresp
     expect resp.status == 200
     # A TUS upload (plone.restapi, not used by Volto) is a file.
-    txreq -req PATCH -url "/++api++/folder/@tus-upload/abc" -hdr "Content-Type: application/offset+octet-stream" -hdr "Tus-Resumable: 1.0.0" -hdr "Upload-Offset: 0" -hdr "Accept: application/json" -body "[[[[ allowedRolesAndUsers \\u0061"
+    txreq -req PATCH -url "/++api++/folder/@tus-upload/abc" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/offset+octet-stream" -hdr "Tus-Resumable: 1.0.0" -hdr "Upload-Offset: 0" -hdr "Accept: application/json" -body "[[[[ allowedRolesAndUsers \\u0061"
     rxresp
     expect resp.status == 200
     # Bigger than the limit: refused.
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"a\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}"
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"a\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}"
     rxresp
     expect resp.status == 413
 } -run

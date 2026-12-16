@@ -59,19 +59,19 @@ client c1 {
     expect resp.status == 405
 
     # The REST API: Volto, and a client that asks for JSON.
-    txreq -req DELETE -url "/++api++/page" -body "x"
+    txreq -req DELETE -url "/++api++/page" -hdr "Authorization: Bearer x" -body "x"
     rxresp
     expect resp.http.X-Plone == "yes"
-    txreq -req DELETE -url "/%2B%2Bapi%2B%2B/page" -body "x"
+    txreq -req DELETE -url "/%2B%2Bapi%2B%2B/page" -hdr "Authorization: Bearer x" -body "x"
     rxresp
     expect resp.http.X-Plone == "yes"
-    txreq -req PUT -url "/++api++/@types/Document" -body "{}"
+    txreq -req PUT -url "/++api++/@types/Document" -hdr "Authorization: Bearer x" -body "{}"
     rxresp
     expect resp.http.X-Plone == "yes"
     txreq -req DELETE -url "/page" -hdr "Accept: application/json" -body "x"
     rxresp
     expect resp.http.X-Plone == "yes"
-    txreq -req PATCH -url "/++api++/page/@tus-upload/1" -hdr "Content-Type: application/offset+octet-stream" -body "x"
+    txreq -req PATCH -url "/++api++/page/@tus-upload/1" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/offset+octet-stream" -body "x"
     rxresp
     expect resp.http.X-Plone == "yes"
     txreq -req OPTIONS -url "/++api++/page" -hdr "Origin: https://example.org" -body "x"

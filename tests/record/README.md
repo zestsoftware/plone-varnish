@@ -25,11 +25,11 @@ somewhere else.
 |---|---|
 | `volto_calls.py` | Every call Volto 19 makes to the REST API from the browser: action, method and path, from Volto's source.  `python3 volto_calls.py out/requests.jsonl` shows what a recording misses. |
 | `prepare.py` | Makes the upload files (images just below and above the 10 MB body limit, PDF, WAV, CSV, a file name with `é`) and `out/default.vcl`: the example's, with the recorder as a proxy. |
-| `override.yml` | Adds the recorder to the example: Traefik sends public requests to it, it sends them on to Varnish. |
+| `override.yml` | Adds the recorder to the example: Traefik sends public requests to it, it sends them on to Varnish.  Mounts `allow/`, which opens the REST API (`^api: -> allow`): the recording is what Volto sends, not what the rules let through; the test checks it against them. |
 | `recorder.py` | The recorder: a reverse proxy that writes each request (headers in order, body, the status of Varnish) to `out/requests.jsonl`. |
 | `pending_upgrades.py` | Runs in the backend before the steps: sets two profile versions one upgrade step back, so that there are upgrades to run. |
-| `drive.js` | The editor and site administrator: one step per screen, in order.  `node drive.js listing search` runs only those steps.  A failed step leaves `out/fail-<step>.png`. |
-| `gen_vtc.py` | Writes the test: each call once for each form (content type, JSON keys, query parameters), then of the other requests the first one for each Referer and every Range request.  Cookies, tokens and passwords are replaced, file data over 4 KB is shortened.  Fails when a call is missing or the recording has an API request that is not in `volto_calls.py`. |
+| `drive.js` | The editor and site administrator, and a visitor who doesn't log in: one step per screen, in order.  `node drive.js listing search` runs only those steps.  A failed step leaves `out/fail-<step>.png`. |
+| `gen_vtc.py` | Writes the test: each call once for each form (content type, JSON keys, query parameters, anonymous or logged in), then of the other requests the first one for each Referer and every Range request.  Cookies, tokens and passwords are replaced, file data over 4 KB is shortened.  Fails when a call is missing or the recording has an API request that is not in `volto_calls.py`. |
 | `volto_calls.md` | Written by `gen_vtc.py`: the forms per call, what the rules may allow. |
 
 The steps upload in every place Volto has: the add form of Image and File,
@@ -52,4 +52,8 @@ Some calls need care:
 - There is no mail server: the contact form and password reset get a 500
   from Plone, and the reset link has a made-up token.  Only the form of the
   request matters here.
+- What a visitor sends without logging in (`visitor`): a second browser
+  context without the login, which opens the site once and then follows
+  links, as `page.goto` would hide its calls.  Default Volto has no link to
+  `/register`; `anonymous` opens it and the password reset.
 - Multilingual goes last: after it, Volto moves everything under `/en`.

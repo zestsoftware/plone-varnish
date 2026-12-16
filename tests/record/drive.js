@@ -853,6 +853,70 @@ const steps = {
       await context.close();
     }
   },
+  // A page with a search block, and the pages the visitor opens published.
+  async searchblock(page) {
+    await addPage(page, '', 'Page with a search');
+    await typeText(page, '/search');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(2500);
+    await save(page);
+    for (const p of ['/page-with-a-listing', '/page-with-a-search']) {
+      await page.goto(`${BASE}${p}`);
+      await page.waitForLoadState('networkidle');
+      await page.click('#toolbar-more');
+      await page.waitForTimeout(500);
+      await page.click('.state-select, #state-select');
+      await page.click('text=Publish');
+      await page.waitForTimeout(3000);
+    }
+  },
+  // What a visitor sends, without logging in.  Only the first page is
+  // rendered on Volto's server: the visitor follows links, so Volto makes
+  // its calls in the browser, through Varnish.
+  async visitor(page) {
+    const context = await page.context().browser().newContext({ viewport: { width: 1400, height: 1000 } });
+    const anon = await context.newPage();
+    anon.on('response', (r) => { if (r.status() >= 400) console.log('  HTTP', r.status(), r.request().method(), r.url(), '(visitor)'); });
+    let at = '';
+    const follow = async (selector) => {
+      at = selector;
+      await anon.locator(selector).first().click();
+      await anon.waitForLoadState('networkidle');
+      await anon.waitForTimeout(1500);
+    };
+    try {
+      await anon.goto(`${BASE}/`);
+      await anon.waitForLoadState('networkidle');
+      await follow('a[href="/recorded-page"]');
+      // Anonymous comments are on (step discussion).
+      if (await anon.locator('#comment-add-id textarea').count()) {
+        await anon.fill('#comment-add-id textarea', 'An anonymous comment.');
+        await anon.click('#comment-add-id button[type=submit]');
+        await anon.waitForTimeout(1500);
+      }
+      await follow('a[href="/page-with-a-listing"]');
+      await follow('a[href="/page-with-a-search"]');
+      await anon.fill('input[name="SearchableText"]', 'recorded');
+      await anon.keyboard.press('Enter');
+      await anon.waitForLoadState('networkidle');
+      await anon.waitForTimeout(1500);
+      await follow('footer a:has-text("Site Map"), #footer a:has-text("Site Map")');
+      await follow('a[href="/contact-form"]');
+      await anon.fill('#field-name', 'Bezoeker');
+      await anon.fill('#field-from', 'visitor@example.org');
+      await anon.fill('#field-subject', 'Anonymous question');
+      await anon.fill('#field-message', 'Sent without logging in.');
+      await anon.click('button[aria-label="Send"], button:has-text("Send")');
+      await anon.waitForTimeout(2500);
+      await follow('a[href^="/login"]');
+      await follow('a[href="/passwordreset"]');
+    } catch (e) {
+      await anon.screenshot({ path: path.join(OUT, 'fail-visitor-anon.png') });
+      throw new Error(`after ${at || 'the start'}: ${e.message}`);
+    } finally {
+      await context.close();
+    }
+  },
   // Calls default Volto only makes with other settings (apiExpanders without
   // breadcrumbs or navroot, querystringSearchGet) or in add-ons (the
   // ContextNavigation component): dispatched to Volto's own store, so its

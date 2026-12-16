@@ -4,6 +4,9 @@ services:
   varnish:
     volumes:
       - ../../tests/record/out/default.vcl:/etc/varnish/default.vcl:ro
+      # The rules of plone_block_api are off: the recording is what Volto
+      # sends, and tests/volto_traffic.vtc checks it against them.
+      - ../../tests/record/allow:/etc/varnish/allow:ro
     labels:
       # Traefik sends the public requests to the recorder instead.
       - traefik.enable=false

@@ -237,6 +237,7 @@ sub plone_block_junk {
     } else {
         call plone_block_junk_path;
     }
+    call plone_block_api;
     unset req.http.x-plone-software;
     unset req.http.x-plone-path;
 
@@ -433,6 +434,82 @@ sub plone_block_junk_json {
     elseif (bodyaccess.rematch_req_body("(?:[\[{]\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:\s*+)?+){100}") != 0) {
         set req.http.x-plone-waf = "body-depth CWE-674 CAPEC-230";
     }
+}
+
+# The REST API of Plone (plone.restapi), a positive security model: only
+# the endpoints and methods that Volto uses, and without a token or login
+# cookie only those that a visitor uses.  Recorded from Volto 19 and
+# Plone 6.2: tests/record/volto_calls.md.
+#
+# An API request, as plone.rest sees it: /++api++ in the path, or JSON in
+# Accept.  Its endpoint is the first name in the path with one @ (@search,
+# @controlpanels/mail); @@ is a view.  Without one, the content itself, in
+# /++api++ only: Classic UI asks JSON of its own views and pages.
+#
+# A site with an add-on that has endpoints of its own, or with another
+# client of the API, allows them by name in the allow list:
+#
+#     ^api:@submit-form$ -> allow
+#
+# This keeps requests from Plone that it would refuse; its permissions still
+# decide.  The token is not checked, only that there is one: a forged one
+# gets past the anonymous rule, and Plone refuses it.
+sub plone_block_api {
+    if (req.http.x-plone-path !~ "/(\+|%2[bB]){2}api(\+|%2[bB]){2}(/|$)" &&
+        req.http.Accept !~ "(?i)application/json") {
+        return;
+    }
+    if (req.http.x-plone-path ~ "(?i)/(\.|%2e){2}(/|$)") {
+        # Zope removes /x/.. from the path: @search/../@system is @system.
+        # Blocked by the path rules (characters), unless the path is in the
+        # allow list.
+        set req.http.x-plone-api = "..";
+    } elseif (req.http.x-plone-path ~ "/(@|%40)(?!@|%40)") {
+        set req.http.x-plone-api = regsub(req.http.x-plone-path,
+            "^.*?/(?:@|%40)(?!@|%40)([^/]*).*$", "@\1");
+    } elseif (req.http.x-plone-path ~ "/(\+|%2[bB]){2}api(\+|%2[bB]){2}(/|$)" &&
+              req.http.x-plone-path !~ "/(@|%40){2}") {
+        set req.http.x-plone-api = "content";
+    } else {
+        return;
+    }
+    if (plone_allow.get("api:" + req.http.x-plone-api) == "allow") {
+        set req.http.x-plone-waf = "allowed";
+        call plone_waf_log;
+        unset req.http.x-plone-api;
+        return;
+    }
+    # Forced browsing (CWE-425): an endpoint that Volto doesn't use.  Those
+    # of the ZMI and Plone's tools in the API (@system, @database,
+    # @transactions) are used by Volto's control panels.
+    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|email-notification|groups|history|linkintegrity|lock|login|login-renew|logout|move|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|system|transactions|translation-locator|translations|types|upgrade|users|userschema|vocabularies|workflow|workingcopy))$") {
+        set req.http.x-plone-waf = "api-endpoint CWE-425 CAPEC-87 OAT-014";
+        unset req.http.x-plone-api;
+        call plone_waf_log;
+        return (synth(404, "Not Found"));
+    }
+    # Method enforcement (allowlist of methods per endpoint, CWE-749).
+    # HEAD is a GET; OPTIONS is the preflight of CORS, for every endpoint.
+    set req.http.x-plone-api = regsub(req.method, "^HEAD$", "GET") + " " + req.http.x-plone-api;
+    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|groups|history|linkintegrity|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|system|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-renew|logout|move|querystring-search|relations|sharing|translations|upgrade|users|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|transactions|types|users|workingcopy))|PUT @types|DELETE (content|@(aliases|comments|content-rules|controlpanels|groups|lock|relations|translations|users|workingcopy)))$") {
+        set req.http.x-plone-waf = "api-method attack-generic CWE-749";
+        unset req.http.x-plone-api;
+        call plone_waf_log;
+        return (synth(405, "Method Not Allowed"));
+    }
+    # Missing authentication (CWE-306), attack surface reduction: what a
+    # visitor sends without logging in.  Everything else needs a token
+    # (Authorization, or the auth_token cookie of Volto) or the login cookie
+    # of Classic UI.
+    if (!req.http.Authorization &&
+        req.http.Cookie !~ "(^|;\s*)(__ac(_[a-z]+)?|auth_token)=" &&
+        req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|breadcrumbs|comments|contextnavigation|navigation|navroot|querystring|querystring-search|search|site|userschema|vocabularies))|POST @(comments|email-notification|login|querystring-search|users))$") {
+        set req.http.x-plone-waf = "api-anonymous CWE-306 OAT-014";
+        unset req.http.x-plone-api;
+        call plone_waf_log;
+        return (synth(401, "Unauthorized"));
+    }
+    unset req.http.x-plone-api;
 }
 
 # Vulnerability scanning (OAT-014) and forced browsing (CWE-425) for other
