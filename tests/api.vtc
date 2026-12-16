@@ -35,6 +35,19 @@ logexpect l1 -v v1 -g request {
     expect 0 = VCL_Log {^waf-oat:OAT-014$}
     expect * * ReqURL {^/\+\+api\+\+/@my-addon$}
     expect * = VCL_Log {^waf:allowed$}
+    expect * * VCL_Log {^waf:api-query$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-20$}
+    expect * * VCL_Log {^waf:api-batch$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-770$}
+    expect 0 = VCL_Log {^waf-oat:OAT-015$}
+    expect * * VCL_Log {^waf:api-content-type$}
+    expect 0 = VCL_Log {^waf-attack:attack-protocol$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-436$}
+    expect * * VCL_Log {^waf:api-body-size$}
+    expect 0 = VCL_Log {^waf-attack:attack-protocol$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-770$}
+    expect * * VCL_Log {^waf:api-body-keys$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-915$}
 } -start
 
 client c1 {
@@ -78,7 +91,7 @@ client c1 {
     txreq -req POST -url "/++api++/@system" -hdr "Authorization: Bearer x"
     rxresp
     expect resp.status == 405
-    txreq -req PUT -url "/++api++/@types/Document" -hdr "Authorization: Bearer x" -body "{}"
+    txreq -req PUT -url "/++api++/@types/Document" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
     rxresp
     expect resp.status == 200
     txreq -req HEAD -url "/++api++/@site"
@@ -159,6 +172,117 @@ client c1 {
 
     # The allow list: an endpoint of an add-on, also for visitors.
     txreq -req POST -url "/++api++/@my-addon" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 200
+
+    # The query string: the names Volto sends to each endpoint, and the
+    # values Plone reads as numbers, choices, flags or names.
+    txreq -url "/++api++/page?b_size=25&b_start=0&expand=breadcrumbs,navigation&expand.navigation.depth=2"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page?unknown=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/page?b_size=abc"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/page?expand%2Enavigation%2Edepth=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?SearchableText=x&Subject=y&sort_on=effective&sort_order=descending&b_size=50&metadata_fields:list=UID"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?sort_order=x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?metadata_fields=a,b"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@vocabularies/plone.app.vocabularies.Keywords?b_size=-1&title=x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@aliases?b_size=99999999999&b_start=0" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@site?x=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@login?x=1" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 400
+    # A visitor: at most 1000 items at a time, no full objects in a search.
+    txreq -url "/++api++/@search?b_size=1000"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?b_size=1001"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?b_size=1001" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?fullobjects=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/page?fullobjects=true"
+    rxresp
+    expect resp.status == 200
+
+    # The body: JSON, a CSV file for @aliases.
+    txreq -req POST -url "/++api++/page" -hdr "Authorization: Bearer x" -hdr "Content-Type: text/plain" -body "{}"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/++api++/@login" -body "{}"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/++api++/@aliases" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=x" -body "x"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/page/@sharing" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=x" -body "x"
+    rxresp
+    expect resp.status == 415
+    # At most 64 KB, except where editors upload, and from a visitor.
+    txreq -req POST -url "/++api++/page/@sharing" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodylen 70000
+    rxresp
+    expect resp.status == 413
+    txreq -req POST -url "/++api++/page" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodylen 70000
+    rxresp
+    expect resp.status == 200
+    txreq -req PATCH -url "/++api++/@users/x" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodylen 70000
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@users" -hdr "Content-Type: application/json" -bodylen 70000
+    rxresp
+    expect resp.status == 413
+    # The keys of what a visitor sends where Volto fixes them.
+    txreq -req POST -url "/++api++/@login" -hdr "Content-Type: application/json" -body {{"login": "a", "password": "b"}}
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@login" -hdr "Content-Type: application/json" -body {{"login": "a", "password": "b", "x": 1}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@login" -hdr "Content-Type: application/json" -body {{"login": {"a": 1}}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/page/@comments" -hdr "Content-Type: application/json" -body {{"text": "a \"quoted\" \\ text"}}
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/page/@comments" -hdr "Content-Type: application/json" -body {{"text": "x", "author_name": "y"}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@email-notification" -hdr "Content-Type: application/json" -body {{"from": "a@example.org", "message": "b", "name": "c", "subject": "d"}}
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@email-notification" -hdr "Content-Type: application/json" -body {{"from": "a@example.org", "message": "b", "to": "c@example.org"}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@users/x/reset-password" -hdr "Content-Type: application/json" -body {{"reset_token": "x", "new_password": "y"}}
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@users/x/reset-password" -hdr "Content-Type: application/json" -body {{"reset_token": "x", "new_password": "y", "roles": ["Manager"]}}
+    rxresp
+    expect resp.status == 400
+    # Registering: the fields of the site's registration form.
+    txreq -req POST -url "/++api++/@users" -hdr "Content-Type: application/json" -body {{"email": "a@example.org", "fullname": "b", "location": "c"}}
     rxresp
     expect resp.status == 200
 } -run

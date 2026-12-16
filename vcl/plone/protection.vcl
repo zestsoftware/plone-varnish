@@ -275,6 +275,7 @@ sub plone_block_junk {
     }
 
     call plone_block_junk_body;
+    unset req.http.x-plone-api-keys;
 }
 
 # The rules of plone_block_junk_query for a form in the request body
@@ -393,6 +394,7 @@ sub plone_block_junk_body {
     }
     unset req.http.x-plone-form;
     unset req.http.x-plone-json;
+    unset req.http.x-plone-api-keys;
     if (req.http.x-plone-waf) {
         call plone_waf_log;
         return (synth(400, "Bad Request"));
@@ -433,6 +435,26 @@ sub plone_block_junk_json {
     # grids and columns, nest a few levels.
     elseif (bodyaccess.rematch_req_body("(?:[\[{]\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:\s*+)?+){100}") != 0) {
         set req.http.x-plone-waf = "body-depth CWE-674 CAPEC-230";
+    }
+    # Mass assignment (CWE-915): the calls that a visitor makes and whose
+    # body Volto fixes (plone_block_api_body) take an object with only its
+    # keys, and only text, numbers, true, false or null as values.
+    elseif (req.http.x-plone-api-keys == "login") {
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:login|password)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:login|password)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
+    } elseif (req.http.x-plone-api-keys == "reset-password") {
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:new_password|old_password|reset_token)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:new_password|old_password|reset_token)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
+    } elseif (req.http.x-plone-api-keys == "email-notification") {
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:from|message|name|subject)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:from|message|name|subject)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
+    } elseif (req.http.x-plone-api-keys == "comments") {
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:text)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:text)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
     }
 }
 
@@ -501,15 +523,143 @@ sub plone_block_api {
     # visitor sends without logging in.  Everything else needs a token
     # (Authorization, or the auth_token cookie of Volto) or the login cookie
     # of Classic UI.
+    unset req.http.x-plone-anonymous;
     if (!req.http.Authorization &&
-        req.http.Cookie !~ "(^|;\s*)(__ac(_[a-z]+)?|auth_token)=" &&
+        req.http.Cookie !~ "(^|;\s*)(__ac(_[a-z]+)?|auth_token)=") {
+        set req.http.x-plone-anonymous = "1";
+    }
+    if (req.http.x-plone-anonymous &&
         req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|breadcrumbs|comments|contextnavigation|navigation|navroot|querystring|querystring-search|search|site|userschema|vocabularies))|POST @(comments|email-notification|login|querystring-search|users))$") {
         set req.http.x-plone-waf = "api-anonymous CWE-306 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
         return (synth(401, "Unauthorized"));
     }
+    call plone_block_api_query;
+    call plone_block_api_body;
     unset req.http.x-plone-api;
+    unset req.http.x-plone-anonymous;
+}
+
+# The query string of a call of plone_block_api (input validation, CWE-20):
+# for each endpoint the names of the parameters that Volto sends, from its
+# source and the recording.  @search takes the name of any index: Volto's
+# search page passes on the query string of its own URL.  Then the values
+# of the parameters that Plone reads as a number, a choice or a name.
+sub plone_block_api_query {
+    if (req.url !~ "\?") {
+        return;
+    }
+    # "&name=value&name2" for the rules below: a name is each "&" with what
+    # follows, up to "=", "&" or the end.
+    set req.http.x-plone-query = regsub(req.url, "^[^?]*\?", "&");
+    if (req.http.x-plone-query ~ "&(?![A-Za-z0-9_.:-]+(=|&|$))[^&]") {
+        # Anything but a letter, digit, _, ., : or - in a name: also a name
+        # URL encoded, which would hide it from the rules below.
+        set req.http.x-plone-waf = "api-query CWE-20";
+    } elseif (req.http.x-plone-api ~ "^GET (content|@history)$") {
+        if (req.http.x-plone-query ~ "&(?!(b_size|b_start|fullobjects|expand(\.[A-Za-z_]+\.[A-Za-z_]+)?)(=|&|$))[^&]") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-api ~ "^GET @search$") {
+    } elseif (req.http.x-plone-api ~ "^GET @navigation$") {
+        if (req.http.x-plone-query ~ "&(?!expand\.navigation\.depth(=|&|$))[^&]") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-api ~ "^GET @contextnavigation$") {
+        if (req.http.x-plone-query ~ "&(?!expand\.contextnavigation\.[A-Za-z_]+(=|&|$))[^&]") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-api ~ "^GET @(comments|vocabularies|aliases)$") {
+        if (req.http.x-plone-query ~ "&(?!(b_size|b_start|title|tokens?|q|manual|datetime)(=|&|$))[^&]") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-api ~ "^GET @(users|groups)$") {
+        if (req.http.x-plone-query ~ "&(?!(query|search|limit|groups-filter:list)(=|&|$))[^&]") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-api ~ "^GET @relations$") {
+        if (req.http.x-plone-query ~ "&(?!(relation|onlyBroken|source|target|query_source|query_target)(=|&|$))[^&]") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-api ~ "^GET @(sharing|translation-locator|linkintegrity|blocktypes|querystring-search)$") {
+        if (req.http.x-plone-query ~ "&(?!(search|target_language|uids|path|query)(=|&|$))[^&]") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-query ~ "&[^&]") {
+        # The others have no parameters, and so has every POST, PUT, PATCH
+        # and DELETE.
+        set req.http.x-plone-waf = "api-query CWE-20";
+    }
+    # The values that Plone reads as a number, a choice, a flag or names.
+    if (req.http.x-plone-waf) {
+    } elseif (req.http.x-plone-query ~ "&b_size=(?!-?[0-9]{1,12}(&|$))" ||
+              req.http.x-plone-query ~ "&(b_start|limit|path\.depth|expand\.navigation\.depth|expand\.contextnavigation\.(bottom|top)Level)=(?![0-9]{1,9}(&|$))" ||
+              req.http.x-plone-query ~ "&sort_order=(?!(ascending|descending|reverse)(&|$))" ||
+              req.http.x-plone-query ~ "&(fullobjects|show_inactive|use_site_search_settings|onlyBroken|expand\.contextnavigation\.includeTop)=(?!(true|false|1|0)?(&|$))" ||
+              req.http.x-plone-query ~ "&metadata_fields(:list)?=(?![A-Za-z0-9_]+(&|$))" ||
+              req.http.x-plone-query ~ "&expand=(?![A-Za-z0-9_-]+(%2[cC][A-Za-z0-9_-]+|,[A-Za-z0-9_-]+)*(&|$))") {
+        set req.http.x-plone-waf = "api-query CWE-20";
+    }
+    # Resource exhaustion (CWE-770): for a visitor, at most 1000 items at a
+    # time, and no full objects in a search (Volto sends 25 or 50 to them,
+    # and fullobjects only in listings, through @querystring-search).
+    elseif (req.http.x-plone-anonymous &&
+            (req.http.x-plone-query ~ "&b_size=0*([1-9][0-9]{4,}|[2-9][0-9]{3}|1(?!000(&|$))[0-9]{3})" ||
+             (req.http.x-plone-api ~ " @search$" && req.http.x-plone-query ~ "&fullobjects(=|&|$)"))) {
+        set req.http.x-plone-waf = "api-batch CWE-770 OAT-015";
+    }
+    unset req.http.x-plone-query;
+    if (req.http.x-plone-waf) {
+        unset req.http.x-plone-api;
+        unset req.http.x-plone-anonymous;
+        call plone_waf_log;
+        return (synth(400, "Bad Request"));
+    }
+}
+
+# The body of a call of plone_block_api, from its headers: JSON, or a CSV
+# file for @aliases (protocol enforcement: Zope reads a form, plone.restapi
+# reads JSON, CWE-436), and its size (CWE-770).  Editors upload in content,
+# users (portrait), the control panels (site logo), types and aliases: there
+# the body limit of plone_block_junk_body.  Everything else, and anything a
+# visitor sends, is at most 64 KB: Volto sends less than 4 KB.
+# The JSON keys of the calls that a visitor makes and whose body Volto fixes
+# are checked in plone_block_junk_json (x-plone-api-keys).
+sub plone_block_api_body {
+    unset req.http.x-plone-api-keys;
+    if (req.method !~ "^(POST|PUT|PATCH|DELETE)$" ||
+        (!req.http.Transfer-Encoding && std.integer(req.http.Content-Length, 0) == 0)) {
+        return;
+    }
+    if (req.http.Content-Type !~ "(?i)^\s*application/json\s*(;|$)" &&
+        !(req.http.x-plone-api ~ " @aliases$" &&
+          req.http.Content-Type ~ "(?i)^\s*multipart/form-data\s*(;|$)")) {
+        set req.http.x-plone-waf = "api-content-type attack-protocol CWE-436";
+        unset req.http.x-plone-api;
+        unset req.http.x-plone-anonymous;
+        call plone_waf_log;
+        return (synth(415, "Unsupported Media Type"));
+    }
+    if ((req.http.x-plone-anonymous ||
+         req.http.x-plone-api !~ "^(POST|PATCH) (content|@(users|controlpanels|aliases))$|^(PUT|PATCH) @types$") &&
+        (std.integer(req.http.Content-Length, 0) > 65536 ||
+         (req.http.Transfer-Encoding && !std.cache_req_body(64KB)))) {
+        set req.http.x-plone-waf = "api-body-size attack-protocol CWE-770";
+        unset req.http.x-plone-api;
+        unset req.http.x-plone-anonymous;
+        call plone_waf_log;
+        return (synth(413, "Content Too Large"));
+    }
+    if (req.http.x-plone-api ~ "^POST @login$") {
+        set req.http.x-plone-api-keys = "login";
+    } elseif (req.http.x-plone-api ~ "^POST @users$" && req.http.x-plone-path ~ "/reset-password$") {
+        set req.http.x-plone-api-keys = "reset-password";
+    } elseif (req.http.x-plone-api ~ "^POST @email-notification$") {
+        set req.http.x-plone-api-keys = "email-notification";
+    } elseif (req.http.x-plone-api ~ "^(POST|PATCH) @comments$") {
+        set req.http.x-plone-api-keys = "comments";
+    }
 }
 
 # Vulnerability scanning (OAT-014) and forced browsing (CWE-425) for other

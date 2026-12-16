@@ -35,8 +35,10 @@ client c1 {
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"\\u0061llowedRolesAndUsers_range\",\"o\":\"x\",\"v\":\"min\"}]}"
     rxresp
     expect resp.status == 400
-    # Also with another Content-Type, which plone.restapi reads as JSON too.
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: text/plain" -body "{\"query\":[{\"i\":\"allowedRolesAndUsers_range\"}]}"
+    # Also with another Content-Type, which plone.restapi reads as JSON too:
+    # plone_block_api takes only JSON, but not for an endpoint in the allow
+    # list.
+    txreq -req POST -url "/++api++/@my-addon" -hdr "Authorization: Bearer x" -hdr "Content-Type: text/plain" -body "{\"query\":[{\"i\":\"allowedRolesAndUsers_range\"}]}"
     rxresp
     expect resp.status == 400
     # Also with JSON in Accept instead of /++api++.
@@ -44,11 +46,11 @@ client c1 {
     rxresp
     expect resp.status == 400
     # Also in the field data of a multipart form.
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"data\"\r\n\r\n{\"query\":[{\"i\":\"allowedRolesAndUsers_range\"}]}\r\n--XyZ--\r\n"
+    txreq -req POST -url "/++api++/@my-addon" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"data\"\r\n\r\n{\"query\":[{\"i\":\"allowedRolesAndUsers_range\"}]}\r\n--XyZ--\r\n"
     rxresp
     expect resp.status == 400
     # Also without a Content-Type: plone.restapi reads JSON, Zope a form.
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -body "{\"query\":[{\"i\":\"\\u0061llowedRolesAndUsers_range\"}]}"
+    txreq -req POST -url "/++api++/@my-addon" -hdr "Authorization: Bearer x" -body "{\"query\":[{\"i\":\"\\u0061llowedRolesAndUsers_range\"}]}"
     rxresp
     expect resp.status == 400
     # Too deep: 100 arrays in a row.

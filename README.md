@@ -416,6 +416,18 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     (`@@images`) are no endpoints, and Classic UI asking JSON of its pages and
     views is left alone.  An add-on with endpoints of its own, or another
     client of the API, needs them in the allow list (see below).
+  - Per call of the REST API: the query parameters that Volto sends to that
+    endpoint (`@search` takes any index, as Volto's search page passes on its
+    own query string), and none on a POST, PUT, PATCH or DELETE; integers for
+    `b_size`, `b_start`, `limit` and depths, `ascending`, `descending` or
+    `reverse` for `sort_order`, a flag for `fullobjects` and the like, names
+    for `metadata_fields` and `expand`: 400.  A visitor gets at most 1000
+    items at a time and no `fullobjects` in `@search` (400).  A body must be
+    JSON (`@aliases` also takes its CSV file): 415.  At most 64 KB, except
+    where editors upload (content, users, control panels, types, aliases),
+    and from a visitor always: 413.  What a visitor sends to log in, comment,
+    reset a password and the contact form may only have the keys Volto
+    sends, with text, numbers, `true`, `false` or `null` as values: 400.
   - Varnish keeps the body in memory while it reads it, up to 10 MB; a
     bigger form or JSON body gets a 413.  Volto sends files as JSON, in
     base64: a third bigger than the file.  A site where editors upload
@@ -697,6 +709,11 @@ blocked requests as JSON, see `plone_block_junk` above.
 | `sort_on` | Input validation (allowlist of characters) | | CWE-20 | |
 | `api-endpoint` | Forced browsing: an endpoint of the REST API that Volto doesn't use | | CWE-425 | CAPEC-87, OAT-014 |
 | `api-method` | Method enforcement (allowlist of methods per endpoint of the REST API) | `attack-generic` | CWE-749 | |
+| `api-query` | Input validation: the query parameters of a call of the REST API | | CWE-20 | |
+| `api-batch` | Resource exhaustion: more than 1000 items, or full objects in a search, for a visitor | | CWE-770 | OAT-015 Denial of Service |
+| `api-content-type` | Protocol enforcement (restricted content types): a body of the REST API that is not JSON | `attack-protocol` | CWE-436 | |
+| `api-body-size` | A body of the REST API bigger than that call needs | `attack-protocol` | CWE-770 | |
+| `api-body-keys` | Mass assignment: other keys in what a visitor sends | | CWE-915 | |
 | `api-anonymous` | Attack surface reduction: the REST API without a token or login cookie, except what a visitor uses | | CWE-306 | OAT-014 Vulnerability Scanning |
 | `ratelimit` | Rate limiting per client IP address | | CWE-770 | OAT-015 Denial of Service |
 | `allowed` | Not blocked: a rule was skipped by the allow list | | | |
