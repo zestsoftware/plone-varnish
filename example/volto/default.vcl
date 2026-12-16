@@ -49,9 +49,9 @@ acl plone_purge {
 # Access to /ClassicUI, the Classic UI of Plone: "block" (a 404) or "allow".
 # The ZMI and Plone's tools stay blocked either way.
 #
-# The biggest form that Varnish reads (and checks) in a request body; a bigger
-# one gets a 413.  Volto sends uploads as JSON, which this does not limit, so
-# it only matters for /ClassicUI.
+# The biggest form or JSON body of the API that Varnish reads (and checks) in
+# a request body; a bigger one gets a 413.  Volto sends uploads as JSON: set
+# the biggest file that editors upload, plus a third (base64).
 sub vcl_init {
     var.global_set("plone_classic_ui", "block");
     var.global_set("plone_body_limit", "10MB");
