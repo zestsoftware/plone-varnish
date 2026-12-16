@@ -65,7 +65,9 @@ and what you may have to do before you update.
   get a 400, not a server error.
 - ✅ **Rate limits scrapers** (rate limiting, bot mitigation).  100 backend requests per 10 seconds per
   client, 300 for logged in users.  Cache hits don't count, so real visitors
-  never notice.
+  never notice.  Logging in, mail from the site, registering, comments and
+  full-text search by visitors have a stricter limit of their own, against
+  password guessing and spam.
 - ✅ **Knows the real client** (IP spoofing protection).  The client address comes only from proxies
   you trust; a forged `X-Forwarded-For` is dropped before Plone sees it.
 - ✅ **Locks PURGE and BAN** (access control, IP allowlist).  Accepted only directly from your own
@@ -529,7 +531,16 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   - An allowed request logs `waf:allowed`.
 - `plone_ratelimit`: 100 backend requests per 10 seconds per client, 300 with a
   login cookie or `Authorization`.  Cache hits don't count.  Rejected requests
-  get a 429 and are logged as `waf:ratelimit`:
+  get a 429 and are logged as `waf:ratelimit`.  Calls of the REST API that
+  cost a client nothing and Plone or others a lot have a limit of their own,
+  for every client (Plone treats a forged token as a visitor, so a cookie
+  can't buy more), logged as `waf:ratelimit-<name>`:
+  - `login`: logging in, 10 a minute;
+  - `mail`: the contact form and password resets, 20 an hour;
+  - `users`: registering and adding users, 20 an hour;
+  - `comments`: posting comments, 60 an hour;
+  - `search`: a full-text search without a token or login cookie, 30 a
+    minute (editors search as they type in Volto's object browser).
 
   ```
   varnishlog -g request -q 'VCL_Log ~ "^waf:" and RespStatus == 429'
@@ -716,6 +727,11 @@ blocked requests as JSON, see `plone_block_junk` above.
 | `api-body-keys` | Mass assignment: other keys in what a visitor sends | | CWE-915 | |
 | `api-anonymous` | Attack surface reduction: the REST API without a token or login cookie, except what a visitor uses | | CWE-306 | OAT-014 Vulnerability Scanning |
 | `ratelimit` | Rate limiting per client IP address | | CWE-770 | OAT-015 Denial of Service |
+| `ratelimit-login` | Rate limiting of logging in | | CWE-307 | OAT-008 Credential Stuffing |
+| `ratelimit-mail` | Rate limiting of the contact form and password resets | | CWE-799 | OAT-017 Spamming |
+| `ratelimit-users` | Rate limiting of registering | | CWE-799 | OAT-019 Account Creation |
+| `ratelimit-comments` | Rate limiting of comments | | CWE-799 | OAT-017 Spamming |
+| `ratelimit-search` | Rate limiting of full-text search by visitors | | CWE-770 | OAT-015 Denial of Service |
 | `allowed` | Not blocked: a rule was skipped by the allow list | | | |
 
 Without a log line of their own: IP spoofing protection (a forged

@@ -1021,9 +1021,53 @@ sub plone_block_junk_path {
 # logs that only hit scrapers and scanners.  Requests with a login cookie or
 # Authorization get 300, for several editors behind one office address
 # (a client can send a fake cookie too, so 300 is the real ceiling).
+#
+# The calls of the REST API that cost a visitor nothing and Plone or others
+# a lot have a limit of their own, for every client: Plone treats a forged
+# token as a visitor, so a cookie can't buy more.  Far above what Volto
+# sends for one person (tests/record):
+#
+#     ratelimit-login     POST @login: 10 a minute (credential stuffing and
+#                         cracking, OAT-008, OAT-007)
+#     ratelimit-mail      POST @email-notification and a password reset:
+#                         20 an hour (mail to anyone, spamming, OAT-017)
+#     ratelimit-users     POST @users, registering: 20 an hour (account
+#                         creation, OAT-019)
+#     ratelimit-comments  POST @comments: 60 an hour (spamming, OAT-017)
+#     ratelimit-search    a full text search (SearchableText) without a token
+#                         or login cookie: 30 a minute (OAT-015).  Editors
+#                         search as they type in Volto's object browser.
+#
 # Rejected requests are logged, see them with:
 #   varnishlog -g request -q 'VCL_Log ~ "^waf:" and RespStatus == 429'
 sub plone_ratelimit {
+    if (req.method == "POST" && req.url ~ "^[^?]*/(@|%40)login(\?|$)") {
+        if (vsthrottle.is_denied("login:" + req.http.x-client-ip, 10, 60s)) {
+            set req.http.x-plone-waf = "ratelimit-login CWE-307 OAT-008";
+        }
+    } elseif (req.method == "POST" &&
+              req.url ~ "^[^?]*/(@|%40)(email-notification|users/[^/?]+/reset-password)(\?|$)") {
+        if (vsthrottle.is_denied("mail:" + req.http.x-client-ip, 20, 1h)) {
+            set req.http.x-plone-waf = "ratelimit-mail CWE-799 OAT-017";
+        }
+    } elseif (req.method == "POST" && req.url ~ "^[^?]*/(@|%40)users(\?|$)") {
+        if (vsthrottle.is_denied("users:" + req.http.x-client-ip, 20, 1h)) {
+            set req.http.x-plone-waf = "ratelimit-users CWE-799 OAT-019";
+        }
+    } elseif (req.method == "POST" && req.url ~ "^[^?]*/(@|%40)comments(/[^/?]*)?(\?|$)") {
+        if (vsthrottle.is_denied("comments:" + req.http.x-client-ip, 60, 1h)) {
+            set req.http.x-plone-waf = "ratelimit-comments CWE-799 OAT-017";
+        }
+    } elseif (req.url ~ "^[^?]*/(@|%40)search\?(.*&)?SearchableText=[^&]" &&
+              req.http.Cookie !~ "(^|;\s*)(__ac|auth_token)=" && !req.http.Authorization) {
+        if (vsthrottle.is_denied("search:" + req.http.x-client-ip, 30, 60s)) {
+            set req.http.x-plone-waf = "ratelimit-search CWE-770 OAT-015";
+        }
+    }
+    if (req.http.x-plone-waf) {
+        call plone_waf_log;
+        return (synth(429, "Too Many Requests"));
+    }
     if (req.http.Cookie ~ "(^|;\s*)(__ac|auth_token)=" || req.http.Authorization) {
         if (vsthrottle.is_denied("auth:" + req.http.x-client-ip, 300, 10s)) {
             call plone_ratelimit_log;
