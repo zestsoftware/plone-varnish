@@ -255,9 +255,18 @@ client c12 {
     expect resp.reason == "Bad Request"
 } -run
 
-# A body that is not a form is not read, whatever its size.
+# JSON of an API request is read, up to the limit (json.vtc).  A body
+# that Plone reads neither as a form nor as JSON is not read, whatever its
+# size: not an API request, or a TUS upload.
 client c9 {
     txreq -req POST -url "/++api++/news" -hdr "Content-Type: application/json" -bodylen 11000000
+    rxresp
+    expect resp.status == 413
+    txreq -req POST -url "/news" -hdr "Content-Type: application/json" -bodylen 11000000
+    rxresp
+    expect resp.status == 200
+    # TUS: plone.restapi has it, Volto doesn't use it, other clients may.
+    txreq -req PATCH -url "/++api++/news/@tus-upload/abc" -hdr "Content-Type: application/offset+octet-stream" -hdr "Tus-Resumable: 1.0.0" -hdr "Upload-Offset: 0" -bodylen 11000000
     rxresp
     expect resp.status == 200
 } -run

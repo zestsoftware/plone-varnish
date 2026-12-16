@@ -142,6 +142,7 @@ services:
   frontend:
     image: plone/plone-frontend:19.8.3
     environment:
+      RAZZLE_API_PATH: http://plone.localhost
       RAZZLE_INTERNAL_API_PATH: http://backend:8080/Plone
     labels:
       - traefik.enable=true
@@ -211,7 +212,7 @@ acl plone_purge {
 }
 
 # Access to /ClassicUI: "block" (a 404) or "allow".  Volto only.
-# The biggest form (upload) in a request body; a bigger one gets a 413.
+# The biggest form or JSON body (upload) in a request; a bigger one gets a 413.
 sub vcl_init {
     var.global_set("plone_classic_ui", "block");   # Volto only
     var.global_set("plone_body_limit", "10MB");
@@ -384,16 +385,37 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     any part named with `:method` or `:action`), and for
     `allowedRolesAndUsers`; 415 for a
     charset other than UTF-8, ASCII or Latin-1, which would hide the names of
-    the fields.  JSON, the API of Volto, is not read.  Varnish keeps the body
-    in memory while it reads it, up to 10 MB; a bigger form gets a 413.  A
-    Classic UI site where editors upload bigger files raises the limit in
-    its `vcl_init`:
+    the fields.
+  - The JSON of an API request is read too: plone.restapi reads any body of
+    an API request that is not a form as JSON, whatever its `Content-Type`,
+    and the field `data` of a multipart form.  400 for a JSON string that
+    starts with `allowedRolesAndUsers` (in a query posted to
+    `@querystring-search`), for a letter, digit or `_` as a JSON escape
+    (`\u0061`), which would hide it, and for 100 or more arrays or objects
+    opened in a row, which give a server error in Plone; 415 for JSON in
+    UTF-16 or UTF-32.  The rules for forms don't apply to JSON, and these
+    look at the JSON only, not at the text in it: a page about the catalog
+    or about JSON escapes can be saved.  A body without `Content-Type` gets
+    both, as Zope reads it as a form.  Not a TUS upload
+    (`application/offset+octet-stream`), which is a file.
+  - Varnish keeps the body in memory while it reads it, up to 10 MB; a
+    bigger form or JSON body gets a 413.  Volto sends files as JSON, in
+    base64: a third bigger than the file.  A site where editors upload
+    bigger files raises the limit in its `vcl_init`:
 
     ```vcl
     sub vcl_init {
         var.global_set("plone_body_limit", "100MB");
     }
     ```
+  - 400 for Log4j lookups, Shellshock and SQL injection in the `Referer`,
+    as in the user agent.  SQL injection only with whitespace, or `sleep(`
+    after an apostrophe: a visitor who searched for `sleep(5)` in Volto has
+    that in the `Referer` of the next page.
+  - A `Range` with more than one range is removed: Varnish serves one range
+    from the cache, but on a pass Zope answers every range, also
+    overlapping ones (`bytes=0-,0-,0-` sends the file three times).
+    Browsers and video players ask for one.
   - 403 for truncated scraper user agents
     (cut off after the platform, or after `AppleWebKit/537.36`) and the
     Censys scanner.
@@ -531,6 +553,7 @@ plone-varnish does not contain the rules of the CRS.
 |---|---|---|
 | `user-agent` | Bot mitigation, scanner detection | OAT-011 Scraping, OAT-014 Vulnerability Scanning |
 | `ua-attack` | SQL injection (SQLi), Log4Shell and Shellshock (RCE) in the `User-Agent` | CWE-89, CVE-2021-44228, CVE-2014-6271 |
+| `referer-attack` | The same in the `Referer` | CWE-89, CVE-2021-44228, CVE-2014-6271 |
 | `method` | Method enforcement: open proxy probes, Cross-Site Tracing (XST) | CWE-441, CAPEC-107 |
 | `webdav` | Method enforcement (allowlist of methods): WebDAV | CWE-749 |
 | `xmlrpc` | Attack surface reduction: XML-RPC | CWE-749, OAT-007 Credential Cracking |
@@ -545,8 +568,9 @@ plone-varnish does not contain the rules of the CRS.
 | `body-system` | The same, through a field of a form in the body | CWE-749, CWE-177 |
 | `query-catalog`, `body-catalog` | Authorization bypass: the security filter of the catalog in a query | CWE-639 |
 | `query-encoded`, `body-encoded` | Protocol enforcement: URL encoding abuse in a value, and JSON escapes in the query string | CWE-177 |
-| `body-charset` | Protocol enforcement: the charset of a form | CWE-172 |
-| `body-size` | A form too big to read | CWE-770 |
+| `body-charset` | Protocol enforcement: the charset of a form, JSON in UTF-16 or UTF-32 | CWE-172 |
+| `body-size` | A form or JSON body too big to read | CWE-770 |
+| `body-depth` | Uncontrolled recursion: JSON nested too deep | CWE-674 |
 | `classic-ui` | Attack surface reduction: `/ClassicUI` on a Volto site | |
 | `query-attack` | SQL injection (SQLi), cross-site scripting (XSS), OS command injection, server-side template injection (SSTI), PHP-CGI argument injection, Log4Shell, null byte | CWE-89, CWE-79, CWE-78, CWE-1336, CVE-2024-4577, CVE-2021-44228, CWE-158 |
 | `query-files` | Path traversal, local file inclusion (LFI) | CWE-22 |
@@ -559,13 +583,34 @@ their own: IP spoofing protection (a forged `X-Forwarded-For`, CWE-348), access
 control for PURGE and BAN (IP allowlist), and no authenticated content in the
 shared cache (CWE-524).
 
+Covered by Varnish and Traefik themselves (`tests/protocol.vtc` checks the
+part of Varnish):
+
+- **Request smuggling** (CWE-444): `Content-Length` together with
+  `Transfer-Encoding`, two different `Content-Length` headers, and any
+  `Transfer-Encoding` other than `chunked` get a 400 from Varnish.
+- **Invalid headers** (CWE-113): a CR, a control character or DEL in a
+  header, a space in a header name, two `Host` headers: a 400.
+- **Header size**: a header over 8 KB (`http_req_hdr_len`), more than 32 KB
+  of headers (`http_req_size`) or more than 64 headers (`http_max_hdr`): a
+  400.
+- **Host** (CWE-644): Traefik routes only the host names of the site, and
+  Varnish caches per host.  Plone gets its host from the VirtualHostMonster
+  rewrite, not from the request.  Volto builds its links from the `Host`
+  header unless `RAZZLE_API_PATH` is set: set it, as the examples do.
+- **Headers that override the URL or method** (`X-Original-URL`,
+  `X-Rewrite-URL`, `X-HTTP-Method-Override`): neither Zope, plone.restapi
+  nor Volto reads them.  `X-Forwarded-Host`, `X-Forwarded-Proto` and the
+  like are replaced by Traefik on the public entrypoint, which trusts no
+  one (no `trustedIPs`).
+
 Not covered:
 
-- **JSON and most headers.**  The rules see the URL, the method, the
-  `User-Agent` and the `Content-Type`, and of the body only a form (for
-  `:method`, `:action` and `allowedRolesAndUsers`), not JSON, so not
-  `allowedRolesAndUsers` in a query that is posted to
-  `/++api++/@querystring-search`.
+- **Attacks in JSON values and other headers.**  The rules look for
+  Plone's own weak spots in JSON, not for SQL injection or cross-site
+  scripting in general: the blocks of Volto hold rich text, which would
+  give false positives.  Plone's catalog is no SQL database.  Of the
+  headers, the `User-Agent` and `Referer` are checked for attacks.
 - **DDoS.**  The rate limit stops small application layer (L7) floods from a
   few addresses, not a distributed or volumetric (L3/L4) attack.
 - **Vulnerabilities themselves.**  A rule makes a hole harder to reach; keep

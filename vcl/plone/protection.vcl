@@ -4,9 +4,10 @@
 # The comments name each rule with the terms of the OWASP Core Rule Set (CRS),
 # the CWE or CAPEC of the weakness or attack, and the OWASP Automated Threats
 # (OAT).  The terms classify the rules; the rules themselves are not those of
-# the CRS.  They see the URL, the method and the User-Agent, and of the
-# request body only a form (plone_block_junk_body), not JSON.  The README has
-# a table of all rules, see "Security terms".
+# the CRS.  They see the URL, the method, the User-Agent and the Referer, and
+# in the request body a form, and the JSON of an API request
+# (plone_block_junk_body).  The README has a table of all rules, see
+# "Security terms".
 #
 #     include "plone/client.vcl";
 #     include "plone/protection.vcl";
@@ -81,6 +82,26 @@ sub plone_block_junk {
     if (req.http.User-Agent ~ "(?i)\b(pg_)?sleep\s{0,5}\(\s{0,5}[0-9]+\s{0,5}\)|\bunion\s{1,10}(all\s{1,10})?select\s|waitfor\s{1,10}delay\s{1,10}'|\$\{(jndi:|[^}]{0,20}\$\{|::-)|\(\)\s{0,5}\{\s{0,5}:\s{0,5};\s{0,5}\}\s{0,5};") {
         std.log("block_junk:ua-attack");
         return (synth(400, "Bad Request"));
+    }
+    # The same in the Referer header (CRS: the attack rules on request
+    # headers).  A Referer is a URL, in which browsers encode spaces: SQL
+    # injection only with whitespace, or sleep( after an apostrophe, as an
+    # attack sends it.  A visitor who searched for sleep(5) in Volto has it
+    # unencoded in the Referer of the next page.
+    if (req.http.Referer ~ "(?i)'[^']{0,40}\b(pg_)?sleep\s{0,5}\(\s{0,5}[0-9]|\bunion\s{1,10}(all\s{1,10})?select\s|waitfor\s{1,10}delay\s{1,10}'|\$\{(jndi:|[^}]{0,20}\$\{|::-)|\(\)\s{0,5}\{\s{0,5}:\s{0,5};\s{0,5}\}\s{0,5};") {
+        std.log("block_junk:referer-attack");
+        return (synth(400, "Bad Request"));
+    }
+
+    # Resource exhaustion (CWE-400): a Range with more than one range.  On a
+    # cache hit Varnish serves only a single range, but a request it passes
+    # (logged in, or the API) takes the Range to Plone.  Zope (OFS.Image)
+    # puts every range in a multipart answer, without a limit on their number
+    # and also when they overlap: bytes=0-,0-,0- sends the file three times.
+    # Browsers and video players ask for one range; without the Range they
+    # get the whole file.
+    if (req.http.Range ~ ",") {
+        unset req.http.Range;
     }
 
     # Method enforcement: CONNECT (open proxy probes, CWE-441), and TRACE and
@@ -189,16 +210,20 @@ sub plone_block_junk {
 #     POST /    plone_utils/deleteObjectsByPaths:method=1&paths:list=/Plone
 #
 # Zope reads the body of a POST, PUT or PATCH as a form when it is
-# urlencoded or multipart/form-data, or has no Content-Type; JSON, the API of
-# Volto, it leaves alone, and so does this.
+# urlencoded or multipart/form-data, or has no Content-Type.  plone.restapi
+# reads any other body of an API request as JSON, whatever its Content-Type,
+# and the field data of a multipart form too: the rules for JSON below.  Not
+# a TUS upload (application/offset+octet-stream), which is a file.
 #
-# The body is buffered in Varnish to read it, up to 10 MB.  A Classic UI site
-# where editors upload bigger files raises the limit in its own vcl_init:
+# The body is buffered in Varnish to read it, up to 10 MB, and a bigger one
+# is refused.  A site where editors upload bigger files raises the limit in
+# its own vcl_init (Volto sends files as JSON):
 #
 #     sub vcl_init {
 #         var.global_set("plone_body_limit", "100MB");
 #     }
 sub plone_block_junk_body {
+    unset req.http.x-plone-json;
     if (req.method !~ "^(POST|PUT|PATCH)$" ||
         (!req.http.Transfer-Encoding && std.integer(req.http.Content-Length, 0) == 0)) {
         return;
@@ -208,7 +233,17 @@ sub plone_block_junk_body {
     std.collect(req.http.Content-Type);
     set req.http.x-plone-form = std.tolower(regsuball(
         regsub(req.http.Content-Type, ";.*$", ""), "^\s+|\s+$", ""));
-    if (req.http.x-plone-form !~ "^(multipart/form-data|application/x-www-form-urlencoded|application/x-url-encoded)?$") {
+    # An API request, as plone.rest sees it: /++api++, or JSON in Accept.
+    # plone.restapi reads the body as JSON whatever the type, also without
+    # one (and Zope reads that as a form: it gets both rules).
+    if (req.url ~ "^[^?]*/(\+|%2[bB]){2}api(\+|%2[bB]){2}(/|\?|$)" ||
+        req.http.Accept ~ "(?i)application/json") {
+        if (req.http.x-plone-form !~ "^(application/x-www-form-urlencoded|application/x-url-encoded|application/offset\+octet-stream)$") {
+            set req.http.x-plone-json = "1";
+        }
+    }
+    if (req.http.x-plone-form !~ "^(multipart/form-data|application/x-www-form-urlencoded|application/x-url-encoded)?$" &&
+        !req.http.x-plone-json) {
         unset req.http.x-plone-form;
         return;
     }
@@ -216,8 +251,10 @@ sub plone_block_junk_body {
     # Protocol enforcement: the charset of a form (CWE-172, encoding error).
     # Zope decodes the names of the fields with the charset of the
     # Content-Type, and in UTF-7, UTF-16 or EBCDIC (cp037) the rules below
-    # don't find them.  Browsers send none, or UTF-8.
-    if (req.http.Content-Type ~ "(?i)charset\s*+=\s*+\x22?+(?!(utf[-_]?8|(us-)?ascii|iso[-_]?8859[-_]1|latin[-_]?1)\x22?\s*(;|,|$))") {
+    # don't find them.  Browsers send none, or UTF-8.  Not for JSON:
+    # plone.restapi takes the encoding from the body (plone_block_junk_json).
+    if (req.http.x-plone-form ~ "^(multipart/form-data|application/x-www-form-urlencoded|application/x-url-encoded)?$" &&
+        req.http.Content-Type ~ "(?i)charset\s*+=\s*+\x22?+(?!(utf[-_]?8|(us-)?ascii|iso[-_]?8859[-_]1|latin[-_]?1)\x22?\s*(;|,|$))") {
         std.log("block_junk:body-charset");
         return (synth(415, "Unsupported Media Type"));
     }
@@ -232,7 +269,11 @@ sub plone_block_junk_body {
         return (synth(413, "Content Too Large"));
     }
 
-    if (req.http.x-plone-form == "multipart/form-data") {
+    if (req.http.x-plone-json) {
+        call plone_block_junk_json;
+    }
+    if (req.http.x-plone-attack) {
+    } elseif (req.http.x-plone-form == "multipart/form-data") {
         # Exposed dangerous methods (CWE-749): a part named with :method or
         # :action.  Zope decodes no other characters in these names.
         # Plone's own forms with :action are urlencoded, those with :method
@@ -244,7 +285,7 @@ sub plone_block_junk_body {
         elseif (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:[^\r\n]*allowedRolesAndUsers") != 0) {
             set req.http.x-plone-attack = "body-catalog";
         }
-    } else {
+    } elseif (req.http.x-plone-form ~ "^(application/x-www-form-urlencoded|application/x-url-encoded)?$") {
         # Exposed dangerous methods (CWE-749): any field with :method in its
         # name, whatever it calls: only the forms of the ZMI have one, and
         # those are used on the backend itself.  A field with :action, when
@@ -272,9 +313,46 @@ sub plone_block_junk_body {
         }
     }
     unset req.http.x-plone-form;
+    unset req.http.x-plone-json;
     if (req.http.x-plone-attack) {
         std.log("block_junk:" + req.http.x-plone-attack);
         return (synth(400, "Bad Request"));
+    }
+}
+
+# The rules for JSON in a body that plone_block_junk_body has read.  Sets
+# x-plone-attack, or returns a 415.  Regular expressions on the raw body: a
+# name may be anywhere in it, also more than once (Python keeps the last).
+sub plone_block_junk_json {
+    # Protocol enforcement: the encoding of JSON (CWE-172).  Python reads
+    # JSON in UTF-16 and UTF-32 too, by its first bytes, and in those the
+    # rules below don't find a name.  Browsers and Volto send UTF-8.
+    if (bodyaccess.rematch_req_body("\A(?:\xfe\xff|\xff\xfe|\x00|[^\x00]\x00)") != 0) {
+        std.log("block_junk:body-charset");
+        return (synth(415, "Unsupported Media Type"));
+    }
+    # The security filter of the catalog (CWE-639), as in a form:
+    # {"query": [{"i": "allowedRolesAndUsers_range", ...}]} for
+    # @querystring-search (Plone Security Hotfix 20261215).  Only where a
+    # JSON string starts with the name: a quote with no backslash before it
+    # (or an even number).  The name in the text of a page is no index.
+    if (bodyaccess.rematch_req_body("(?i)(?<!\\)(?:\\\\)*+\x22allowedRolesAndUsers") != 0) {
+        set req.http.x-plone-attack = "body-catalog";
+    }
+    # URL encoding abuse (CWE-177), in the form of JSON: a letter, digit or _
+    # as an escape (\u0061), which hides a name from the rule above.
+    # JSON.stringify of Volto escapes only control characters, and other
+    # JSON libraries no letters or digits.  An escaped backslash before it
+    # (\\u0041, an editor writing about JSON) is text, no escape.
+    elseif (bodyaccess.rematch_req_body("(?i)(?<!\\)(?:\\\\)*+\\u00(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") != 0) {
+        set req.http.x-plone-attack = "body-encoded";
+    }
+    # Uncontrolled recursion (CWE-674): 100 or more arrays or objects opened
+    # in a row ([[[[ or {"a":{"a":).  Python reads JSON recursively, and too
+    # deep a body gives a server error in Plone.  Blocks in Volto, even in
+    # grids and columns, nest a few levels.
+    elseif (bodyaccess.rematch_req_body("(?:[\[{]\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:\s*+)?+){100}") != 0) {
+        set req.http.x-plone-attack = "body-depth";
     }
 }
 
