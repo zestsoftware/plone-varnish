@@ -265,7 +265,8 @@ client c9 {
     txreq -req POST -url "/news" -hdr "Content-Type: application/json" -bodylen 11000000
     rxresp
     expect resp.status == 200
-    txreq -req PATCH -url "/++api++/news/@tus-upload/abc" -hdr "Content-Type: application/offset+octet-stream" -bodylen 11000000
+    # TUS: plone.restapi has it, Volto doesn't use it, other clients may.
+    txreq -req PATCH -url "/++api++/news/@tus-upload/abc" -hdr "Content-Type: application/offset+octet-stream" -hdr "Tus-Resumable: 1.0.0" -hdr "Upload-Offset: 0" -bodylen 11000000
     rxresp
     expect resp.status == 200
 } -run

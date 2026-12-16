@@ -388,12 +388,19 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     the fields.
   - The JSON of an API request is read too: plone.restapi reads any body of
     an API request that is not a form as JSON, whatever its `Content-Type`,
-    and the field `data` of a multipart form.  400 for
-    `allowedRolesAndUsers` (in a query posted to `@querystring-search`), for
-    a letter, digit or `_` as a JSON escape (`\u0061`), which would hide it,
-    and for 100 or more arrays or objects opened in a row, which give a
-    server error in Plone; 415 for JSON in UTF-16 or UTF-32.  Not a TUS
-    upload (`application/offset+octet-stream`), which is a file.
+    and the field `data` of a multipart form.  400 for a JSON string that
+    starts with `allowedRolesAndUsers` (in a query posted to
+    `@querystring-search`), for a letter, digit or `_` as a JSON escape
+    (`\u0061`), which would hide it, and for 100 or more arrays or objects
+    opened in a row, which give a server error in Plone; 415 for JSON in
+    UTF-16 or UTF-32.  The rules for forms don't apply to JSON, and these
+    look at the JSON only, not at the text in it: a page about the catalog
+    or about JSON escapes can be saved.  A body without `Content-Type` gets
+    both, as Zope reads it as a form.  Not a TUS upload
+    (`application/offset+octet-stream`), which is a file.
+    `tests/volto_traffic.vtc` replays what Volto 19 really sends (pages,
+    blocks, uploads in every place, users, sharing, listings): none of it
+    may be blocked.
   - Varnish keeps the body in memory while it reads it, up to 10 MB; a
     bigger form or JSON body gets a 413.  Volto sends files as JSON, in
     base64: a third bigger than the file.  A site where editors upload

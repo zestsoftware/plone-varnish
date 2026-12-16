@@ -1,0 +1,1 @@
+`make record` records what a real Volto 19 sends (in Chromium, through example/volto, uploads in every place Volto has) and writes `tests/volto_traffic.vtc`, which replays it: none of it may be blocked. The tools are in `tests/record`.

@@ -234,9 +234,11 @@ sub plone_block_junk_body {
     set req.http.x-plone-form = std.tolower(regsuball(
         regsub(req.http.Content-Type, ";.*$", ""), "^\s+|\s+$", ""));
     # An API request, as plone.rest sees it: /++api++, or JSON in Accept.
+    # plone.restapi reads the body as JSON whatever the type, also without
+    # one (and Zope reads that as a form: it gets both rules).
     if (req.url ~ "^[^?]*/(\+|%2[bB]){2}api(\+|%2[bB]){2}(/|\?|$)" ||
         req.http.Accept ~ "(?i)application/json") {
-        if (req.http.x-plone-form !~ "^(application/x-www-form-urlencoded|application/x-url-encoded|application/offset\+octet-stream)?$") {
+        if (req.http.x-plone-form !~ "^(application/x-www-form-urlencoded|application/x-url-encoded|application/offset\+octet-stream)$") {
             set req.http.x-plone-json = "1";
         }
     }
@@ -283,7 +285,7 @@ sub plone_block_junk_body {
         elseif (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:[^\r\n]*allowedRolesAndUsers") != 0) {
             set req.http.x-plone-attack = "body-catalog";
         }
-    } else {
+    } elseif (req.http.x-plone-form ~ "^(application/x-www-form-urlencoded|application/x-url-encoded)?$") {
         # Exposed dangerous methods (CWE-749): any field with :method in its
         # name, whatever it calls: only the forms of the ZMI have one, and
         # those are used on the backend itself.  A field with :action, when
@@ -331,15 +333,18 @@ sub plone_block_junk_json {
     }
     # The security filter of the catalog (CWE-639), as in a form:
     # {"query": [{"i": "allowedRolesAndUsers_range", ...}]} for
-    # @querystring-search (Plone Security Hotfix 20261215).
-    if (bodyaccess.rematch_req_body("(?i)allowedRolesAndUsers") != 0) {
+    # @querystring-search (Plone Security Hotfix 20261215).  Only where a
+    # JSON string starts with the name: a quote with no backslash before it
+    # (or an even number).  The name in the text of a page is no index.
+    if (bodyaccess.rematch_req_body("(?i)(?<!\\)(?:\\\\)*+\x22allowedRolesAndUsers") != 0) {
         set req.http.x-plone-attack = "body-catalog";
     }
     # URL encoding abuse (CWE-177), in the form of JSON: a letter, digit or _
     # as an escape (\u0061), which hides a name from the rule above.
     # JSON.stringify of Volto escapes only control characters, and other
-    # JSON libraries no letters or digits.
-    elseif (bodyaccess.rematch_req_body("(?i)\\u00(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") != 0) {
+    # JSON libraries no letters or digits.  An escaped backslash before it
+    # (\\u0041, an editor writing about JSON) is text, no escape.
+    elseif (bodyaccess.rematch_req_body("(?i)(?<!\\)(?:\\\\)*+\\u00(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") != 0) {
         set req.http.x-plone-attack = "body-encoded";
     }
     # Uncontrolled recursion (CWE-674): 100 or more arrays or objects opened

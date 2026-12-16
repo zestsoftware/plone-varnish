@@ -47,6 +47,10 @@ client c1 {
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"data\"\r\n\r\n{\"query\":[{\"i\":\"allowedRolesAndUsers_range\"}]}\r\n--XyZ--\r\n"
     rxresp
     expect resp.status == 400
+    # Also without a Content-Type: plone.restapi reads JSON, Zope a form.
+    txreq -req POST -url "/++api++/@querystring-search" -body "{\"query\":[{\"i\":\"\\u0061llowedRolesAndUsers_range\"}]}"
+    rxresp
+    expect resp.status == 400
     # Too deep: 100 arrays in a row.
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
     rxresp
@@ -59,8 +63,8 @@ client c1 {
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
     rxresp
     expect resp.status == 200
-    # What Volto sends: blocks in a grid, rich text, characters other than ASCII
-    # raw and as an escape, < escaped as Go does.
+    # Escapes of characters that are no letter, digit or _ (an accent, < as
+    # Go escapes it).  What Volto really sends is in volto_traffic.vtc.
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"blocks\":{\"a\":{\"@type\":\"gridBlock\",\"blocks\":{\"b\":{\"@type\":\"slate\",\"value\":[{\"type\":\"p\",\"children\":[{\"text\":\"café \\u00e9 \\u003cb> sleep(5) union select\"}]}]}}}},\"blocks_layout\":{\"items\":[\"a\"]}}"
     rxresp
     expect resp.status == 200
@@ -72,8 +76,8 @@ client c1 {
     txreq -req POST -url "/news" -hdr "Content-Type: application/json" -body "{\"i\":\"allowedRolesAndUsers_range\"}"
     rxresp
     expect resp.status == 200
-    # A TUS upload is a file.
-    txreq -req PATCH -url "/++api++/folder/@tus-upload/abc" -hdr "Content-Type: application/offset+octet-stream" -hdr "Accept: application/json" -body "[[[[ allowedRolesAndUsers \\u0061"
+    # A TUS upload (plone.restapi, not used by Volto) is a file.
+    txreq -req PATCH -url "/++api++/folder/@tus-upload/abc" -hdr "Content-Type: application/offset+octet-stream" -hdr "Tus-Resumable: 1.0.0" -hdr "Upload-Offset: 0" -hdr "Accept: application/json" -body "[[[[ allowedRolesAndUsers \\u0061"
     rxresp
     expect resp.status == 200
     # Bigger than the limit: refused.
