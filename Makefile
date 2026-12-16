@@ -9,7 +9,7 @@ matomoaitracker_vcl = curl -fsSL https://files.pythonhosted.org/packages/source/
 CSP_REPORTING_VERSION := $(shell sed -n 's/^ARG CSP_REPORTING_VERSION=//p' Dockerfile)
 csp_reporting_vcl = curl -fsSL https://raw.githubusercontent.com/zestsoftware/plone-csp-reporting/$(1)/vcl/csp-reporting.vcl
 
-.PHONY: build test release update-matomoaitracker check-matomoaitracker update-csp-reporting check-csp-reporting
+.PHONY: build test record release update-matomoaitracker check-matomoaitracker update-csp-reporting check-csp-reporting
 
 build:
 	docker build -t $(IMAGE) .
@@ -23,6 +23,27 @@ test: build
 			-c 'varnishd -C -f /etc/varnish/default.vcl > /dev/null 2> /tmp/vcc.log || { grep -v "^#" /tmp/vcc.log | tail -20; exit 1; }' || exit 1; \
 	done
 	@echo "All tests passed."
+
+# tests/volto_traffic.vtc from a real Volto in Chromium (tests/record/README.md).
+# Starts example/volto with a recorder before Varnish, and takes it down
+# again, also when a step fails.
+RECORD_COMPOSE = docker compose -f example/volto/docker-compose.yml -f tests/record/override.yml
+record:
+	cd tests/record && npm install --no-audit --no-fund --silent && npx playwright install chromium
+	python3 tests/record/prepare.py
+	$(RECORD_COMPOSE) up -d --build
+	status=0; \
+	for i in $$(seq 1 60); do \
+		curl -fs -o /dev/null http://plone.localhost:8090/ && \
+		curl -fs -o /dev/null -H 'Accept: application/json' http://plone.localhost:8090/++api++/ && break; \
+		sleep 5; \
+	done; \
+	sleep 10; \
+	$(RECORD_COMPOSE) exec -T backend python3 - < tests/record/pending_upgrades.py && \
+	node tests/record/drive.js && \
+	python3 tests/record/gen_vtc.py tests/record/out/requests.jsonl tests/record/out/steps.jsonl tests/volto_traffic.vtc || status=$$?; \
+	$(RECORD_COMPOSE) down -v; \
+	exit $$status
 
 # vcl/matomoaitracker.vcl from a release of collective.matomoaitracker, unchanged:
 # make update-matomoaitracker VERSION=1.0.0

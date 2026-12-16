@@ -3,3 +3,6 @@
 ^/other\.php$ -> deny
 ^software:umbraco$ -> allow
 ^query:/formulas$ -> allow
+^/allowed/ -> allow
+^api:@my-addon$ -> allow
+^api:@tus-upload$ -> allow

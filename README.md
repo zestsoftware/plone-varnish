@@ -51,6 +51,11 @@ and what you may have to do before you update.
 - ✅ **Blocks WebDAV and XML-RPC** (method enforcement, attack surface
   reduction).  Old ways to change content and call methods from outside, which
   hardly any site uses.  The REST API keeps working, and one line allows them.
+- ✅ **Opens the REST API only for what Volto uses** (positive security
+  model, attack surface reduction).  The endpoints and methods that a real
+  Volto 19 sends, recorded in a browser; visitors without a token only
+  reach what a visitor uses.  `@system`, `@users` or an unknown endpoint is
+  answered by Varnish, and one line opens an add-on's endpoint.
 - ✅ **Blocks attacks in the URL** (SQL injection, XSS, path traversal, LFI,
   command and template injection, Log4Shell).  They get a 400, while visitors
   can still search for words such as `union select`.
@@ -60,7 +65,9 @@ and what you may have to do before you update.
   get a 400, not a server error.
 - ✅ **Rate limits scrapers** (rate limiting, bot mitigation).  100 backend requests per 10 seconds per
   client, 300 for logged in users.  Cache hits don't count, so real visitors
-  never notice.
+  never notice.  Logging in, mail from the site, registering, comments and
+  full-text search by visitors have a stricter limit of their own, against
+  password guessing and spam.
 - ✅ **Knows the real client** (IP spoofing protection).  The client address comes only from proxies
   you trust; a forged `X-Forwarded-For` is dropped before Plone sees it.
 - ✅ **Locks PURGE and BAN** (access control, IP allowlist).  Accepted only directly from your own
@@ -398,6 +405,31 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     or about JSON escapes can be saved.  A body without `Content-Type` gets
     both, as Zope reads it as a form.  Not a TUS upload
     (`application/offset+octet-stream`), which is a file.
+  - The REST API (`/++api++`, or a request with `Accept: application/json`)
+    is open only for what Volto uses: the endpoints and methods recorded
+    from Volto 19 (`tests/record/volto_calls.md`).  404 for an endpoint that
+    Volto doesn't use (`@principals`, `@tus-upload`, `@unknown`), 405 for a
+    method it doesn't use on that endpoint (`DELETE @search`, `PUT` on a
+    page).  Without a token or login cookie, 401 for everything but what a
+    visitor uses: reading pages, navigation, search, listings, vocabularies
+    and comments, `@site` and the registration form; and posting a comment,
+    the contact form, registering, a password reset and logging in.  Plone's
+    permissions still decide: the token is only checked to be there.  Views
+    (`@@images`) are no endpoints, and Classic UI asking JSON of its pages and
+    views is left alone.  An add-on with endpoints of its own, or another
+    client of the API, needs them in the allow list (see below).
+  - Per call of the REST API: the query parameters that Volto sends to that
+    endpoint (`@search` takes any index, as Volto's search page passes on its
+    own query string), and none on a POST, PUT, PATCH or DELETE; integers for
+    `b_size`, `b_start`, `limit` and depths, `ascending`, `descending` or
+    `reverse` for `sort_order`, a flag for `fullobjects` and the like, names
+    for `metadata_fields` and `expand`: 400.  A visitor gets at most 1000
+    items at a time and no `fullobjects` in `@search` (400).  A body must be
+    JSON (`@aliases` also takes its CSV file): 415.  At most 64 KB, except
+    where editors upload (content, users, control panels, types, aliases),
+    and from a visitor always: 413.  What a visitor sends to log in, comment,
+    reset a password and the contact form may only have the keys Volto
+    sends, with text, numbers, `true`, `false` or `null` as values: 400.
   - Varnish keeps the body in memory while it reads it, up to 10 MB; a
     bigger form or JSON body gets a 413.  Volto sends files as JSON, in
     base64: a third bigger than the file.  A site where editors upload
@@ -478,6 +510,15 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   ^query:/formulas$ -> allow
   ```
 
+  An endpoint of the REST API that Volto doesn't use, for an add-on or for
+  another client, by its name with `api:` before it.  It then takes every
+  method, also without a token:
+
+  ```
+  ^api:@submit-form$ -> allow
+  ^api:@tus-upload$ -> allow
+  ```
+
   - No comments: a line that is not `<regexp> -> <value>`, or a regular
     expression that does not compile, makes Varnish ignore the whole file
     and keep the list it had, with a `VCL_Error` in `varnishlog`.  An empty
@@ -490,7 +531,16 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   - An allowed request logs `waf:allowed`.
 - `plone_ratelimit`: 100 backend requests per 10 seconds per client, 300 with a
   login cookie or `Authorization`.  Cache hits don't count.  Rejected requests
-  get a 429 and are logged as `waf:ratelimit`:
+  get a 429 and are logged as `waf:ratelimit`.  Calls of the REST API that
+  cost a client nothing and Plone or others a lot have a limit of their own,
+  for every client (Plone treats a forged token as a visitor, so a cookie
+  can't buy more), logged as `waf:ratelimit-<name>`:
+  - `login`: logging in, 10 a minute;
+  - `mail`: the contact form and password resets, 20 an hour;
+  - `users`: registering and adding users, 20 an hour;
+  - `comments`: posting comments, 60 an hour;
+  - `search`: a full-text search without a token or login cookie, 30 a
+    minute (editors search as they type in Volto's object browser).
 
   ```
   varnishlog -g request -q 'VCL_Log ~ "^waf:" and RespStatus == 429'
@@ -668,7 +718,20 @@ blocked requests as JSON, see `plone_block_junk` above.
 | `b_start` | Input validation: not an integer | | CWE-20 | |
 | `b_start` | HTTP Parameter Pollution (HPP) | `attack-protocol` | CWE-235 | CAPEC-460 |
 | `sort_on` | Input validation (allowlist of characters) | | CWE-20 | |
+| `api-endpoint` | Forced browsing: an endpoint of the REST API that Volto doesn't use | | CWE-425 | CAPEC-87, OAT-014 |
+| `api-method` | Method enforcement (allowlist of methods per endpoint of the REST API) | `attack-generic` | CWE-749 | |
+| `api-query` | Input validation: the query parameters of a call of the REST API | | CWE-20 | |
+| `api-batch` | Resource exhaustion: more than 1000 items, or full objects in a search, for a visitor | | CWE-770 | OAT-015 Denial of Service |
+| `api-content-type` | Protocol enforcement (restricted content types): a body of the REST API that is not JSON | `attack-protocol` | CWE-436 | |
+| `api-body-size` | A body of the REST API bigger than that call needs | `attack-protocol` | CWE-770 | |
+| `api-body-keys` | Mass assignment: other keys in what a visitor sends | | CWE-915 | |
+| `api-anonymous` | Attack surface reduction: the REST API without a token or login cookie, except what a visitor uses | | CWE-306 | OAT-014 Vulnerability Scanning |
 | `ratelimit` | Rate limiting per client IP address | | CWE-770 | OAT-015 Denial of Service |
+| `ratelimit-login` | Rate limiting of logging in | | CWE-307 | OAT-008 Credential Stuffing |
+| `ratelimit-mail` | Rate limiting of the contact form and password resets | | CWE-799 | OAT-017 Spamming |
+| `ratelimit-users` | Rate limiting of registering | | CWE-799 | OAT-019 Account Creation |
+| `ratelimit-comments` | Rate limiting of comments | | CWE-799 | OAT-017 Spamming |
+| `ratelimit-search` | Rate limiting of full-text search by visitors | | CWE-770 | OAT-015 Denial of Service |
 | `allowed` | Not blocked: a rule was skipped by the allow list | | | |
 
 Without a log line of their own: IP spoofing protection (a forged

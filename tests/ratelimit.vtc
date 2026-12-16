@@ -42,6 +42,32 @@ logexpect l3 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.20' and 
     expect * * RespStatus 429
 } -start
 
+logexpect l4 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.30' and RespStatus == 429" {
+    expect * * VCL_Log {^waf:ratelimit-login$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-307$}
+    expect 0 = VCL_Log {^waf-oat:OAT-008$}
+} -start
+logexpect l5 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.31' and RespStatus == 429" {
+    expect * * VCL_Log {^waf:ratelimit-mail$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-799$}
+    expect 0 = VCL_Log {^waf-oat:OAT-017$}
+} -start
+logexpect l6 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.32' and RespStatus == 429" {
+    expect * * VCL_Log {^waf:ratelimit-users$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-799$}
+    expect 0 = VCL_Log {^waf-oat:OAT-019$}
+} -start
+logexpect l7 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.33' and RespStatus == 429" {
+    expect * * VCL_Log {^waf:ratelimit-comments$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-799$}
+    expect 0 = VCL_Log {^waf-oat:OAT-017$}
+} -start
+logexpect l8 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.34' and RespStatus == 429" {
+    expect * * VCL_Log {^waf:ratelimit-search$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-770$}
+    expect 0 = VCL_Log {^waf-oat:OAT-015$}
+} -start
+
 client c1 {
     # Anonymous: 100.
     loop 100 {
@@ -80,6 +106,74 @@ client c1 {
     }
 } -run
 
+client c2 {
+    # The calls with a limit of their own count for everyone (a cookie
+    # doesn't help), and only those calls.
+    loop 10 {
+        txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 192.0.2.30" -hdr "Cookie: auth_token=abc"
+        rxresp
+        expect resp.status == 204
+    }
+    loop 5 {
+        txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 192.0.2.30" -hdr "Cookie: auth_token=abc"
+        rxresp
+    }
+    loop 20 {
+        txreq -req POST -url "/++api++/@users/admin/reset-password" -hdr "X-Forwarded-For: 192.0.2.31"
+        rxresp
+        expect resp.status == 204
+    }
+    loop 5 {
+        txreq -req POST -url "/++api++/@users/admin/reset-password" -hdr "X-Forwarded-For: 192.0.2.31"
+        rxresp
+    }
+    loop 20 {
+        txreq -req POST -url "/++api++/@users" -hdr "X-Forwarded-For: 192.0.2.32" -hdr "Authorization: Bearer x"
+        rxresp
+        expect resp.status == 204
+    }
+    loop 5 {
+        txreq -req POST -url "/++api++/@users" -hdr "X-Forwarded-For: 192.0.2.32" -hdr "Authorization: Bearer x"
+        rxresp
+    }
+    loop 60 {
+        txreq -req POST -url "/++api++/page/@comments/abc" -hdr "X-Forwarded-For: 192.0.2.33"
+        rxresp
+        expect resp.status == 204
+    }
+    loop 5 {
+        txreq -req POST -url "/++api++/page/@comments/abc" -hdr "X-Forwarded-For: 192.0.2.33"
+        rxresp
+    }
+    loop 30 {
+        txreq -req GET -url "/++api++/@search?b_size=25&SearchableText=x" -hdr "X-Forwarded-For: 192.0.2.34"
+        rxresp
+        expect resp.status == 204
+    }
+    loop 5 {
+        txreq -req GET -url "/++api++/@search?b_size=25&SearchableText=x" -hdr "X-Forwarded-For: 192.0.2.34"
+        rxresp
+    }
+    # Other calls of the same client, and the same call of another client.
+    txreq -req POST -url "/++api++/@email-notification" -hdr "X-Forwarded-For: 192.0.2.30"
+    rxresp
+    expect resp.status == 204
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 192.0.2.35"
+    rxresp
+    expect resp.status == 204
+    # Editors search as they type.
+    loop 40 {
+        txreq -url "/++api++/@search?SearchableText=x" -hdr "X-Forwarded-For: 192.0.2.36" -hdr "Authorization: Bearer x"
+        rxresp
+        expect resp.status == 204
+    }
+} -run
+
 logexpect l1 -wait
 logexpect l2 -wait
 logexpect l3 -wait
+logexpect l4 -wait
+logexpect l5 -wait
+logexpect l6 -wait
+logexpect l7 -wait
+logexpect l8 -wait
