@@ -39,6 +39,7 @@ record:
 		sleep 5; \
 	done; \
 	sleep 10; \
+	$(RECORD_COMPOSE) exec -T backend python3 - < tests/record/pending_upgrades.py && \
 	node tests/record/drive.js && \
 	python3 tests/record/gen_vtc.py tests/record/out/requests.jsonl tests/record/out/steps.jsonl tests/volto_traffic.vtc || status=$$?; \
 	$(RECORD_COMPOSE) down -v; \

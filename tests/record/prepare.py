@@ -56,9 +56,13 @@ w.setframerate(8000)
 w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(i / 8))) for i in range(8000 * 3)))
 w.close()
 
-# An empty recording: the recorder and drive.js append.
+# An empty recording: the recorder and drive.js append.  Screenshots of
+# failed steps are of the last run only.
 for log in ("requests.jsonl", "steps.jsonl"):
     open(os.path.join(OUT, log), "w").close()
+for name in os.listdir(OUT):
+    if name.startswith("fail-") and name.endswith(".png"):
+        os.remove(os.path.join(OUT, name))
 
 vcl = open(os.path.join(HERE, "..", "..", "example", "volto", "default.vcl")).read()
 traefik = '    "172.31.231.10";\n'

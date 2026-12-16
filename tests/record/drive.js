@@ -86,6 +86,38 @@ async function pasteFile(page, file) {
   await page.keyboard.press('ControlOrMeta+V');
 }
 
+// Dispatches redux actions to the store of the running Volto app, found
+// through React's fiber tree from the root element.
+async function dispatch(page, actions) {
+  await page.evaluate((actions) => {
+    const root = document.getElementById('main');
+    const key = Object.keys(root).find((k) => k.startsWith('__reactContainer$') || k.startsWith('_reactRootContainer'));
+    let fiber = root[key]?.current || root[key]?._internalRoot?.current || root[key];
+    const seen = [fiber];
+    let store;
+    while (seen.length && !store) {
+      const f = seen.shift();
+      if (!f) continue;
+      store = f.memoizedProps?.store;
+      if (f.child) seen.push(f.child);
+      if (f.sibling) seen.push(f.sibling);
+    }
+    if (!store) throw new Error('Volto store not found');
+    for (const action of actions) store.dispatch(action);
+  }, actions);
+}
+
+function field(page, label) {
+  return page.locator('.field', { has: page.locator(`label:text-is("${label}")`) }).locator('input[type=text]').first();
+}
+
+async function moreMenu(page, path, item) {
+  await page.goto(`${BASE}${path}`);
+  await page.waitForLoadState('networkidle');
+  await page.click('#toolbar-more');
+  await page.click(`.menu-more ${item}`);
+}
+
 const steps = {
   async page(page) {
     await addPage(page, '', 'Recorded page');
@@ -262,7 +294,7 @@ const steps = {
     await page.fill('#sharing-component-search', 'redac');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(1500);
-    await page.locator('tr:has-text("Redacteur") td').nth(2).locator('.ui.checkbox').click();
+    await page.locator('tr:has-text("Redacteur") td').nth(4).locator('.ui.checkbox').click();
     await page.locator('tr:has-text("Logged-in users") td').nth(3).locator('.ui.checkbox').click();
     await page.click('button[aria-label="Save"]');
     await page.waitForTimeout(3000);
@@ -290,6 +322,54 @@ const steps = {
     await page.click('.modal button:has-text("Delete"), .modal button.primary');
     await page.waitForTimeout(3000);
   },
+  async copypaste(page) {
+    const select = (n) => page.locator('tbody tr').nth(n).locator('button.ui.basic.icon.button').nth(1).click();
+    await openContents(page, '/uploads');
+    await select(0);
+    await page.click('button[aria-label="Copy"]');
+    await page.click('button[aria-label="Paste"]');
+    await page.waitForTimeout(2500);
+    await select(0);
+    await page.click('button[aria-label="Cut"]');
+    // The clipboard is in Volto's store: stay in the browser app.
+    await page.click('.contents-breadcrumbs a[href="/contents"]');
+    await page.waitForTimeout(1500);
+    await page.locator('tbody tr:has-text("Recorded page") a').first().click();
+    await page.waitForTimeout(1500);
+    await page.click('button[aria-label="Paste"]');
+    await page.waitForTimeout(2500);
+  },
+  async contentsmodals(page) {
+    const select = (n) => page.locator('tbody tr').nth(n).locator('button.ui.basic.icon.button').nth(1).click();
+    await openContents(page, '/uploads');
+    await select(0);
+    await page.click('button[aria-label="Tags"]');
+    await page.waitForTimeout(800);
+    await page.locator('.modal .field:has(label:text-is("Tags to add")) input').fill('recorded-tag é');
+    await page.waitForTimeout(800);
+    await page.keyboard.press('Enter');
+    await page.click('.modal button[aria-label="Save"]');
+    await page.waitForTimeout(2500);
+    await select(0);
+    await page.click('button[aria-label="Properties"]');
+    await page.waitForTimeout(800);
+    await page.fill('.modal #field-rights', 'Recorded rights é');
+    await page.locator('.modal .ui.checkbox:has-text("Exclude from navigation")').click();
+    await page.click('.modal button[aria-label="Save"]');
+    await page.waitForTimeout(2500);
+  },
+  async contentsorder(page) {
+    await openContents(page, '/uploads');
+    await page.click('.dropdown-popup-trigger.configuration-svg');
+    await page.hover('.dropdown-popup .sort_sortable_title');
+    await page.click('.dropdown-popup .sort_sortable_title_descending');
+    await page.waitForTimeout(2500);
+    await page.keyboard.press('Escape');
+    const last = page.locator('tbody tr').last();
+    await last.locator('td.right.aligned svg').click();
+    await page.click('text=Move to top');
+    await page.waitForTimeout(2500);
+  },
   async media(page) {
     // A WAV file played by an audio element, as on a page that links it.
     await page.goto(`${BASE}/uploads/sound.wav`);
@@ -303,12 +383,571 @@ const steps = {
     });
     await page.waitForTimeout(3000);
   },
+  // ---- Site setup (issue 53: every call Volto makes) ----
+  async addons(page) {
+    await page.goto(`${BASE}/controlpanel/addons`);
+    await page.waitForLoadState('networkidle');
+    for (const title of ['Discussion support', 'Working copy support (Iterate)', 'Workflow policy support (CMFPlacefulWorkflow)']) {
+      // Already installed: skip.
+      await page.click(`text=${title}`);
+      if (!(await page.locator('.installAction:visible').count())) continue;
+      await page.click('.installAction:visible');
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(1500);
+    }
+  },
+  async uninstalladdon(page) {
+    await page.goto(`${BASE}/controlpanel/addons`);
+    await page.waitForLoadState('networkidle');
+    await page.click('text=Workflow policy support (CMFPlacefulWorkflow)');
+    await page.click('.uninstallAction:visible');
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1500);
+  },
+  async siteinfo(page) {
+    for (const p of ['/controlpanel', '/controlpanel/database', '/controlpanel/plone-upgrade']) {
+      await page.goto(`${BASE}${p}`);
+      await page.waitForLoadState('networkidle');
+    }
+  },
+  async blocktypes(page) {
+    await page.goto(`${BASE}/controlpanel/block-types`);
+    await page.waitForLoadState('networkidle');
+    await page.locator('a[href^="/controlpanel/block-types/"]').first().click();
+    await page.waitForTimeout(2000);
+  },
+  // Undoes a change of its own: the latest transaction.
+  async undo(page) {
+    await openContents(page, '/uploads');
+    await page.locator('tbody tr').first().locator('button.ui.basic.icon.button').nth(1).click();
+    await page.click('button[aria-label="Tags"]');
+    await page.waitForTimeout(800);
+    await page.locator('.modal .field:has(label:text-is("Tags to add")) input').fill('undo-me');
+    await page.waitForTimeout(800);
+    await page.keyboard.press('Enter');
+    await page.click('.modal button[aria-label="Save"]');
+    await page.waitForTimeout(2500);
+    await page.goto(`${BASE}/controlpanel/undo`);
+    await page.waitForLoadState('networkidle');
+    await page.locator('table input[type=checkbox]').first().check();
+    await page.click('#undo-button');
+    await page.waitForTimeout(2000);
+  },
+  async discussion(page) {
+    await page.goto(`${BASE}/controlpanel/discussion`);
+    await page.waitForLoadState('networkidle');
+    for (const label of ['Globally enable comments', 'Enable anonymous comments', 'Enable editing of comments', 'Enable deleting own comments']) {
+      const box = page.locator('.ui.checkbox', { has: page.locator(`label:has-text("${label}")`) });
+      if (!(await box.evaluate((e) => e.classList.contains('checked')))) await box.click();
+    }
+    await page.click('#toolbar-save');
+    await page.waitForTimeout(2000);
+  },
+  async addtype(page) {
+    await page.goto(`${BASE}/controlpanel/dexterity-types`);
+    await page.waitForLoadState('networkidle');
+    await page.click('#toolbar-add');
+    await page.fill('.modal #field-title', 'Recorded type');
+    await page.fill('.modal #field-description', 'A type with a field, é.');
+    await page.click('.modal button[aria-label="Save"]');
+    await page.waitForTimeout(2500);
+  },
+  async typebehaviors(page) {
+    await page.goto(`${BASE}/controlpanel/dexterity-types/Document`);
+    await page.waitForLoadState('networkidle');
+    await page.click('button.item:has-text("Behaviors")');
+    // Lead Image: Allow discussion is on already once discussion is installed.
+    await page.click('.ui.checkbox:has-text("Lead Image")');
+    await page.click('#toolbar-save');
+    await page.waitForTimeout(2500);
+  },
+  async typeschema(page) {
+    await page.goto(`${BASE}/controlpanel/dexterity-types/recorded_type/schema`);
+    await page.waitForLoadState('networkidle');
+    await page.click('#addfield');
+    await page.fill('.modal #field-title', 'Subtitle é');
+    await page.fill('.modal #field-description', 'Shown below the title.');
+    await page.click('.modal button[aria-label="Save"]');
+    await page.waitForTimeout(1000);
+    await page.click('#toolbar-save');
+    await page.waitForTimeout(2500);
+  },
+  async typelayout(page) {
+    await page.goto(`${BASE}/controlpanel/dexterity-types/recorded_type/layout`);
+    await page.waitForLoadState('networkidle');
+    await page.click('button:has-text("Enable editable Blocks")');
+    await page.waitForTimeout(2000);
+    await page.click('#toolbar-save');
+    await page.waitForTimeout(2500);
+  },
+  async deletetype(page) {
+    await page.goto(`${BASE}/controlpanel/dexterity-types`);
+    await page.waitForLoadState('networkidle');
+    await page.click('.actions-recorded_type');
+    await page.click('.actions-recorded_type .item:has-text("Delete")');
+    await page.waitForTimeout(500);
+    await page.getByRole('button', { name: /^(yes|ok|delete)$/i }).first().click();
+    await page.waitForTimeout(2500);
+  },
+  async userroles(page) {
+    await page.goto(`${BASE}/controlpanel/users`);
+    await page.waitForLoadState('networkidle');
+    await page.locator('input[value="redacteur&role=Editor"]').locator('..').click();
+    await page.click('#toolbar-save');
+    await page.waitForTimeout(2500);
+  },
+  async deleteuser(page) {
+    await page.goto(`${BASE}/controlpanel/users`);
+    await page.waitForLoadState('networkidle');
+    await page.click('#toolbar-add');
+    await page.fill('.modal #field-fullname', 'Tijdelijk');
+    await page.fill('.modal #field-email', 'tijdelijk@example.org');
+    await page.fill('.modal #field-username', 'tijdelijk');
+    await page.fill('.modal #field-password', 'Wachtwoord-123!');
+    await page.click('.modal button[aria-label="Save"]');
+    await page.waitForTimeout(2500);
+    await page.locator('tr:has-text("(tijdelijk)") .ui.dropdown').click();
+    await page.locator('tr:has-text("(tijdelijk)") #delete-user-button').click();
+    await page.waitForTimeout(500);
+    await page.getByRole('button', { name: /^(yes|ok|delete)$/i }).first().click();
+    await page.waitForTimeout(2500);
+  },
+  async groups(page) {
+    await page.goto(`${BASE}/controlpanel/groups`);
+    await page.waitForLoadState('networkidle');
+    for (const [title, name] of [['Redactie é', 'redactie'], ['Tijdelijke groep', 'tijdelijk']]) {
+      await page.click('#toolbar-add');
+      await page.fill('.modal #field-title', title);
+      await page.fill('.modal #field-description', 'Recorded group');
+      await page.fill('.modal #field-groupname', name);
+      await page.fill('.modal #field-email', `${name}@example.org`);
+      await page.click('.modal button[aria-label="Save"]');
+      await page.waitForTimeout(2500);
+    }
+  },
+  async grouproles(page) {
+    await page.goto(`${BASE}/controlpanel/groups`);
+    await page.waitForLoadState('networkidle');
+    await page.locator('input[value="redactie.Editor"]').locator('..').click();
+    await page.click('#toolbar-save');
+    await page.waitForTimeout(2500);
+    await page.locator('tr:has-text("tijdelijk") .ui.dropdown').click();
+    await page.locator('tr:has-text("tijdelijk") .item:has-text("Delete")').click();
+    await page.waitForTimeout(500);
+    await page.getByRole('button', { name: /^(yes|ok|delete)$/i }).first().click();
+    await page.waitForTimeout(2500);
+  },
+  async membership(page) {
+    await page.goto(`${BASE}/controlpanel/usergroupmembership`);
+    await page.waitForLoadState('networkidle');
+    await page.fill('#user-search-input', 'redac');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(1500);
+    await page.click('#source-row-redacteur .checkbox_redactie');
+    await page.waitForTimeout(2500);
+  },
+  async relations(page) {
+    await page.goto(`${BASE}/recorded-page/edit`);
+    await page.waitForLoadState('networkidle');
+    if (!(await page.locator('.field-wrapper-relatedItems .selected-values a, .field-wrapper-relatedItems .ui.label').count())) {
+      await page.locator('.field-wrapper-relatedItems button').click();
+      await page.click('li[aria-label="Select Uploads"]');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(500);
+    }
+    await save(page);
+    await page.goto(`${BASE}/controlpanel/relations`);
+    await page.waitForLoadState('networkidle');
+    await page.click('text=Select relation');
+    await page.click('.select-relation-relatedItems');
+    await page.waitForTimeout(1500);
+    await page.fill('#potential-sources-path-input', '/recorded-page');
+    await page.fill('#potential-targets-path-input', '/uploads');
+    await page.waitForTimeout(2000);
+    const box = page.locator('.items .listing-row:has-text("Recorded page") .matrix_options .ui.checked.checkbox').first();
+    await box.click();
+    await page.waitForTimeout(1500);
+    await page.locator('.items .listing-row:has-text("Recorded page") .matrix_options .ui.checkbox').first().click();
+    await page.waitForTimeout(1500);
+    await page.click('text=Fix relations');
+    await page.click('button:has-text("rebuild relations") >> nth=0');
+    await page.waitForTimeout(2500);
+    await page.click('button:has-text("flush intIds and rebuild relations")');
+    await page.waitForTimeout(2500);
+  },
+  async revert(page) {
+    await moreMenu(page, '/recorded-page', 'a:has-text("History")');
+    await page.waitForTimeout(1500);
+    await page.locator('#page-history tbody tr:has-text("Initial version") .dropdown').click();
+    await page.click('#page-history .menu.visible .item:has-text("Revert to this revision")');
+    await page.waitForTimeout(2500);
+  },
+  async contentaliases(page) {
+    await moreMenu(page, '/recorded-page', 'a:has-text("URL Management")');
+    await page.waitForTimeout(1000);
+    if (!(await page.locator('.ui.checkbox:has-text("/old-recorded-page")').count())) {
+      await page.fill('#alternative-url-input', '/old-recorded-page');
+      await page.click('#submit-alias');
+      await page.waitForTimeout(2000);
+    }
+    await page.locator('.ui.checkbox:has-text("/old-recorded-page")').click();
+    await page.click('#remove-alias');
+    await page.waitForTimeout(2000);
+  },
+  async linksto(page) {
+    await moreMenu(page, '/uploads', 'a:has-text("Links and references")');
+    await page.waitForTimeout(1500);
+  },
+  async workingcopy(page) {
+    await moreMenu(page, '/recorded-page', 'button[aria-label="Create working copy"]');
+    await page.waitForTimeout(3000);
+    await page.click('#toolbar-more');
+    await page.click('.menu-more button[aria-label="Apply working copy"]');
+    await page.waitForTimeout(3000);
+    await moreMenu(page, '/recorded-page', 'button[aria-label="Create working copy"]');
+    await page.waitForTimeout(3000);
+    await page.click('#toolbar-more');
+    await page.click('.menu-more button[aria-label="Remove working copy"]');
+    await page.waitForTimeout(3000);
+  },
+  async addrules(page) {
+    for (const [title, description] of [['Recorded rule é', 'Logs modified pages'], ['Temporary rule', 'Is deleted again']]) {
+      await page.goto(`${BASE}/controlpanel/rules/add`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(1000);
+      await field(page, 'Title').fill(title);
+      await field(page, 'Description').fill(description);
+      await field(page, 'Triggering event').fill('Object modified');
+      await page.keyboard.press('Enter');
+      await page.click('.ui.checkbox:has-text("Enabled")');
+      await page.click('button:has-text("Save")');
+      await page.waitForTimeout(2500);
+    }
+  },
+  async editrule(page) {
+    await page.goto(`${BASE}/controlpanel/rules`);
+    await page.waitForLoadState('networkidle');
+    await page.locator('tr:has-text("Recorded rule é") button:has-text("Edit")').click();
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1000);
+    await field(page, 'Description').fill('Logs modified pages, edited');
+    await page.click('button:has-text("Save")');
+    await page.waitForTimeout(2500);
+  },
+  async configurerule(page) {
+    await page.goto(`${BASE}/controlpanel/rules`);
+    await page.waitForLoadState('networkidle');
+    await page.locator('tr:has-text("Recorded rule é") button:has-text("Configure")').click();
+    await page.waitForTimeout(1500);
+    const add = async (n, type, fill) => {
+      await page.locator('.ui.dropdown').nth(n).click();
+      await page.locator(`.ui.dropdown .menu.visible .item:has-text("${type}")`).click();
+      await page.locator('button:has-text("Add")').nth(n).click();
+      await page.waitForTimeout(1000);
+      await fill();
+      await page.click('.modal button[aria-label="Save"]');
+      await page.waitForTimeout(2000);
+    };
+    await add(0, 'File Extension', () => page.fill('.modal input[type=text]', 'pdf'));
+    await add(0, 'Content type', async () => {
+      await page.locator('.modal input[type=text]').first().fill('Page');
+      await page.keyboard.press('Enter');
+    });
+    // Volto sends loggingLevel as a string: the Logger edit form then fails
+    // with a 500 in Plone, so the action edited below is the Notify user one.
+    await add(1, 'Logger', async () => {
+      await page.fill('.modal #field-targetLogger', 'Plone');
+      await page.fill('.modal #field-loggingLevel', '20');
+      await page.fill('.modal #field-message', 'Rule ${title} ran: é');
+    });
+    await add(1, 'Notify user', async () => {
+      await page.fill('.modal #field-message', 'Page ${title} changed');
+      await page.fill('.modal #field-message_type', 'info');
+    });
+    for (const col of [0, 1]) {
+      const cards = page.locator('.ui.cards').nth(col).locator('.card');
+      const n = await cards.count();
+      await cards.nth(n - 1).locator('.extra button').nth(2).click();
+      await page.waitForTimeout(1500);
+      await cards.nth(n - 2).locator('button:has-text("Edit")').click();
+      await page.waitForTimeout(1000);
+      await page.click('.modal button[aria-label="Save"]');
+      await page.waitForTimeout(1500);
+      await cards.nth(n - 1).locator('button:has-text("Remove")').click();
+      await page.waitForTimeout(1500);
+    }
+  },
+  async contentrules(page) {
+    await moreMenu(page, '/recorded-page', 'a:has-text("Rules")');
+    await page.waitForTimeout(1500);
+    for (const title of ['Recorded rule é', 'Temporary rule']) {
+      await page.locator('.ui.dropdown:has-text("Select rule")').click();
+      await page.locator(`.menu.visible .item:has-text("${title}")`).click();
+      await page.click('button:has-text("Add")');
+      await page.waitForTimeout(2000);
+    }
+    const row = 'tr:has-text("Temporary rule")';
+    for (const name of ['Disable', 'Enable', 'Apply to subfolders', 'Disable apply to subfolders', 'Unassign']) {
+      const box = page.locator(`${row} .ui.checkbox`).first();
+      if (!(await box.evaluate((e) => e.classList.contains('checked')))) await box.click();
+      await page.locator('button', { hasText: new RegExp(`^${name}$`) }).click();
+      await page.waitForTimeout(2000);
+    }
+  },
+  async deleterule(page) {
+    await page.goto(`${BASE}/controlpanel/rules`);
+    await page.waitForLoadState('networkidle');
+    await page.locator('tr:has-text("Temporary rule") button:has-text("Delete")').click();
+    await page.waitForTimeout(500);
+    const confirm = page.locator('.modal').getByRole('button', { name: /^(yes|ok|delete)$/i });
+    if (await confirm.count()) await confirm.first().click();
+    await page.waitForTimeout(2500);
+  },
+  // page.goto renders on Volto's server, which asks Plone directly; these
+  // calls only pass Varnish when Volto makes them in the browser, so follow
+  // links instead.
+  async clientnav(page) {
+    await page.goto(`${BASE}/recorded-page`);
+    await page.waitForLoadState('networkidle');
+    await page.click('#toolbar a[aria-label="Edit"]');
+    await page.waitForTimeout(2500);
+    await page.click('#toolbar button[aria-label="Cancel"]');
+    await page.waitForTimeout(1500);
+    await page.click('#footer a:has-text("Site Map"), footer a:has-text("Site Map")');
+    await page.waitForTimeout(2000);
+    await page.goBack();
+    await page.waitForTimeout(1500);
+    await page.click('#toolbar-personal');
+    await page.click('.personal-tools a[href="/controlpanel"]');
+    await page.waitForTimeout(2000);
+  },
+  async renew(page) {
+    await page.clock.install();
+    await page.goto(`${BASE}/recorded-page`);
+    await page.waitForLoadState('networkidle');
+    await page.clock.fastForward('11:00:00');
+    await page.waitForTimeout(3000);
+  },
+  async logout(page) {
+    await page.goto(`${BASE}/recorded-page`);
+    await page.waitForLoadState('networkidle');
+    await page.click('#toolbar-personal');
+    await page.click('.personal-tools a[href$="/logout"]');
+    await page.waitForTimeout(2500);
+    await login(page);
+  },
+  async comments(page) {
+    await page.goto(`${BASE}/recorded-page/edit`);
+    await page.waitForLoadState('networkidle');
+    await page.locator('#field-allow_discussion').click();
+    await page.locator('.react-select__option', { hasText: /^Yes$/ }).click();
+    await save(page);
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(1000);
+    const post = async (text) => {
+      await page.fill('#comment-add-id textarea', text);
+      await page.click('#comment-add-id button[type=submit]');
+      await page.waitForTimeout(700);
+    };
+    await post('First comment: é, "quotes" & <b>tags</b>.');
+    await page.locator('.comments a[aria-label="Reply"]').first().click();
+    await page.fill('[id^="reply-place-"] textarea', 'A reply.');
+    await page.click('[id^="reply-place-"] button[type=submit]');
+    await page.waitForTimeout(1500);
+    await page.locator('.comments a[aria-label="Edit"]').first().click();
+    await page.waitForTimeout(800);
+    await page.locator('.modal textarea').fill('First comment, edited.');
+    await page.click('.modal button[aria-label="Save"]');
+    await page.waitForTimeout(1500);
+    await page.locator('.comments a[aria-label="Delete"]').last().click();
+    await page.waitForTimeout(1500);
+    // More than one batch (25), for the Load more button.
+    for (let i = 2; i <= 26; i++) await post(`Comment ${i}`);
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await page.click('.comments button:has-text("Load more")');
+    await page.waitForTimeout(1500);
+  },
+  async moderatecomments(page) {
+    await page.goto(`${BASE}/controlpanel/moderate-comments`);
+    await page.waitForLoadState('networkidle');
+    const row = (text) => page.locator('tr', { has: page.locator(`td:text-is("${text}")`) }).first();
+    await row('Comment 3').locator('button:has-text("Edit")').click();
+    await page.waitForTimeout(800);
+    await page.locator('.modal textarea').fill('Comment 3, moderated.');
+    await page.click('.modal button[aria-label="Save"]');
+    await page.waitForTimeout(2000);
+    await row('Comment 2').locator('button:has-text("Delete")').click();
+    await page.waitForTimeout(2000);
+  },
+  async mailsettings(page) {
+    await page.goto(`${BASE}/controlpanel/mail`);
+    await page.waitForLoadState('networkidle');
+    await page.fill('#field-smtp_host', 'localhost');
+    await page.fill('#field-smtp_port', '25');
+    await page.fill('#field-email_from_name', 'Recorded site é');
+    await page.fill('#field-email_from_address', 'site@example.org');
+    await page.click('#toolbar-save');
+    await page.waitForTimeout(2000);
+  },
+  async security(page) {
+    await page.goto(`${BASE}/controlpanel/security`);
+    await page.waitForLoadState('networkidle');
+    for (const label of ['Enable self-registration', 'Let users select their own passwords']) {
+      const box = page.locator('.ui.checkbox', { hasText: label });
+      if (!(await box.evaluate((e) => e.classList.contains('checked')))) await box.click();
+    }
+    await page.click('#toolbar-save');
+    await page.waitForTimeout(2000);
+  },
+  async contactform(page) {
+    await page.goto(`${BASE}/contact-form`);
+    await page.waitForLoadState('networkidle');
+    await page.fill('#field-name', 'Bezoeker Één');
+    await page.fill('#field-from', 'visitor@example.org');
+    await page.fill('#field-subject', 'A question: é & "quotes"');
+    await page.fill('#field-message', 'Hello,\nhow do I get an account?\n\n-- a visitor');
+    await page.click('button[aria-label="Send"], button:has-text("Send")');
+    await page.waitForTimeout(2500);
+  },
+  async changepassword(page) {
+    // Sets the same password again, so the next steps can still log in.
+    await page.goto(`${BASE}/change-password`);
+    await page.waitForLoadState('networkidle');
+    await page.fill('#field-oldPassword', 'admin');
+    await page.fill('#field-newPassword', 'admin');
+    await page.fill('#field-newPasswordRepeat', 'admin');
+    await page.click('button[aria-label="Save"], button:has-text("Save")');
+    await page.waitForTimeout(2500);
+  },
+  async anonymous(page) {
+    const context = await page.context().browser().newContext({ viewport: { width: 1400, height: 1000 } });
+    const anon = await context.newPage();
+    try {
+      await anon.goto(`${BASE}/register`);
+      await anon.waitForLoadState('networkidle');
+      await anon.fill('#field-fullname', 'Nieuwe Gebruiker é');
+      await anon.fill('#field-email', 'nieuw@example.org');
+      if (await anon.locator('#field-username').count()) await anon.fill('#field-username', 'nieuw');
+      if (await anon.locator('#field-password').count()) {
+        await anon.fill('#field-password', 'Recorded-secret-1');
+        await anon.fill('#field-password_ctl', 'Recorded-secret-1').catch(() => {});
+      }
+      await anon.click('button[aria-label="Register"], button:has-text("Register"), button[aria-label="Save"]');
+      await anon.waitForTimeout(2500);
+      await anon.goto(`${BASE}/passwordreset`);
+      await anon.waitForLoadState('networkidle');
+      await anon.fill('#field-username', 'redacteur');
+      await anon.click('button[aria-label="Save"], button:has-text("Save")');
+      await anon.waitForTimeout(2500);
+      // No mail here, so no real token: the request shape is what counts.
+      await anon.goto(`${BASE}/passwordreset/0123456789abcdef0123456789abcdef`);
+      await anon.waitForLoadState('networkidle');
+      await anon.fill('#field-username', 'redacteur');
+      await anon.fill('#field-password', 'Recorded-secret-2');
+      await anon.fill('#field-passwordRepeat', 'Recorded-secret-2');
+      await anon.click('button[aria-label="Save"], button:has-text("Save")');
+      await anon.waitForTimeout(2500);
+    } finally {
+      await context.close();
+    }
+  },
+  // Calls default Volto only makes with other settings (apiExpanders without
+  // breadcrumbs or navroot, querystringSearchGet) or in add-ons (the
+  // ContextNavigation component): dispatched to Volto's own store, so its
+  // API client sends them as it would.
+  async dispatched(page) {
+    await page.goto(`${BASE}/page-with-a-listing`);
+    await page.waitForLoadState('networkidle');
+    const query = {
+      metadata_fields: '_all',
+      b_size: 25,
+      offset: 0,
+      query: [{ i: 'portal_type', o: 'plone.app.querystring.operation.selection.any', v: ['Document'] }],
+      sort_order: 'ascending',
+      b_start: 0,
+    };
+    const ctx = '/page-with-a-listing/@contextnavigation?expand.contextnavigation.bottomLevel=2&expand.contextnavigation.includeTop=true';
+    await dispatch(page, [
+      { type: 'GET_BREADCRUMBS', request: { op: 'get', path: '/page-with-a-listing/@breadcrumbs' } },
+      { type: 'GET_NAVROOT', request: { op: 'get', path: '/page-with-a-listing/@navroot' } },
+      { type: 'GET_CONTEXT_NAVIGATION', url: ctx, request: { op: 'get', path: ctx } },
+      {
+        type: 'GET_QUERYSTRING_RESULTS',
+        subrequest: 'recorded',
+        request: { op: 'get', path: `/page-with-a-listing/@querystring-search?query=${encodeURIComponent(JSON.stringify(query))}` },
+      },
+    ]);
+    await page.waitForTimeout(2000);
+  },
+  // Needs pending upgrades: see pending_upgrades.py.  No Dry run: Volto
+  // 19.8.3 sends dryRun, plone.restapi reads dry_run, so it upgrades too.
+  async upgrades(page) {
+    await page.goto(`${BASE}/controlpanel/addons`);
+    await page.waitForLoadState('networkidle');
+    await page.click('.title.updateAvailable');
+    await page.click('button:has-text("Update from version")');
+    await page.waitForTimeout(3000);
+    await page.goto(`${BASE}/controlpanel/plone-upgrade`);
+    await page.waitForLoadState('networkidle');
+    await page.click('button:has-text("Upgrade")');
+    await page.waitForTimeout(4000);
+  },
   async edgecases(page) {
     await addPage(page, '', 'Page about JSON and Plone');
     await typeText(page, 'In JSON, \\u0041 is the letter A; the catalog index allowedRolesAndUsers holds the roles.');
     await newTextBlock(page);
     await typeText(page, 'Quoted: "allowedRolesAndUsers", a field name like title:method or form.button:action, and a link to https://example.org/a%31b?q=%41.');
     await save(page);
+  },
+  // Last: with multilingual, Volto moves everything under /en and /nl.
+  async multilingual(page) {
+    await page.goto(`${BASE}/controlpanel/addons`);
+    await page.waitForLoadState('networkidle');
+    await page.click('text=Multilingual Support');
+    if (await page.locator('.installAction:visible').count()) {
+      await page.click('.installAction:visible');
+      await page.waitForTimeout(4000);
+    }
+    await page.goto(`${BASE}/controlpanel/language`);
+    await page.waitForLoadState('networkidle');
+    await page.locator('#field-available_languages input').fill('Nederlands');
+    await page.waitForTimeout(800);
+    await page.locator('.react-select__option', { hasText: /^Nederlands$/ }).click();
+    await page.click('#toolbar-save');
+    await page.waitForTimeout(4000);
+  },
+  async translations(page) {
+    for (const [parent, title] of [['/en', 'English page'], ['/en', 'Second English page'], ['/nl', 'Losse pagina']]) {
+      await addPage(page, parent, title);
+      await save(page);
+    }
+    // Volto's server fails on manage-translations, so open it in the browser.
+    await page.goto(`${BASE}/en/english-page`);
+    await page.waitForLoadState('networkidle');
+    await page.click('#toolbar-add');
+    await page.click('a[href$="/create-translation"]');
+    // Side by side: the original left, the new translation right.
+    await page.waitForSelector('.documentFirstHeading >> nth=1');
+    await page.locator('.documentFirstHeading').last().click();
+    await page.keyboard.type('Nederlandse pagina', { delay: 25 });
+    await save(page);
+  },
+  async linktranslation(page) {
+    await moreMenu(page, '/en/second-english-page', 'a:has-text("Manage Translations")');
+    await page.waitForTimeout(1500);
+    await page.click('button[aria-label="Link translation for nederlands"]');
+    await page.waitForTimeout(1500);
+    await page.click('button[aria-label="Search SVG"]');
+    await page.locator('input[placeholder="Search content"]').pressSequentially('Losse', { delay: 25 });
+    await page.waitForTimeout(1500);
+    await page.locator('li[aria-label="Select Losse pagina"]').first().click();
+    // Volto links the selected item once the object browser is closed.
+    if (await page.locator('button.clearSVG').count()) await page.click('button.clearSVG');
+    await page.waitForTimeout(2000);
+    await page.click('button[aria-label="Unlink translation for nederlands"]');
+    await page.waitForTimeout(2000);
   },
 };
 

@@ -1,19 +1,20 @@
 # Recording Volto traffic
 
-`tests/volto_traffic.vtc` replays what a real Volto sends, so that the rules
-are tested against Volto and Plone as they are, not against guesses.  This
-directory makes it:
+`tests/volto_traffic.vtc` replays every call a real Volto makes to Plone,
+so that the rules are tested against Volto and Plone as they are, not
+against guesses.  This directory makes it:
 
 ```sh
 make record
 ```
 
 That runs `example/volto` (built from this checkout) with a recorder between
-Traefik and Varnish, drives Volto in Chromium (Playwright) through what an
-editor does, writes `tests/volto_traffic.vtc` and takes the stack down
-again.  Run `make test` after it, and look at the diff of the `.vtc`: a new
-request shape is what Volto or Plone changed.  Record again after a Volto or
-Plone upgrade (the versions are in `example/volto/docker-compose.yml`).
+Traefik and Varnish, drives Volto in Chromium (Playwright) through every
+call of `volto_calls.py`, writes `tests/volto_traffic.vtc` and
+`volto_calls.md`, and takes the stack down again.  Run `make test` after it,
+and look at the diff of both: a new form of a request is what Volto or Plone
+changed.  Record again after a Volto or Plone upgrade (the versions are in
+`example/volto/docker-compose.yml`).
 
 It needs Docker, Node.js and Python 3, and port 8090 and the name
 `plone.localhost` free (the example itself must not be running).  Playwright
@@ -22,14 +23,33 @@ somewhere else.
 
 | File | What it does |
 |---|---|
+| `volto_calls.py` | Every call Volto 19 makes to the REST API from the browser: action, method and path, from Volto's source.  `python3 volto_calls.py out/requests.jsonl` shows what a recording misses. |
 | `prepare.py` | Makes the upload files (images just below and above the 10 MB body limit, PDF, WAV, CSV, a file name with `é`) and `out/default.vcl`: the example's, with the recorder as a proxy. |
 | `override.yml` | Adds the recorder to the example: Traefik sends public requests to it, it sends them on to Varnish. |
 | `recorder.py` | The recorder: a reverse proxy that writes each request (headers in order, body, the status of Varnish) to `out/requests.jsonl`. |
-| `drive.js` | The editor: one step per thing an editor does, in order.  `node drive.js listing search` runs only those steps.  A failed step leaves `out/fail-<step>.png`. |
-| `gen_vtc.py` | Writes the test: every request with a body, the first one for each Referer and every Range request.  Cookies, tokens and passwords are replaced, file data over 4 KB is shortened. |
+| `pending_upgrades.py` | Runs in the backend before the steps: sets two profile versions one upgrade step back, so that there are upgrades to run. |
+| `drive.js` | The editor and site administrator: one step per screen, in order.  `node drive.js listing search` runs only those steps.  A failed step leaves `out/fail-<step>.png`. |
+| `gen_vtc.py` | Writes the test: each call once for each form (content type, JSON keys, query parameters), then of the other requests the first one for each Referer and every Range request.  Cookies, tokens and passwords are replaced, file data over 4 KB is shortened.  Fails when a call is missing or the recording has an API request that is not in `volto_calls.py`. |
+| `volto_calls.md` | Written by `gen_vtc.py`: the forms per call, what the rules may allow. |
 
 The steps upload in every place Volto has: the add form of Image and File,
 Upload and a drop in Contents, the Image block, an image pasted in text, the
 site logo, the aliases CSV, the portrait of a new user and in Personal
 information.  The image over the limit gets its 413 and is left out of the
 test.  Changing Volto's UI may break a step: its screenshot shows where.
+
+Some calls need care:
+
+- `page.goto` renders on Volto's server, which asks Plone directly, not
+  through Varnish.  Steps that need a call from the browser follow links
+  (`clientnav`, the More menu) instead.
+- Four calls default Volto only makes with other settings or in add-ons
+  (`getBreadcrumbs`, `getNavroot`, `getContextNavigation`, the GET of
+  `getQueryStringResults`): `dispatched` sends them through Volto's own
+  store, so its API client makes them as it would.
+- `loginRenew` comes at 90 % of the token's lifetime: `renew` moves the
+  browser's clock 11 hours on.
+- There is no mail server: the contact form and password reset get a 500
+  from Plone, and the reset link has a made-up token.  Only the form of the
+  request matters here.
+- Multilingual goes last: after it, Volto moves everything under `/en`.
