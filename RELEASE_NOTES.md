@@ -11,6 +11,63 @@ next time it pulls the image, so read "Before you update" of each release
 since the one you run.
 
 
+## 1.4.0, 2026-12-16
+
+**Summary:** the block on the search trick of the Plone security hotfix now
+also covers the REST API that Volto uses, and more of a request is checked:
+the JSON that Volto sends and the `Referer` header.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.4.0`
+
+### Before you update
+
+- **Do editors upload files bigger than about 7.5 MB in Volto?** Volto sends
+  a file as text inside its request, which makes it a third bigger, and such
+  a request now counts against the same 10 MB limit as a form in Classic UI.
+  Bigger uploads get "Content Too Large" after the update. Set the largest
+  upload in the `vcl_init` of your `default.vcl`:
+
+  ```vcl
+  sub vcl_init {
+      var.global_set("plone_body_limit", "100MB");
+  }
+  ```
+
+- **Does a script or other program write to your site through the REST
+  API?** Volto never does the following, but such a request now gets "Bad
+  Request": letters or digits written as a code in its JSON (`\u0061` for
+  `a`), or JSON nested 100 levels deep. JSON in UTF-16 or UTF-32 gets
+  "Unsupported Media Type". Large uploads through TUS are not affected.
+
+- **Volto sites: set `RAZZLE_API_PATH`** to the public address of the site,
+  as the Volto example now does. Without it, Volto builds its links from the
+  host name in each request.
+
+Install the Plone security hotfix of 2026-12-15 or Plone 6.2.4 anyway:
+Varnish makes the hole harder to reach, it does not close it.
+
+### Added
+
+- **The search trick of the hotfix is blocked in the REST API too:** 1.3.6
+  and 1.3.7 refused it in addresses and forms, but not in the JSON that
+  Volto and other programs send to the REST API, where it worked as well.
+  Varnish now reads that JSON and refuses the trick there, also when a
+  letter of the name is written as a code. Pages whose text mentions these
+  names can still be saved.
+- **JSON nested too deep is refused:** it gave a server error in Plone.
+- **Attacks in the `Referer` header are refused:** the same SQL injection,
+  Log4j and Shellshock patterns as in the User-Agent.
+- **A request for several parts of a file at once gets the whole file:**
+  Plone answers any number of parts, also overlapping ones, which costs it a
+  lot of work for one request. Browsers and video players ask for one part,
+  and that still works.
+- **The README lists what Varnish and Traefik already refuse themselves,**
+  such as request smuggling and invalid headers; a test checks the part of
+  Varnish.
+
+Details: [#47](https://github.com/zestsoftware/plone-varnish/issues/47).
+
+
 ## 1.3.7, 2026-12-15
 
 **Summary:** closes a way around the block of 1.3.6 on the search trick that
