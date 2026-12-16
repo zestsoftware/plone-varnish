@@ -398,9 +398,6 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     or about JSON escapes can be saved.  A body without `Content-Type` gets
     both, as Zope reads it as a form.  Not a TUS upload
     (`application/offset+octet-stream`), which is a file.
-    `tests/volto_traffic.vtc` replays what Volto 19 really sends (pages,
-    blocks, uploads in every place, users, sharing, listings): none of it
-    may be blocked.
   - Varnish keeps the body in memory while it reads it, up to 10 MB; a
     bigger form or JSON body gets a 413.  Volto sends files as JSON, in
     base64: a third bigger than the file.  A site where editors upload

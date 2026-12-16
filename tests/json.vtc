@@ -64,8 +64,14 @@ client c1 {
     rxresp
     expect resp.status == 200
     # Escapes of characters that are no letter, digit or _ (an accent, < as
-    # Go escapes it).  What Volto really sends is in volto_traffic.vtc.
+    # Go escapes it).
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"blocks\":{\"a\":{\"@type\":\"gridBlock\",\"blocks\":{\"b\":{\"@type\":\"slate\",\"value\":[{\"type\":\"p\",\"children\":[{\"text\":\"café \\u00e9 \\u003cb> sleep(5) union select\"}]}]}}}},\"blocks_layout\":{\"items\":[\"a\"]}}"
+    rxresp
+    expect resp.status == 200
+    # The text blocks of a page about the catalog and JSON escapes, as Volto
+    # sent them: the names and escapes are text in a value, no JSON, and the
+    # form rules (:method, %31) don't apply to JSON.
+    txreq -req POST -url "/++api++/" -hdr "Content-Type: application/json" -body "{\"blocks\":{\"b34afa4a-51d2-43d1-9015-f4330576d728\":{\"@type\":\"slate\",\"value\":[{\"type\":\"p\",\"children\":[{\"text\":\"In JSON, \\\\u0041 is the letter A; the catalog index allowedRolesAndUsers holds the roles.\"}]}],\"plaintext\":\"In JSON, \\\\u0041 is the letter A; the catalog index allowedRolesAndUsers holds the roles.\"},\"66696bbd-b079-43cf-8ad6-c4e683fa9b8a\":{\"@type\":\"slate\",\"value\":[{\"type\":\"p\",\"children\":[{\"text\":\"Quoted: \\\"allowedRolesAndUsers\\\", a field name like title:method or form.button:action, and a link to https://example.org/a%31b?q=%41.\"}]}],\"plaintext\":\"Quoted: \\\"allowedRolesAndUsers\\\", a field name like title:method or form.button:action, and a link to https://example.org/a%31b?q=%41.\"}},\"title\":\"Page about JSON and Plone\",\"@type\":\"Document\"}"
     rxresp
     expect resp.status == 200
     # A normal query.
