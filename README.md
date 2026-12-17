@@ -90,10 +90,11 @@ OWASP CRS, CWE and OWASP Automated Threats, and says what is not covered.
 
 - ✅ **One image, one short file.**  Your site keeps a `default.vcl` of about
   50 lines; better rules reach every site with a new image tag.
-- ✅ **Tested.**  A varnishtest for every rule, and examples that run against
-  Plone 6.2 and Volto 19.  The recording's steps also ran through the rules
-  with Plone 6.1 and Volto 18, and Plone 6.0 and Volto 17: nothing Volto
-  sent was blocked.
+- ✅ **Tested with every Plone 6.**  A varnishtest for every rule, and
+  examples that run against Plone 6.2 and Volto 19.  An editor's and a
+  visitor's work in a browser ran through the rules on Plone 6.0, 6.1 and
+  6.2, each with Classic UI and with its Volto (17, 18 and 19): nothing was
+  blocked but an upload over the limit.
 - ✅ **Actively maintained.**  Zest Software maintains it and keeps the rules
   up to date with what scanners try next.
 
