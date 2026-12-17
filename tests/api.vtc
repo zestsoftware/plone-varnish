@@ -240,6 +240,16 @@ client c1 {
     txreq -url "/++api++/@aliases?b_size=99999999999&b_start=0" -hdr "Authorization: Bearer x"
     rxresp
     expect resp.status == 200
+    # Volto 18: empty values, and start and end of the advanced filter.
+    txreq -url "/++api++/@aliases?b_size=10&b_start=0&end=&manual=&q=&start=" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page/@aliases?b_size=&b_start=0&datetime=&manual=&q=" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page/@aliases?b_size=x" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
     txreq -url "/++api++/@site?x=1"
     rxresp
     expect resp.status == 400

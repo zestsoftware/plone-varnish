@@ -605,7 +605,7 @@ sub plone_block_api_query {
             set req.http.x-plone-waf = "api-query CWE-20";
         }
     } elseif (req.http.x-plone-api ~ "^GET @(comments|aliases)$") {
-        if (req.http.x-plone-query ~ "&(?!(b_size|b_start|q|manual|datetime)(=|&|$))[^&]") {
+        if (req.http.x-plone-query ~ "&(?!(b_size|b_start|q|manual|datetime|start|end)(=|&|$))[^&]") {
             set req.http.x-plone-waf = "api-query CWE-20";
         }
     } elseif (req.http.x-plone-api ~ "^GET @users$") {
@@ -627,7 +627,7 @@ sub plone_block_api_query {
     }
     # The values that Plone reads as a number, a choice, a flag, names or UIDs.
     if (req.http.x-plone-waf) {
-    } elseif (req.http.x-plone-query ~ "&b_size=(?!-?[0-9]{1,12}(&|$))" ||
+    } elseif (req.http.x-plone-query ~ "&b_size=(?!(-?[0-9]{1,12})?(&|$))" ||
               req.http.x-plone-query ~ "&(b_start|limit|path\.depth|expand\.navigation\.depth|expand\.contextnavigation\.(bottom|top)Level)=(?![0-9]{1,9}(&|$))" ||
               req.http.x-plone-query ~ "&sort_order=(?!(ascending|descending|reverse)(&|$))" ||
               req.http.x-plone-query ~ "&(fullobjects|show_inactive|use_site_search_settings|onlyBroken|expand\.contextnavigation\.includeTop)=(?!(true|false|1|0)?(&|$))" ||
