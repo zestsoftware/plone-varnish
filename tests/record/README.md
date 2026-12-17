@@ -31,6 +31,7 @@ somewhere else.
 | `drive.js` | The editor and site administrator, and a visitor who doesn't log in: one step per screen, in order.  `node drive.js listing search` runs only those steps.  A failed step leaves `out/fail-<step>.png`. |
 | `gen_vtc.py` | Writes the test: each call once for each form (content type, JSON keys, query parameters, anonymous or logged in), then of the other requests the first one for each Referer and every Range request.  Cookies, tokens and passwords are replaced, file data over 4 KB is shortened.  Fails when a call is missing or the recording has an API request that is not in `volto_calls.py`. |
 | `volto_calls.md` | Written by `gen_vtc.py`: the forms per call, what the rules may allow. |
+| `drive_classic.js` | Classic UI through the rules: see below. |
 
 The steps upload in every place Volto has: the add form of Image and File,
 Upload and a drop in Contents, the Image block, an image pasted in text, the
@@ -57,3 +58,27 @@ Some calls need care:
   links, as `page.goto` would hide its calls.  Default Volto has no link to
   `/register`; `anonymous` opens it and the password reset.
 - Multilingual goes last: after it, Volto moves everything under `/en`.
+
+## Classic UI
+
+```sh
+make drive-classic
+```
+
+That runs `example/classic` (built from this checkout) and drives Classic UI
+in Chromium as an editor and site administrator, and as a visitor: live
+search, the add and edit forms, TinyMCE links and images, folder contents
+(upload, copy, cut, paste, rename, state, tags, delete, rearrange),
+collections, sharing, comments, portlets, aliases, users and groups, content
+types and fields, rules, control panels and the contact form.  Nothing is
+recorded into a test: the rules are on, and the run fails when a step fails
+or a request is blocked.  `out/classic` has `drive.log`, `requests.log`
+(every request with its Accept and Content-Type) and `waf.log` (the blocks,
+from `varnishncsa`).  `node drive_classic.js out/classic folder_contents`
+runs only that step against a running example.
+
+It needs port 8091 and the name `plone.localhost` free.  The steps work on
+Plone 6.0, 6.1 and 6.2: change the backend image in
+`example/classic/docker-compose.yml` to try another release.  Without a mail
+server, the contact form and password reset get a 500 from Plone, and the
+caching control panel a 503 without plone.app.caching: these are not blocks.
