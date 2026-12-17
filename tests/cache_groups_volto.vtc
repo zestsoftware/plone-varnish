@@ -71,7 +71,7 @@ client c1 {
     rxresp
     expect resp.http.X-Cache == "HIT"
 
-    txreq -req PATCH -url /++api++/news -hdr "Authorization: Bearer abc"
+    txreq -req PATCH -url /++api++/news -hdr "Authorization: Bearer abc" -hdr "Content-Type: application/json" -body {{"title": "News"}}
     rxresp
     expect resp.status == 204
 

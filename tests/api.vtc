@@ -46,9 +46,16 @@ logexpect l1 -v v1 -g request {
     expect * * VCL_Log {^waf:api-body-size$}
     expect 0 = VCL_Log {^waf-attack:attack-protocol$}
     expect 0 = VCL_Log {^waf-cwe:CWE-770$}
+    expect * * VCL_Log {^waf:api-body-json$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-20$}
     expect * * VCL_Log {^waf:api-body-keys$}
     expect 0 = VCL_Log {^waf-cwe:CWE-915$}
+    expect * * VCL_Log {^waf:api-csrf$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-352$}
+    expect 0 = VCL_Log {^waf-capec:CAPEC-62$}
 } -start
+
+shell {printf '{"text": "%070000d"}' 0 > ${tmpdir}/big.json}
 
 client c1 {
     # Unknown endpoints: a 404, also for a logged in user, in other case, URL
@@ -198,12 +205,51 @@ client c1 {
     txreq -url "/++api++/@search?metadata_fields=a,b"
     rxresp
     expect resp.status == 400
+    # What Volto sends when a visitor searches for "tom & jerry": it puts
+    # typed text in the query string without encoding it, also for
+    # @vocabularies, @sharing and @groups.
+    txreq -url "/++api++/@search?%20jerry*&SearchableText=tom%20&b_size=25&use_site_search_settings=1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@vocabularies/plone.app.vocabularies.Keywords?b_start=0&title=tom%20&%20jerry"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page/@sharing?search=tom&jerry" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@groups?query=tom&jerry" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    # A name with an encoded letter or _ would hide it from the rules.
+    txreq -url "/++api++/@search?b%5Fsize=5000"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?SearchableText=x&b%5fsize=5000"
+    rxresp
+    expect resp.status == 400
+    # A UID for @linkintegrity: anything else gives a server error.
+    txreq -url "/++api++/page/@linkintegrity?uids=45e00a1f43b5470e82da6c5fb09269bd&uids=0123456789abcdef0123456789abcdef" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page/@linkintegrity?uids=foo" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
     txreq -url "/++api++/@vocabularies/plone.app.vocabularies.Keywords?b_size=-1&title=x"
     rxresp
     expect resp.status == 200
     txreq -url "/++api++/@aliases?b_size=99999999999&b_start=0" -hdr "Authorization: Bearer x"
     rxresp
     expect resp.status == 200
+    # Volto 18: empty values, and start and end of the advanced filter.
+    txreq -url "/++api++/@aliases?b_size=10&b_start=0&end=&manual=&q=&start=" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page/@aliases?b_size=&b_start=0&datetime=&manual=&q=" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page/@aliases?b_size=x" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
     txreq -url "/++api++/@site?x=1"
     rxresp
     expect resp.status == 400
@@ -244,10 +290,24 @@ client c1 {
     txreq -req POST -url "/++api++/page/@sharing" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodylen 70000
     rxresp
     expect resp.status == 413
-    txreq -req POST -url "/++api++/page" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodylen 70000
+    txreq -req POST -url "/++api++/page" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/big.json
     rxresp
     expect resp.status == 200
-    txreq -req PATCH -url "/++api++/@users/x" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodylen 70000
+    txreq -req PATCH -url "/++api++/@users/x" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/big.json
+    rxresp
+    expect resp.status == 200
+    # JSON for the REST API is an object or an array, and a PATCH or PUT
+    # has a body, except PATCH @workingcopy.
+    txreq -req PATCH -url "/++api++/@users/x" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "notjson"
+    rxresp
+    expect resp.status == 400
+    txreq -req DELETE -url "/++api++/@relations" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body { [{"x": 1}]}
+    rxresp
+    expect resp.status == 200
+    txreq -req PATCH -url "/++api++/@users/x" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -req PATCH -url "/++api++/page/@workingcopy" -hdr "Authorization: Bearer x"
     rxresp
     expect resp.status == 200
     txreq -req POST -url "/++api++/@users" -hdr "Content-Type: application/json" -bodylen 70000
@@ -283,6 +343,30 @@ client c1 {
     expect resp.status == 400
     # Registering: the fields of the site's registration form.
     txreq -req POST -url "/++api++/@users" -hdr "Content-Type: application/json" -body {{"email": "a@example.org", "fullname": "b", "location": "c"}}
+    rxresp
+    expect resp.status == 200
+
+    # Cross-site request forgery: a change with the login cookie of Classic
+    # UI, from another site or another subdomain.
+    txreq -req PATCH -url "/++api++/page" -hdr "Content-Type: application/json" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -hdr "Sec-Fetch-Site: cross-site" -body "{}"
+    rxresp
+    expect resp.status == 403
+    txreq -req DELETE -url "/++api++/page/@lock" -hdr "Content-Type: application/json" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -hdr "Sec-Fetch-Site: same-site" -body "{}"
+    rxresp
+    expect resp.status == 403
+    txreq -req PATCH -url "/++api++/page" -hdr "Content-Type: application/json" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -hdr "Sec-Fetch-Site: same-origin" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -req PATCH -url "/++api++/page" -hdr "Content-Type: application/json" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -req PATCH -url "/++api++/page" -hdr "Content-Type: application/json" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -hdr "Authorization: Bearer x" -hdr "Sec-Fetch-Site: cross-site" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -req PATCH -url "/++api++/page" -hdr "Content-Type: application/json" -hdr "Cookie: auth_token=x" -hdr "Sec-Fetch-Site: cross-site" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -hdr "Sec-Fetch-Site: cross-site"
     rxresp
     expect resp.status == 200
 } -run

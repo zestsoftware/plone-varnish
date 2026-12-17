@@ -9,7 +9,7 @@ matomoaitracker_vcl = curl -fsSL https://files.pythonhosted.org/packages/source/
 CSP_REPORTING_VERSION := $(shell sed -n 's/^ARG CSP_REPORTING_VERSION=//p' Dockerfile)
 csp_reporting_vcl = curl -fsSL https://raw.githubusercontent.com/zestsoftware/plone-csp-reporting/$(1)/vcl/csp-reporting.vcl
 
-.PHONY: build test record release update-matomoaitracker check-matomoaitracker update-csp-reporting check-csp-reporting
+.PHONY: build test record drive-classic release update-matomoaitracker check-matomoaitracker update-csp-reporting check-csp-reporting
 
 build:
 	docker build -t $(IMAGE) .
@@ -43,6 +43,29 @@ record:
 	node tests/record/drive.js && \
 	python3 tests/record/gen_vtc.py tests/record/out/requests.jsonl tests/record/out/steps.jsonl tests/volto_traffic.vtc || status=$$?; \
 	$(RECORD_COMPOSE) down -v; \
+	exit $$status
+
+# Classic UI in Chromium through the rules of example/classic: every step of
+# tests/record/drive_classic.js, none may fail or be blocked.  Results in
+# tests/record/out/classic (drive.log, requests.log, waf.log).
+CLASSIC_COMPOSE = docker compose -f example/classic/docker-compose.yml
+drive-classic:
+	cd tests/record && npm install --no-audit --no-fund --silent && npx playwright install chromium
+	python3 tests/record/prepare.py
+	rm -rf tests/record/out/classic && mkdir -p tests/record/out/classic
+	$(CLASSIC_COMPOSE) up -d --build
+	status=0; \
+	for i in $$(seq 1 60); do \
+		curl -fs -o /dev/null http://plone.localhost:8091/ && break; \
+		sleep 5; \
+	done; \
+	sleep 5; \
+	$(CLASSIC_COMPOSE) exec -T varnish sh -c 'varnishncsa -q "VCL_Log ~ \"^waf:\"" -F "%s %m %U%q waf=%{VCL_Log:waf}x" -w /tmp/waf.log -D'; \
+	node tests/record/drive_classic.js tests/record/out/classic > tests/record/out/classic/drive.log 2>&1 || status=$$?; \
+	cat tests/record/out/classic/drive.log; \
+	sleep 2; \
+	$(CLASSIC_COMPOSE) exec -T varnish cat /tmp/waf.log > tests/record/out/classic/waf.log; \
+	$(CLASSIC_COMPOSE) down -v; \
 	exit $$status
 
 # vcl/matomoaitracker.vcl from a release of collective.matomoaitracker, unchanged:

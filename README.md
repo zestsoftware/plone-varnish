@@ -90,8 +90,11 @@ OWASP CRS, CWE and OWASP Automated Threats, and says what is not covered.
 
 - ✅ **One image, one short file.**  Your site keeps a `default.vcl` of about
   50 lines; better rules reach every site with a new image tag.
-- ✅ **Tested.**  A varnishtest for every rule, and examples that run against
-  Plone 6.2 and Volto 19.
+- ✅ **Tested with every Plone 6.**  A varnishtest for every rule, and
+  examples that run against Plone 6.2 and Volto 19.  An editor's and a
+  visitor's work in a browser ran through the rules on Plone 6.0, 6.1 and
+  6.2, each with Classic UI and with its Volto (17, 18 and 19): nothing was
+  blocked but an upload over the limit.
 - ✅ **Actively maintained.**  Zest Software maintains it and keeps the rules
   up to date with what scanners try next.
 
@@ -420,16 +423,27 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     client of the API, needs them in the allow list (see below).
   - Per call of the REST API: the query parameters that Volto sends to that
     endpoint (`@search` takes any index, as Volto's search page passes on its
-    own query string), and none on a POST, PUT, PATCH or DELETE; integers for
+    own query string; `@search`, `@vocabularies`, `@sharing` and `@groups`
+    take any name, as Volto puts the typed text in the URL without encoding
+    it, so `tom & jerry` turns `jerry` into a name; an encoded letter, digit
+    or `_.:-` in a name is blocked everywhere), and none on a POST, PUT, PATCH or DELETE; integers for
     `b_size`, `b_start`, `limit` and depths, `ascending`, `descending` or
     `reverse` for `sort_order`, a flag for `fullobjects` and the like, names
-    for `metadata_fields` and `expand`: 400.  A visitor gets at most 1000
+    for `metadata_fields` and `expand`, UIDs for `uids`: 400.  A visitor gets at most 1000
     items at a time and no `fullobjects` in `@search` (400).  A body must be
     JSON (`@aliases` also takes its CSV file): 415.  At most 64 KB, except
     where editors upload (content, users, control panels, types, aliases),
     and from a visitor always: 413.  What a visitor sends to log in, comment,
     reset a password and the contact form may only have the keys Volto
     sends, with text, numbers, `true`, `false` or `null` as values: 400.
+    JSON for the API is an object or an array, and a PATCH or PUT has a
+    body (except PATCH `@workingcopy`), as plone.restapi gives a server
+    error on anything else: 400.
+  - 403 for a change through the REST API with the login cookie of Classic
+    UI (`__ac`) and no token, that a browser sends from another site or
+    another subdomain (`Sec-Fetch-Site`): Plone accepts that cookie in the
+    API without a CSRF token.  The cookie is `SameSite=Lax` and a JSON body
+    needs CORS, but for the cookie another subdomain is the same site.
   - Varnish keeps the body in memory while it reads it, up to 10 MB; a
     bigger form or JSON body gets a 413.  Volto sends files as JSON, in
     base64: a third bigger than the file.  A site where editors upload
@@ -449,8 +463,10 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     overlapping ones (`bytes=0-,0-,0-` sends the file three times).
     Browsers and video players ask for one.
   - 403 for truncated scraper user agents
-    (cut off after the platform, or after `AppleWebKit/537.36`) and the
-    Censys scanner.
+    (cut off after the platform, or after `AppleWebKit/537.36`), the
+    Censys scanner, and the user agents of attack tools and their callback
+    hosts (sqlmap, Nikto, Nuclei, ffuf, WPScan, Nmap, OpenVAS, Burp
+    Collaborator and the like, as in CRS rule 913100).
 
   Not blocked, because a Plone site may have such content: names like
   `test`, `api`, `status`, `health`, `info`, `version`, `mcp`.  The rate limit
@@ -673,7 +689,7 @@ blocked requests as JSON, see `plone_block_junk` above.
 | `waf` | Protection | `waf-attack` | `waf-cwe` | `waf-capec`, `waf-oat`, `waf-cve` |
 |---|---|---|---|---|
 | `user-agent` | Bot mitigation: a truncated user agent of a scraper | `attack-reputation-scanner` | | OAT-011 Scraping |
-| `user-agent` | Scanner detection: truncated user agent of a scanner, Censys | `attack-reputation-scanner` | | CAPEC-310, OAT-014 Vulnerability Scanning |
+| `user-agent` | Scanner detection: truncated user agent of a scanner, Censys, attack tools (sqlmap, Nikto, Nuclei, ...) | `attack-reputation-scanner` | | CAPEC-310, OAT-014 Vulnerability Scanning |
 | `ua-attack` | SQL injection (SQLi) in the `User-Agent` | `attack-sqli` | CWE-89 | CAPEC-66 |
 | `ua-attack` | Log4Shell (RCE) in the `User-Agent` | `attack-rce` | CWE-917 | CVE-2021-44228 |
 | `ua-attack` | Shellshock (RCE) in the `User-Agent` | `attack-rce` | CWE-78 | CVE-2014-6271 |
@@ -724,7 +740,9 @@ blocked requests as JSON, see `plone_block_junk` above.
 | `api-batch` | Resource exhaustion: more than 1000 items, or full objects in a search, for a visitor | | CWE-770 | OAT-015 Denial of Service |
 | `api-content-type` | Protocol enforcement (restricted content types): a body of the REST API that is not JSON | `attack-protocol` | CWE-436 | |
 | `api-body-size` | A body of the REST API bigger than that call needs | `attack-protocol` | CWE-770 | |
+| `api-body-json` | A body of the REST API that is no JSON object or array, or a PATCH or PUT without one | | CWE-20 | |
 | `api-body-keys` | Mass assignment: other keys in what a visitor sends | | CWE-915 | |
+| `api-csrf` | Cross-site request forgery: a change through the REST API with the login cookie of Classic UI, from another site or subdomain | | CWE-352 | CAPEC-62 |
 | `api-anonymous` | Attack surface reduction: the REST API without a token or login cookie, except what a visitor uses | | CWE-306 | OAT-014 Vulnerability Scanning |
 | `ratelimit` | Rate limiting per client IP address | | CWE-770 | OAT-015 Denial of Service |
 | `ratelimit-login` | Rate limiting of logging in | | CWE-307 | OAT-008 Credential Stuffing |

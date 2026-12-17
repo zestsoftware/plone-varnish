@@ -110,8 +110,14 @@ sub plone_block_junk {
         call plone_waf_log;
         return (synth(403, "Forbidden"));
     }
-    # The Censys scanner: not a search engine, it brings no visitors.
-    if (req.http.User-Agent ~ "CensysInspect/") {
+    # The Censys scanner: not a search engine, it brings no visitors.  And
+    # attack tools that name themselves (CRS 913100, scanner detection):
+    # sqlmap, Nikto, Nuclei, ffuf, gobuster, DirBuster, WPScan, Nmap's
+    # scripts, masscan, ZGrab, OpenVAS, Nessus (and its .nasl scripts),
+    # Acunetix, Netsparker, Arachni, w3af, Jaeles, and the callback domains
+    # of Burp Collaborator and interactsh in a user agent.
+    if (req.http.User-Agent ~ "CensysInspect/" ||
+        req.http.User-Agent ~ "(?i)\b(sqlmap|nikto|nuclei|fuzz faster u fool|gobuster|dirbuster|wpscan|nmap scripting engine|masscan|zgrab|nessus|acunetix|netsparker|arachni|w3af|jaeles)\b|\bopenvas|\.nasl\b|\.(burpcollaborator\.net|oastify\.com|interact\.sh|oast\.(pro|live|site|online|fun|me))\b") {
         set req.http.x-plone-waf = "user-agent attack-reputation-scanner CAPEC-310 OAT-014";
         call plone_waf_log;
         return (synth(403, "Forbidden"));
@@ -436,6 +442,12 @@ sub plone_block_junk_json {
     elseif (bodyaccess.rematch_req_body("(?:[\[{]\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:\s*+)?+){100}") != 0) {
         set req.http.x-plone-waf = "body-depth CWE-674 CAPEC-230";
     }
+    # Input validation (CWE-20): Volto sends an object or an array to the
+    # REST API; anything else gives a server error in plone.restapi.
+    elseif (req.http.x-plone-api-keys &&
+            bodyaccess.rematch_req_body("\A\s*+[\[{]") != 1) {
+        set req.http.x-plone-waf = "api-body-json CWE-20";
+    }
     # Mass assignment (CWE-915): the calls that a visitor makes and whose
     # body Volto fixes (plone_block_api_body) take an object with only its
     # keys, and only text, numbers, true, false or null as values.
@@ -535,6 +547,24 @@ sub plone_block_api {
         call plone_waf_log;
         return (synth(401, "Unauthorized"));
     }
+    # Cross-site request forgery (CSRF, CWE-352): a change through the API
+    # with the login cookie of Classic UI (__ac), which Plone accepts there
+    # without a CSRF token, sent by a browser from another site or from
+    # another subdomain of this one (Sec-Fetch-Site, set by the browser).
+    # SameSite=Lax keeps the cookie from other sites, and a body of JSON
+    # needs CORS (plone_block_api_body), but another subdomain is the same
+    # site for the cookie.  Volto sends a token and its requests are
+    # same-origin; a request without Sec-Fetch-Site (no browser) passes.
+    if (req.http.x-plone-api !~ "^(GET|OPTIONS) " &&
+        !req.http.Authorization &&
+        req.http.Cookie ~ "(^|;\s*)__ac(_[a-z]+)?=" &&
+        req.http.Sec-Fetch-Site ~ "^(cross-site|same-site)$") {
+        set req.http.x-plone-waf = "api-csrf CWE-352 CAPEC-62";
+        unset req.http.x-plone-api;
+        unset req.http.x-plone-anonymous;
+        call plone_waf_log;
+        return (synth(403, "Forbidden"));
+    }
     call plone_block_api_query;
     call plone_block_api_body;
     unset req.http.x-plone-api;
@@ -543,9 +573,12 @@ sub plone_block_api {
 
 # The query string of a call of plone_block_api (input validation, CWE-20):
 # for each endpoint the names of the parameters that Volto sends, from its
-# source and the recording.  @search takes the name of any index: Volto's
-# search page passes on the query string of its own URL.  Then the values
-# of the parameters that Plone reads as a number, a choice or a name.
+# source and the recording.  Not for @search, @vocabularies, @sharing and
+# @groups: Volto puts what a visitor or editor types in their query string
+# without encoding it, so "tom & jerry" in the search box sends a parameter
+# " jerry*"; and @search takes the name of any index, as Volto's search page
+# passes on the query string of its own URL.  Then the values of the
+# parameters that Plone reads as a number, a choice or a name.
 sub plone_block_api_query {
     if (req.url !~ "\?") {
         return;
@@ -553,15 +586,16 @@ sub plone_block_api_query {
     # "&name=value&name2" for the rules below: a name is each "&" with what
     # follows, up to "=", "&" or the end.
     set req.http.x-plone-query = regsub(req.url, "^[^?]*\?", "&");
-    if (req.http.x-plone-query ~ "&(?![A-Za-z0-9_.:-]+(=|&|$))[^&]") {
-        # Anything but a letter, digit, _, ., : or - in a name: also a name
-        # URL encoded, which would hide it from the rules below.
+    if (req.http.x-plone-query ~ "(?i)&[^&=]*%(3[0-9a]|[46][1-9a-f]|[57][0-9a]|5f|2[de])") {
+        # A letter, digit, _, ., : or - URL encoded in a name, which would
+        # hide it from the rules below (b%5Fsize).  Browsers and Volto never
+        # encode them.
         set req.http.x-plone-waf = "api-query CWE-20";
     } elseif (req.http.x-plone-api ~ "^GET (content|@history)$") {
         if (req.http.x-plone-query ~ "&(?!(b_size|b_start|fullobjects|expand(\.[A-Za-z_]+\.[A-Za-z_]+)?)(=|&|$))[^&]") {
             set req.http.x-plone-waf = "api-query CWE-20";
         }
-    } elseif (req.http.x-plone-api ~ "^GET @search$") {
+    } elseif (req.http.x-plone-api ~ "^GET @(search|vocabularies|sharing|groups)$") {
     } elseif (req.http.x-plone-api ~ "^GET @navigation$") {
         if (req.http.x-plone-query ~ "&(?!expand\.navigation\.depth(=|&|$))[^&]") {
             set req.http.x-plone-waf = "api-query CWE-20";
@@ -570,11 +604,11 @@ sub plone_block_api_query {
         if (req.http.x-plone-query ~ "&(?!expand\.contextnavigation\.[A-Za-z_]+(=|&|$))[^&]") {
             set req.http.x-plone-waf = "api-query CWE-20";
         }
-    } elseif (req.http.x-plone-api ~ "^GET @(comments|vocabularies|aliases)$") {
-        if (req.http.x-plone-query ~ "&(?!(b_size|b_start|title|tokens?|q|manual|datetime)(=|&|$))[^&]") {
+    } elseif (req.http.x-plone-api ~ "^GET @(comments|aliases)$") {
+        if (req.http.x-plone-query ~ "&(?!(b_size|b_start|q|manual|datetime|start|end)(=|&|$))[^&]") {
             set req.http.x-plone-waf = "api-query CWE-20";
         }
-    } elseif (req.http.x-plone-api ~ "^GET @(users|groups)$") {
+    } elseif (req.http.x-plone-api ~ "^GET @users$") {
         if (req.http.x-plone-query ~ "&(?!(query|search|limit|groups-filter:list)(=|&|$))[^&]") {
             set req.http.x-plone-waf = "api-query CWE-20";
         }
@@ -582,8 +616,8 @@ sub plone_block_api_query {
         if (req.http.x-plone-query ~ "&(?!(relation|onlyBroken|source|target|query_source|query_target)(=|&|$))[^&]") {
             set req.http.x-plone-waf = "api-query CWE-20";
         }
-    } elseif (req.http.x-plone-api ~ "^GET @(sharing|translation-locator|linkintegrity|blocktypes|querystring-search)$") {
-        if (req.http.x-plone-query ~ "&(?!(search|target_language|uids|path|query)(=|&|$))[^&]") {
+    } elseif (req.http.x-plone-api ~ "^GET @(translation-locator|linkintegrity|blocktypes|querystring-search)$") {
+        if (req.http.x-plone-query ~ "&(?!(target_language|uids|path|query)(=|&|$))[^&]") {
             set req.http.x-plone-waf = "api-query CWE-20";
         }
     } elseif (req.http.x-plone-query ~ "&[^&]") {
@@ -591,13 +625,14 @@ sub plone_block_api_query {
         # and DELETE.
         set req.http.x-plone-waf = "api-query CWE-20";
     }
-    # The values that Plone reads as a number, a choice, a flag or names.
+    # The values that Plone reads as a number, a choice, a flag, names or UIDs.
     if (req.http.x-plone-waf) {
-    } elseif (req.http.x-plone-query ~ "&b_size=(?!-?[0-9]{1,12}(&|$))" ||
+    } elseif (req.http.x-plone-query ~ "&b_size=(?!(-?[0-9]{1,12})?(&|$))" ||
               req.http.x-plone-query ~ "&(b_start|limit|path\.depth|expand\.navigation\.depth|expand\.contextnavigation\.(bottom|top)Level)=(?![0-9]{1,9}(&|$))" ||
               req.http.x-plone-query ~ "&sort_order=(?!(ascending|descending|reverse)(&|$))" ||
               req.http.x-plone-query ~ "&(fullobjects|show_inactive|use_site_search_settings|onlyBroken|expand\.contextnavigation\.includeTop)=(?!(true|false|1|0)?(&|$))" ||
               req.http.x-plone-query ~ "&metadata_fields(:list)?=(?![A-Za-z0-9_]+(&|$))" ||
+              req.http.x-plone-query ~ "&uids(:list)?=(?![0-9a-f]{32}(&|$))" ||
               req.http.x-plone-query ~ "&expand=(?![A-Za-z0-9_-]+(%2[cC][A-Za-z0-9_-]+|,[A-Za-z0-9_-]+)*(&|$))") {
         set req.http.x-plone-waf = "api-query CWE-20";
     }
@@ -628,8 +663,19 @@ sub plone_block_api_query {
 # are checked in plone_block_junk_json (x-plone-api-keys).
 sub plone_block_api_body {
     unset req.http.x-plone-api-keys;
-    if (req.method !~ "^(POST|PUT|PATCH|DELETE)$" ||
-        (!req.http.Transfer-Encoding && std.integer(req.http.Content-Length, 0) == 0)) {
+    if (req.method !~ "^(POST|PUT|PATCH|DELETE)$") {
+        return;
+    }
+    if (!req.http.Transfer-Encoding && std.integer(req.http.Content-Length, 0) == 0) {
+        # Volto sends a body with every PATCH and PUT but one; without it
+        # plone.restapi reads nothing as JSON and gives a server error.
+        if (req.http.x-plone-api ~ "^(PATCH|PUT) " && req.http.x-plone-api !~ " @workingcopy$") {
+            set req.http.x-plone-waf = "api-body-json CWE-20";
+            unset req.http.x-plone-api;
+            unset req.http.x-plone-anonymous;
+            call plone_waf_log;
+            return (synth(400, "Bad Request"));
+        }
         return;
     }
     if (req.http.Content-Type !~ "(?i)^\s*application/json\s*(;|$)" &&
@@ -659,6 +705,8 @@ sub plone_block_api_body {
         set req.http.x-plone-api-keys = "email-notification";
     } elseif (req.http.x-plone-api ~ "^(POST|PATCH) @comments$") {
         set req.http.x-plone-api-keys = "comments";
+    } elseif (req.http.Content-Type ~ "(?i)^\s*application/json\s*(;|$)") {
+        set req.http.x-plone-api-keys = "json";
     }
 }
 

@@ -445,6 +445,21 @@ client c1 {
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; CensysInspector)"
     rxresp
     expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: curl/8.7.1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: python-requests/2.32.3"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Nucleus/1.0"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; SonarQubeNessusSync)"
+    rxresp
+    expect resp.status == 200
     txreq -url "/" -hdr "User-Agent: SleepMonitor/1.0 (sleep mode; +https://example.org/union-select)"
     rxresp
     expect resp.status == 200
@@ -551,6 +566,36 @@ client c2 {
     rxresp
     expect resp.status == 403
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; CensysInspect/1.1; +https://about.censys.io/)"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: sqlmap/1.7.4#stable (https://sqlmap.org)"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: Nuclei - Open-source project (github.com/projectdiscovery/nuclei)"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: Fuzz Faster U Fool v2.0.0"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 [en] (X11, U; OpenVAS-VT 22.4.1)"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: Microsoft WinRM Client OpenVASVT"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: mercuryboard_user_agent_sql_injection.nasl'"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.00 (Nikto/2.5.0) (Evasions:None) (Test:000003)"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: http://lmb1ikpej3yys0gqft8lxewm2d89w5qtgh840sp.burpcollaborator.net/6.17.0.RELEASE iPhone1"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: WPScan v3.8.25 (https://wpscan.com/wordpress-security-scanner)"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; Nmap Scripting Engine; https://nmap.org/book/nse.html)"
     rxresp
     expect resp.status == 403
 
