@@ -54,7 +54,7 @@ dev = [
 
 [project.urls]
 Repository = "https://github.com/zestsoftware/plone-varnish"
-Documentation = "https://MY_READTHEDOCS_PROJECT_SLUG.readthedocs.io/"
+Documentation = "https://zestsoftware.github.io/plone-varnish/"
 
 [build-system]
 requires = ["setuptools"]
