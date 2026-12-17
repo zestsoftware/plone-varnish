@@ -242,7 +242,7 @@ limited cache time does.
 - **People.**  Name and portrait of an author, if those are public.  A user profile is not content.
 - **The visitor.**  Language by cookie or browser, and queries with "current user".
 
-Deploys change everything as well; after a deploy the whole cache is emptied, see the [README](../README.md#deploys).
+Deploys change everything as well; after a deploy the whole cache is emptied, see {doc}`/how-to-guides/deploys`.
 
 ## What Plone already knows
 

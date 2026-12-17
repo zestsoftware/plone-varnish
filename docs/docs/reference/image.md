@@ -1,0 +1,34 @@
+---
+myst:
+  html_meta:
+    "description": "Using the image, its tags, and its rebuilds for security updates."
+    "property=og:description": "Using the image, its tags, and its rebuilds for security updates."
+    "property=og:title": "The image"
+    "keywords": "Plone, Varnish, plone-varnish, The image"
+---
+
+# The image
+
+The image, with your `default.vcl` on top:
+
+```dockerfile
+FROM ghcr.io/zestsoftware/plone-varnish:1
+COPY etc/varnish.vcl /etc/varnish/default.vcl
+```
+
+or use the image as it is, with `default.vcl` as a bind mount
+(`./varnish.vcl:/etc/varnish/default.vcl:ro`) or a Swarm config with target
+`/etc/varnish/default.vcl`.
+
+Tags: `1.2.3`, `1.2`, `1`, only for releases.  Pin a release; Dependabot or
+Renovate opens the update.
+
+The official varnish image is rebuilt for Varnish and Debian security
+updates.  Every night CI checks whether the image of the latest release is
+still built on the current base image.  If not, it rebuilds the image from the
+release tag, tests it and pushes it under the same tags.  So a tag does not
+always give the same image: pin it with its digest
+(`ghcr.io/zestsoftware/plone-varnish:1.2.3@sha256:...`) and Renovate or
+Dependabot also opens a pull request for the rebuild.  Older releases are not
+rebuilt.  To rebuild by hand: Actions, "Rebuild", "Run workflow" with
+"force".

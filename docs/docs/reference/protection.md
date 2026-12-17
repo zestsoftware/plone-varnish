@@ -1,0 +1,179 @@
+---
+myst:
+  html_meta:
+    "description": "Every rule of plone_block_junk and plone_ratelimit."
+    "property=og:description": "Every rule of plone_block_junk and plone_ratelimit."
+    "property=og:title": "`plone/protection.vcl`"
+    "keywords": "Plone, Varnish, plone-varnish, `plone/protection.vcl`"
+---
+
+# `plone/protection.vcl`
+
+- `plone_block_junk`: answers scanners and junk without the backend.  It looks
+  at the path, and in the query string at `b_start` and `sort_on`, which Plone
+  itself parses, and at the syntax of attacks.
+  - 400: invalid UTF-8 (a server error in Zope), path traversal (also
+    encoded twice, `%252e%252e%252f` or `%252e%252e/`), SQL injection after
+    an apostrophe in the path (`'%20union%20select`, `'OR(SLEEP(8))`),
+    characters that are never in a Plone path (quotes, `<>`, backslash, `{}`,
+    `|`, `==`, `&&`: JavaScript and escaped JSON cut out of bundles and Volto
+    pages; encoded control characters such as the line breaks `%0D%0A` of
+    header injection), SQL delays, `union select`, Log4j lookups (also
+    nested: `${${lower:j}ndi:`) and Shellshock (`() { :; };`) in the user
+    agent, a
+    `b_start:int` that is not an integer, `b_start` given more than once or as
+    a list (`b_start:int:list`), and a `sort_on` with anything but letters,
+    digits and `_` (SQL injection).
+  - 400 in the query string: the syntax of an attack (SQL injection, scripts,
+    Log4j lookups, also nested, control characters), also in
+    `SearchableText`; path
+    traversal, `/etc/passwd`, `win.ini`, `file://`, any delay such as
+    `sleep(if(...))` or `||pg_sleep(1)`, template injection (`{{7*7}}`,
+    `${7*7}`, `#{7*7}`, `{{groovy}}`), PHP-CGI arguments (CVE-2024-4577: a soft hyphen
+    `%AD` starting a parameter name, `allow_url_include`,
+    `auto_prepend_file`) and shell commands (`|id`, `;wget`, `$(id)`,
+    `` `id` ``, `;sleep 5`, `|echo ...`) in every other parameter.  Visitors can search for words that
+    attacks use too, such as `union select`, `<script>` or
+    `../../etc/passwd`.
+  - 404 anywhere: segments starting with a dot, also encoded as `%2e` (except
+    `/.well-known/`),
+    extensions that are never Plone content (`.php`, `.yml`, `.env`, `.log`,
+    `.tfstate`, `.pem`, `.axd`, backups, ...), `node_modules`, `phpinfo`,
+    secrets such as `id_rsa`, Postman collections, the cloud metadata address
+    `169.254.169.254` (SSRF probes), and "links" that crawlers cut out of CSS, SVG
+    and fonts (SVG path data, glyph names, comma lists).
+  - 404 only in the root: archives, `package.json` and other build files,
+    `Makefile` and friends, `*.config.js`, the runtime configuration of
+    JavaScript apps (`env.js`, `config.js`, `aws-exports.js`), credential
+    files (`auth.json`, `client_secrets.json`, `env.txt`), and paths of
+    software that is not known (`/evox/`, `/odinhttpcall…`).  Deeper in the
+    site such files may be uploads by editors.
+  - 404 for other software that scanners look for, each with its own name:
+    `wordpress`, `tomcat` (and JBoss), `nacos`, `druid`, `swagger`, `graphql`
+    (and GraphiQL), `struts` (`/index.do`, `/login.action`), `router`,
+    `exchange`, `vpn`, `umbraco`, `sitecore`, `docker`, `elasticsearch`,
+    `pprof` (Go's `/debug/pprof`), `jenkins` (and Hudson), `sharepoint` (and
+    FrontPage), `grafana`, `phpmyadmin`, `adminer`, `atlassian`
+    (`/rest/applinks/`), `apache` (`/server-status`), `laravel` (Telescope),
+    `vmware` (`/sdk/`), `spring` (`/actuator`), `solr`, `geoserver`, `sap`
+    (`/developmentserver`), `kubernetes`, `magento`, `yii` (debug), `ipfs`,
+    `gitlab`, `kibana`, `sonarqube`, `nagios`, `zabbix`, `iis`
+    (`/aspnet_client`), `drupal`, `joomla`; container registries count as
+    `docker`, `/autodiscover` as `exchange`, `/webui/` as `router`, `/mysql`
+    and `/dbadmin` as `phpmyadmin`, and `/remote/login`, Pulse Secure
+    (`/dana-na`) and Citrix (`/vpn/index.html`) as `vpn`.  The name of an app in
+    the root (`/jenkins`, `/grafana`, `/solr`) is blocked by itself, with
+    all below it; a site with a page of that name allows the software by name
+    (see below).  Ordinary words and names (`/manager`, `/exchange`, `/vpn`,
+    `/debug`, `/hudson`, `/telescope`, `/sdk`) are blocked only with the
+    paths of that software below them.
+  - 405 for CONNECT, TRACE and TRACK, and for WebDAV: every method but GET,
+    HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT and DELETE outside the
+    REST API (`/++api++`, or a request with `Accept: application/json`).
+  - 415 for XML-RPC: a POST with `Content-Type: text/xml`.
+  - 400 for `allowedRolesAndUsers` in the query string (except in
+    `SearchableText`): the security filter of the catalog, which
+    `allowedRolesAndUsers_range=min` turns off in `/@search` (Plone Security
+    Hotfix 20261215).  Plone and Volto never send it.
+  - A form in the body (a POST, PUT or PATCH that is urlencoded,
+    `multipart/form-data`, or has no `Content-Type`) is read too, because
+    Zope reads its fields like those of the query string:
+    `plone_utils/deleteObjectsByPaths:method=1` in a body calls the tool just
+    the same.  400 for any field with `:method` (only the ZMI has those,
+    and it is used on the backend itself), for a field with `:action`
+    together with one of Plone's tools or an encoded letter (Plone's
+    portlet and content rule forms use `:action` with a view; in multipart:
+    any part named with `:method` or `:action`), and for
+    `allowedRolesAndUsers`; 415 for a
+    charset other than UTF-8, ASCII or Latin-1, which would hide the names of
+    the fields.
+  - The JSON of an API request is read too: plone.restapi reads any body of
+    an API request that is not a form as JSON, whatever its `Content-Type`,
+    and the field `data` of a multipart form.  400 for a JSON string that
+    starts with `allowedRolesAndUsers` (in a query posted to
+    `@querystring-search`), for a letter, digit or `_` as a JSON escape
+    (`\u0061`), which would hide it, and for 100 or more arrays or objects
+    opened in a row, which give a server error in Plone; 415 for JSON in
+    UTF-16 or UTF-32.  The rules for forms don't apply to JSON, and these
+    look at the JSON only, not at the text in it: a page about the catalog
+    or about JSON escapes can be saved.  A body without `Content-Type` gets
+    both, as Zope reads it as a form.  Not a TUS upload
+    (`application/offset+octet-stream`), which is a file.
+  - The REST API (`/++api++`, or a request with `Accept: application/json`)
+    is open only for what Volto uses: the endpoints and methods recorded
+    from Volto 19 (`tests/record/volto_calls.md`).  404 for an endpoint that
+    Volto doesn't use (`@principals`, `@tus-upload`, `@unknown`), 405 for a
+    method it doesn't use on that endpoint (`DELETE @search`, `PUT` on a
+    page).  Without a token or login cookie, 401 for everything but what a
+    visitor uses: reading pages, navigation, search, listings, vocabularies
+    and comments, `@site` and the registration form; and posting a comment,
+    the contact form, registering, a password reset and logging in.  Plone's
+    permissions still decide: the token is only checked to be there.  Views
+    (`@@images`) are no endpoints, and Classic UI asking JSON of its pages and
+    views is left alone.  An add-on with endpoints of its own, or another
+    client of the API, needs them in the allow list (see below).
+  - Per call of the REST API: the query parameters that Volto sends to that
+    endpoint (`@search` takes any index, as Volto's search page passes on its
+    own query string; `@search`, `@vocabularies`, `@sharing` and `@groups`
+    take any name, as Volto puts the typed text in the URL without encoding
+    it, so `tom & jerry` turns `jerry` into a name; an encoded letter, digit
+    or `_.:-` in a name is blocked everywhere), and none on a POST, PUT, PATCH or DELETE; integers for
+    `b_size`, `b_start`, `limit` and depths, `ascending`, `descending` or
+    `reverse` for `sort_order`, a flag for `fullobjects` and the like, names
+    for `metadata_fields` and `expand`, UIDs for `uids`: 400.  A visitor gets at most 1000
+    items at a time and no `fullobjects` in `@search` (400).  A body must be
+    JSON (`@aliases` also takes its CSV file): 415.  At most 64 KB, except
+    where editors upload (content, users, control panels, types, aliases),
+    and from a visitor always: 413.  What a visitor sends to log in, comment,
+    reset a password and the contact form may only have the keys Volto
+    sends, with text, numbers, `true`, `false` or `null` as values: 400.
+    JSON for the API is an object or an array, and a PATCH or PUT has a
+    body (except PATCH `@workingcopy`), as plone.restapi gives a server
+    error on anything else: 400.
+  - 403 for a change through the REST API with the login cookie of Classic
+    UI (`__ac`) and no token, that a browser sends from another site or
+    another subdomain (`Sec-Fetch-Site`): Plone accepts that cookie in the
+    API without a CSRF token.  The cookie is `SameSite=Lax` and a JSON body
+    needs CORS, but for the cookie another subdomain is the same site.
+  - Varnish keeps the body in memory while it reads it, up to 10 MB; a
+    bigger form or JSON body gets a 413.  Volto sends files as JSON, in
+    base64: a third bigger than the file.  A site where editors upload
+    bigger files raises the limit in its `vcl_init`:
+
+    ```vcl
+    sub vcl_init {
+        var.global_set("plone_body_limit", "100MB");
+    }
+    ```
+  - 400 for Log4j lookups, Shellshock and SQL injection in the `Referer`,
+    as in the user agent.  SQL injection only with whitespace, or `sleep(`
+    after an apostrophe: a visitor who searched for `sleep(5)` in Volto has
+    that in the `Referer` of the next page.
+  - A `Range` with more than one range is removed: Varnish serves one range
+    from the cache, but on a pass Zope answers every range, also
+    overlapping ones (`bytes=0-,0-,0-` sends the file three times).
+    Browsers and video players ask for one.
+  - 403 for truncated scraper user agents
+    (cut off after the platform, or after `AppleWebKit/537.36`), the
+    Censys scanner, and the user agents of attack tools and their callback
+    hosts (sqlmap, Nikto, Nuclei, ffuf, WPScan, Nmap, OpenVAS, Burp
+    Collaborator and the like, as in CRS rule 913100).
+
+  Not blocked, because a Plone site may have such content: names like
+  `test`, `api`, `status`, `health`, `info`, `version`, `mcp`.  The rate limit
+  takes care of scanners that try those.
+
+  Each blocked request logs the rule that blocked it: see {doc}`/how-to-guides/blocked-requests`.  A false positive goes in the allow list: see {doc}`/how-to-guides/false-positives`.
+
+- `plone_ratelimit`: 100 backend requests per 10 seconds per client, 300 with a
+  login cookie or `Authorization`.  Cache hits don't count.  Rejected requests
+  get a 429 and are logged as `waf:ratelimit`.  Calls of the REST API that
+  cost a client nothing and Plone or others a lot have a limit of their own,
+  for every client (Plone treats a forged token as a visitor, so a cookie
+  can't buy more), logged as `waf:ratelimit-<name>`:
+  - `login`: logging in, 10 a minute;
+  - `mail`: the contact form and password resets, 20 an hour;
+  - `users`: registering and adding users, 20 an hour;
+  - `comments`: posting comments, 60 an hour;
+  - `search`: a full-text search without a token or login cookie, 30 a
+    minute (editors search as they type in Volto's object browser).

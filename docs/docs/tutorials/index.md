@@ -9,11 +9,10 @@ myst:
 
 # Tutorials
 
-This part of the documentation contains tutorials.
+Start here: run plone-varnish in front of Plone on your own machine, see what it blocks and caches, and find out what to change for your own site.
 
-> A tutorial is an experience that takes place under the guidance of a tutor.
-> A tutorial is always learning-oriented.
+```{toctree}
+:maxdepth: 2
 
-```{seealso}
-https://diataxis.fr/tutorials/
+try-the-examples
 ```

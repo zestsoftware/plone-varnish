@@ -95,7 +95,7 @@ linkcheck_ignore = [
     # Ignore file downloads
     r"^/_static/",
     # Ignore pages that require authentication
-    r"https://github.com/zestsoftware/plone_varnish/issues/new",  # requires auth
+    r"https://github.com/zestsoftware/plone-varnish/issues/new",  # requires auth
     # Ignore github.com pages with anchors
     r"https://github.com/.*#.*",
     # Ignore other specific anchors
@@ -122,7 +122,10 @@ master_doc = "index"
 # This pattern also affects html_static_path and html_extra_path.
 exclude_patterns = []
 
-suppress_warnings = []
+suppress_warnings = [
+    # Pygments has no VCL lexer that knows # comments.
+    "misc.highlighting_failure",
+]
 
 
 # -- Options for HTML output -------------------------------------------------
@@ -131,7 +134,7 @@ suppress_warnings = []
 # a list of builtin themes.
 html_theme = "plone_sphinx_theme"  # This can be configured
 html_logo = "_static/logo.svg"
-html_favicon = "_static/favicon.ico"
+html_favicon = "_static/favicon.svg"
 # The default value includes icon-links. Override it with that item omitted,
 # then add it to html_theme_options[footer_content_items].
 html_sidebars = {
@@ -159,7 +162,7 @@ html_theme_options = {
     "icon_links": [
         {
             "name": "GitHub",
-            "url": "https://github.com/zestsoftware/plone_varnish",
+            "url": "https://github.com/zestsoftware/plone-varnish",
             "icon": "fa-brands fa-square-github",
             "type": "fontawesome",
             "attributes": {
@@ -186,7 +189,7 @@ html_theme_options = {
     "navigation_with_keys": True,
     "path_to_docs": "docs/docs",
     "repository_branch": "main",
-    "repository_url": "https://github.com/zestsoftware/plone_varnish",
+    "repository_url": "https://github.com/zestsoftware/plone-varnish",
     "search_bar_text": "Search",
     "show_toc_level": 2,
     "use_edit_page_button": True,
@@ -196,7 +199,7 @@ html_theme_options = {
 # suggest edit link
 # remark:  is mandatory in "edit_page_url_template"
 # html_context = {
-#     "edit_page_url_template": "https://github.com/zestsoftware/plone_varnish/edit/main/docs/",
+#     "edit_page_url_template": "https://github.com/zestsoftware/plone-varnish/edit/main/docs/",
 # }
 
 # Announce that we have an opensearch plugin
@@ -220,6 +223,7 @@ html_extra_path = [
 # Add any paths that contain custom static files (such as style sheets) here,
 # relative to this directory. They are copied after the builtin static files,
 # so a file named "default.css" will overwrite the builtin "default.css".
+html_css_files = ["custom.css"]
 html_static_path = [
     "_static",
 ]

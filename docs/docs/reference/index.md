@@ -4,20 +4,21 @@ myst:
     "description": "plone-varnish Reference"
     "property=og:description": "plone-varnish Reference"
     "property=og:title": "plone-varnish Reference"
-    "keywords": "Plone, _plone-varnish,_ reference"
+    "keywords": "Plone, plone-varnish, reference"
 ---
 
 # Reference
 
-This part of the documentation contains reference material, including APIs, configuration values, and environment variables.
+What each include of plone-varnish does, subroutine by subroutine, every rule in standard security terms, and the image with its tags.
 
-> Reference guides are technical descriptions of the machinery and how to operate it.
-> Reference material is information-oriented.
+```{toctree}
+:maxdepth: 2
 
-```{seealso}
-https://diataxis.fr/reference/
+client
+protection
+caching
+volto
+cache-groups
+security-terms
+image
 ```
-
-## Configuration
-
--   {doc}`plone:contributing/documentation/themes-and-extensions`

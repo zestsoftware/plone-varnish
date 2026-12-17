@@ -9,30 +9,18 @@ myst:
 
 # plone-varnish
 
-Welcome to the documentation for plone-varnish!
-Varnish protection rules (WAF) and caching for Plone 6
+**The first line of defense for your Plone site, right behind the firewall.**
 
-This scaffold provides a ready-to-use environment for creating comprehensive documentation for {term}`Plone` projects, based on {term}`Plone Sphinx Theme`.
+plone-varnish is a shared Varnish configuration and image for Plone 6, Classic UI and Volto.
+It answers scanners, scrapers and malformed requests in Varnish itself, and lets only real visitors through to Plone, from a cache that knows how Plone works: a web application firewall (WAF) with rules written for Plone, plus rate limiting and caching.
 
-Built with Markedly Structured Text ({term}`MyST`), this environment supports rich formatting, directives, and extensions tailored for technical documentation.
+-   New here? {doc}`tutorials/try-the-examples` runs it on your own machine.
+-   {doc}`how-to-guides/set-up` puts it in front of your site.
+-   {doc}`reference/protection` lists every rule, and {doc}`reference/security-terms` maps them to OWASP CRS, CWE, CAPEC and OWASP Automated Threats.
+-   {doc}`concepts/request-flow` explains why a request goes through Traefik twice.
 
-It's structured following the [Diátaxis](https://diataxis.fr/) documentation framework.
-
-```{toctree}
-:caption: How to guides
-:maxdepth: 2
-:hidden: true
-
-how-to-guides/index
-```
-
-```{toctree}
-:caption: Reference
-:maxdepth: 2
-:hidden: true
-
-reference/index
-```
+The code is on [GitHub](https://github.com/zestsoftware/plone-varnish).
+What each release changes for a site is in the [release notes](https://github.com/zestsoftware/plone-varnish/blob/main/RELEASE_NOTES.md).
 
 ```{toctree}
 :caption: Tutorials
@@ -43,11 +31,27 @@ tutorials/index
 ```
 
 ```{toctree}
+:caption: How to guides
+:maxdepth: 2
+:hidden: true
+
+how-to-guides/index
+```
+
+```{toctree}
 :caption: Concepts
 :maxdepth: 2
 :hidden: true
 
 concepts/index
+```
+
+```{toctree}
+:caption: Reference
+:maxdepth: 2
+:hidden: true
+
+reference/index
 ```
 
 ```{toctree}

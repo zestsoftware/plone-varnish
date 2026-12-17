@@ -1,0 +1,16 @@
+/* Hovered table rows in the colour of the logo (_static/logo.svg), with
+   text that stays readable on it.  Inline code keeps its own background. */
+html[data-theme="light"] {
+  --pst-color-table-row-hover-bg: #00688f;
+  --zest-table-row-hover-text: #ffffff;
+}
+html[data-theme="dark"] {
+  --pst-color-table-row-hover-bg: #00aeef;
+  --zest-table-row-hover-text: #002330;
+}
+.table tbody tr:hover > * {
+  color: var(--zest-table-row-hover-text);
+}
+.table tbody tr:hover a {
+  color: inherit;
+}

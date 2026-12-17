@@ -9,12 +9,12 @@ myst:
 
 # Concepts
 
-This part of the documentation contains conceptual guides, including design defense and explanation of concepts for deeper study.
-The Diátaxis framework also calls this class of documentation _explanation_.
+Why plone-varnish works the way it does: the path of a request through Traefik and Varnish, and the background of the cache labels, a purging strategy for Plone and Volto and the relations between URLs that it is based on.
 
-> Explanation is a discursive treatment of a subject, that permits reflection.
-> Explanation is understanding-oriented.
+```{toctree}
+:maxdepth: 2
 
-```{seealso}
-https://diataxis.fr/explanation/
+request-flow
+purging-strategy
+url-relations
 ```
