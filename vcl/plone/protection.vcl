@@ -535,6 +535,24 @@ sub plone_block_api {
         call plone_waf_log;
         return (synth(401, "Unauthorized"));
     }
+    # Cross-site request forgery (CSRF, CWE-352): a change through the API
+    # with the login cookie of Classic UI (__ac), which Plone accepts there
+    # without a CSRF token, sent by a browser from another site or from
+    # another subdomain of this one (Sec-Fetch-Site, set by the browser).
+    # SameSite=Lax keeps the cookie from other sites, and a body of JSON
+    # needs CORS (plone_block_api_body), but another subdomain is the same
+    # site for the cookie.  Volto sends a token and its requests are
+    # same-origin; a request without Sec-Fetch-Site (no browser) passes.
+    if (req.http.x-plone-api !~ "^(GET|OPTIONS) " &&
+        !req.http.Authorization &&
+        req.http.Cookie ~ "(^|;\s*)__ac(_[a-z]+)?=" &&
+        req.http.Sec-Fetch-Site ~ "^(cross-site|same-site)$") {
+        set req.http.x-plone-waf = "api-csrf CWE-352 CAPEC-62";
+        unset req.http.x-plone-api;
+        unset req.http.x-plone-anonymous;
+        call plone_waf_log;
+        return (synth(403, "Forbidden"));
+    }
     call plone_block_api_query;
     call plone_block_api_body;
     unset req.http.x-plone-api;

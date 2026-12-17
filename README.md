@@ -430,6 +430,11 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     and from a visitor always: 413.  What a visitor sends to log in, comment,
     reset a password and the contact form may only have the keys Volto
     sends, with text, numbers, `true`, `false` or `null` as values: 400.
+  - 403 for a change through the REST API with the login cookie of Classic
+    UI (`__ac`) and no token, that a browser sends from another site or
+    another subdomain (`Sec-Fetch-Site`): Plone accepts that cookie in the
+    API without a CSRF token.  The cookie is `SameSite=Lax` and a JSON body
+    needs CORS, but for the cookie another subdomain is the same site.
   - Varnish keeps the body in memory while it reads it, up to 10 MB; a
     bigger form or JSON body gets a 413.  Volto sends files as JSON, in
     base64: a third bigger than the file.  A site where editors upload
@@ -725,6 +730,7 @@ blocked requests as JSON, see `plone_block_junk` above.
 | `api-content-type` | Protocol enforcement (restricted content types): a body of the REST API that is not JSON | `attack-protocol` | CWE-436 | |
 | `api-body-size` | A body of the REST API bigger than that call needs | `attack-protocol` | CWE-770 | |
 | `api-body-keys` | Mass assignment: other keys in what a visitor sends | | CWE-915 | |
+| `api-csrf` | Cross-site request forgery: a change through the REST API with the login cookie of Classic UI, from another site or subdomain | | CWE-352 | CAPEC-62 |
 | `api-anonymous` | Attack surface reduction: the REST API without a token or login cookie, except what a visitor uses | | CWE-306 | OAT-014 Vulnerability Scanning |
 | `ratelimit` | Rate limiting per client IP address | | CWE-770 | OAT-015 Denial of Service |
 | `ratelimit-login` | Rate limiting of logging in | | CWE-307 | OAT-008 Credential Stuffing |

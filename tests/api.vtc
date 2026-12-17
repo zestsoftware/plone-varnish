@@ -48,6 +48,9 @@ logexpect l1 -v v1 -g request {
     expect 0 = VCL_Log {^waf-cwe:CWE-770$}
     expect * * VCL_Log {^waf:api-body-keys$}
     expect 0 = VCL_Log {^waf-cwe:CWE-915$}
+    expect * * VCL_Log {^waf:api-csrf$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-352$}
+    expect 0 = VCL_Log {^waf-capec:CAPEC-62$}
 } -start
 
 client c1 {
@@ -283,6 +286,30 @@ client c1 {
     expect resp.status == 400
     # Registering: the fields of the site's registration form.
     txreq -req POST -url "/++api++/@users" -hdr "Content-Type: application/json" -body {{"email": "a@example.org", "fullname": "b", "location": "c"}}
+    rxresp
+    expect resp.status == 200
+
+    # Cross-site request forgery: a change with the login cookie of Classic
+    # UI, from another site or another subdomain.
+    txreq -req PATCH -url "/++api++/page" -hdr "Content-Type: application/json" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -hdr "Sec-Fetch-Site: cross-site" -body "{}"
+    rxresp
+    expect resp.status == 403
+    txreq -req DELETE -url "/++api++/page/@lock" -hdr "Content-Type: application/json" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -hdr "Sec-Fetch-Site: same-site" -body "{}"
+    rxresp
+    expect resp.status == 403
+    txreq -req PATCH -url "/++api++/page" -hdr "Content-Type: application/json" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -hdr "Sec-Fetch-Site: same-origin" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -req PATCH -url "/++api++/page" -hdr "Content-Type: application/json" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -req PATCH -url "/++api++/page" -hdr "Content-Type: application/json" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -hdr "Authorization: Bearer x" -hdr "Sec-Fetch-Site: cross-site" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -req PATCH -url "/++api++/page" -hdr "Content-Type: application/json" -hdr "Cookie: auth_token=x" -hdr "Sec-Fetch-Site: cross-site" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -hdr "Sec-Fetch-Site: cross-site"
     rxresp
     expect resp.status == 200
 } -run
