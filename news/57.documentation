@@ -1,0 +1,2 @@
+The details moved from the README to a documentation section in `docs/`, built with Sphinx from the cookieplone documentation scaffold: tutorials, how-to guides, concepts and reference.  The README keeps the overview, a quick start and links into the docs.
+The documentation is published to https://zestsoftware.github.io/plone-varnish/ from `main` (`.github/workflows/docs.yml`); each pull request that changes `docs/` builds it, and a warning fails the build.

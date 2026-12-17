@@ -122,7 +122,7 @@ a listing that is requested with a `POST` has no labels.
 **Headers.**  `Cache-Groups` and `Cache-Group-Invalidation` from [RFC 9875](https://www.rfc-editor.org/rfc/rfc9875), so this is not tied to
 Varnish.
 
-**Deploys** can change templates, translations and styles: empty the whole cache.  See the [README](../README.md#deploys).
+**Deploys** can change templates, translations and styles: empty the whole cache.  See {doc}`/how-to-guides/deploys`.
 
 ## Measured
 

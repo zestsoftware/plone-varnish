@@ -6,8 +6,8 @@
 # (OAT).  The terms classify the rules; the rules themselves are not those of
 # the CRS.  They see the URL, the method, the User-Agent and the Referer, and
 # in the request body a form, and the JSON of an API request
-# (plone_block_junk_body).  The README has a table of all rules, see
-# "Security terms".
+# (plone_block_junk_body).  docs/docs/reference/security-terms.md has a
+# table of all rules.
 #
 #     include "plone/client.vcl";
 #     include "plone/protection.vcl";
@@ -58,7 +58,8 @@ sub vcl_init {
 #
 # A term that doesn't apply is not logged.  varnishncsa writes each with
 # %{VCL_Log:waf-cwe}x and the like: one line per field, so that a JSON log
-# of varnishncsa -j can have a field for each (see the README).
+# of varnishncsa -j can have a field for each (see
+# docs/docs/how-to-guides/blocked-requests.md).
 sub plone_waf_log {
     std.log("waf:" + regsub(req.http.x-plone-waf, " .*$", ""));
     if (req.http.x-plone-waf ~ " attack-") {

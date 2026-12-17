@@ -1,0 +1,110 @@
+# plone-varnish
+
+Documentation for plone-varnish.
+Varnish protection rules (WAF) and caching for Plone 6
+
+This project provides a Sphinx-based documentation environment for your Plone project, powered by the [Plone Sphinx Theme](https://github.com/plone/plone-sphinx-theme).
+It's generated using the `documentation_starter` template from [Cookieplone](https://github.com/plone/cookieplone).
+
+
+## Prerequisites
+
+-   [uv](https://docs.astral.sh/uv/) is the recommended tool for managing Python versions and project dependencies.
+
+To install uv, use the following command, or visit the [uv installation page](https://docs.astral.sh/uv/getting-started/installation/) for alternative methods.
+
+```shell
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+
+## Build documentation
+
+To build the HTML documentation, issue the following command.
+
+```shell
+make html
+```
+
+To build the HTML documentation and view a live preview while editing your documentation, issue the following command.
+
+```shell
+make livehtml
+```
+
+To check for broken links in your documentation, issue the following command.
+
+```shell
+make linkcheckbroken
+```
+
+To check spelling, grammar, and style in your documentation, issue the following command.
+You should pay attention to errors and warnings, and suggestions may get noisy.
+
+```shell
+make vale
+```
+
+To delete the `docs` build directory and Python virtual environment, and reinitialize Python virtual environment, issue the following command.
+This is useful to force reinstall dependencies and purge cached files in Sphinx builds.
+
+```shell
+make init
+```
+
+For more `make` commands, issue the following command.
+
+```shell
+make help
+```
+
+
+## Customize the plone-varnish documentation
+
+This section provides how-to guidance to customize your documentation.
+
+The file `docs/conf.py` controls the configuration of your documentation.
+It has extensive comments for each part, often with links to the authoritative documentation for extensions and configuration.
+
+The following sections describe customization not addressed in `docs/conf.py`.
+
+
+### Manage dependencies
+
+You can configure which dependencies or requirements you want to use in your documentation using uv.
+Requirements are stored in the `dev` dependency group in the `pyproject.toml` file.
+
+To add a requirement, use the following command.
+
+```shell
+uv add --dev my-requirement
+```
+
+To remove a requirement, use the following command.
+
+```shell
+uv remove --dev my-requirement
+```
+
+See also uv's documentation [Development dependencies](https://docs.astral.sh/uv/concepts/projects/dependencies/#development-dependencies).
+
+After installing a dependency, you might need to add it to your documentation's configuration file, `conf.py`, under the `extensions` key.
+
+
+### Replace static files
+
+You might want to replace the default static files, located in `docs/_static`, `logo.svg` and `favicon.svg`.
+Plone Sphinx Theme is configured to use these files when rendering documentation to HTML.
+
+If you rename `logo.svg`, you must update `conf.py`, under the `html_logo`, `ogp_image`, and `latex_logo` keys.
+
+
+## GitHub Pages
+
+The workflow `.github/workflows/docs.yml` builds the documentation on each pull request that changes `docs/`, and fails on a warning.
+On `main` it publishes the documentation to https://zestsoftware.github.io/plone-varnish/.
+GitHub Pages needs "GitHub Actions" as its source, in the settings of the repository under Pages.
+
+## Credits and acknowledgements 🙏
+
+Generated using [Cookieplone (2.0.2)](https://github.com/plone/cookieplone) and [cookieplone-templates (6d1b1fa)](https://github.com/plone/cookieplone-templates/commit/6d1b1fa02342c8e4f113313e39080b5423ad20f6) on 2026-12-17 22:31:15.783756. A special thanks to all contributors and supporters!
