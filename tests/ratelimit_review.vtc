@@ -65,15 +65,16 @@ client c2 {
     expect resp.status == 429
 } -run
 
+# The Basic values are no credentials: only the scheme counts here.
 # HTTP Basic authentication: ten wrong passwords (a 401 from Plone) in a
 # minute, then Basic is refused, also a request that would have passed.
 client c3 {
     loop 10 {
-        txreq -url "/++api++/@system" -hdr "X-Forwarded-For: 192.0.2.43" -hdr "Authorization: Basic YWRtaW46d3Jvbmc="
+        txreq -url "/++api++/@system" -hdr "X-Forwarded-For: 192.0.2.43" -hdr "Authorization: Basic not-a-credential-wrong"
         rxresp
         expect resp.status == 401
     }
-    txreq -url "/++api++/@system" -hdr "X-Forwarded-For: 192.0.2.43" -hdr "Authorization: Basic YWRtaW46cmlnaHQ="
+    txreq -url "/++api++/@system" -hdr "X-Forwarded-For: 192.0.2.43" -hdr "Authorization: Basic not-a-credential-right"
     rxresp
     expect resp.status == 429
     # A token from the same address is not Basic.
