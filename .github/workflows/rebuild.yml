@@ -1,9 +1,11 @@
 name: Rebuild
 
-# The official varnish image is rebuilt for Varnish and Debian security
-# updates.  This rebuilds the image of the latest release when its base image
-# changed, and pushes it under the tags of that release (`1.2.3`, `1.2`, `1`),
-# so sites that pin a digest get the update from Renovate or Dependabot.
+# The official varnish image is rebuilt for Varnish updates, and when its
+# Debian base image is (about once a month).  This rebuilds the image of the
+# latest release when its base image changed, or when a Debian update is
+# pending in it (the Dockerfile installs them), and pushes it under the tags
+# of that release (`1.2.3`, `1.2`, `1`), so sites that pin a digest get the
+# update from Renovate or Dependabot.
 
 on:
   schedule:
@@ -52,12 +54,27 @@ jobs:
           # Every platform of the image starts with the layers of the base image.
           current="$(jq -n --argjson base "$(layers "$base")" --argjson image "$(layers "$image")" \
             '$image | to_entries | all($base[.key] as $b | $b != null and .value[:($b | length)] == $b)')"
-          if [ "$current" = "true" ] && [ "$FORCE" != "true" ]; then
-            echo "$image is built on the current $base."
-            rebuild=false
-          else
-            echo "$image is not built on the current $base (or a rebuild was asked for)."
+          # Debian updates that the image does not have yet, only for a
+          # release whose Dockerfile installs them: rebuilding an older one
+          # would change nothing and push a new digest every night.
+          pending=""
+          if git show "$release:Dockerfile" | grep -q 'apt-get upgrade'; then
+            pending="$(docker run --rm --pull always --user root --entrypoint sh "$image" -c \
+              'apt-get update -qq > /dev/null && apt list --upgradable 2> /dev/null | grep / || true')"
+          fi
+          if [ "$FORCE" = "true" ]; then
+            echo "A rebuild of $image was asked for."
             rebuild=true
+          elif [ "$current" != "true" ]; then
+            echo "$image is not built on the current $base."
+            rebuild=true
+          elif [ -n "$pending" ]; then
+            echo "$image is built on the current $base, but has Debian updates pending:"
+            echo "$pending"
+            rebuild=true
+          else
+            echo "$image is built on the current $base, with no Debian updates pending."
+            rebuild=false
           fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "rebuild=$rebuild" >> "$GITHUB_OUTPUT"
