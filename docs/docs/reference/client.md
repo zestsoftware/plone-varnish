@@ -12,7 +12,10 @@ myst:
 - `plone_detect_client_ip`: sets `req.http.x-client-ip` from
   `X-Forwarded-For`, skipping your own proxies from the right (a fixed number
   of hops, and only addresses in `plone_proxies`).  Addresses the client put in
-  front itself are ignored.  It also removes the `sentry-trace` and `baggage`
+  front itself are ignored.  And `req.http.x-client-key`, the client for
+  the rate limits of `plone/protection.vcl`: the address, or for IPv6 its
+  /64 (a household or office has many addresses), when the address writes
+  its first four groups.  It also removes the `sentry-trace` and `baggage`
   headers of visitors: with those, anyone can force Sentry in Volto and Plone
   to trace a request, whatever the sample rate, and use up the quota.  Direct
   requests from `plone_purge`, your own services, keep them.  A

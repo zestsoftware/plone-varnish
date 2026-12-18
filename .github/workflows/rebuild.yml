@@ -2,7 +2,8 @@ name: Rebuild
 
 # The official varnish image is rebuilt for Varnish updates, and when its
 # Debian base image is (about once a month).  This rebuilds the image of the
-# latest final release when its base image changed, or when a Debian update is
+# latest final release of each major version in MAJORS (2.x, and 1.x while
+# sites move to 2) when its base image changed, or when a Debian update is
 # pending in it (the Dockerfile installs them), and pushes it under the tags
 # of that release (`1.2.3`, `1.2`, `1`), so sites that pin a digest get the
 # update from Renovate or Dependabot.  A pre-release such as `2.0.0b1` is not
@@ -31,8 +32,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      release: ${{ steps.check.outputs.release }}
-      rebuild: ${{ steps.check.outputs.rebuild }}
+      releases: ${{ steps.check.outputs.releases }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -43,57 +43,68 @@ jobs:
         id: check
         env:
           FORCE: ${{ inputs.force || false }}
+          # The latest final release of each of these major versions: the one
+          # before the newest keeps its rebuilds while sites move on.
+          MAJORS: "2 1"
         run: |
-          release="$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -xE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
-          base="varnish:$(git show "$release:Dockerfile" | sed -n 's/^ARG VARNISH_VERSION=//p')"
-          image="ghcr.io/zestsoftware/plone-varnish:$release"
-          # The layers of each platform, as their uncompressed digests.
-          layers() {
-            docker buildx imagetools inspect "$1" --format '{{json .Image}}' \
-              | jq -c 'with_entries(.value |= .rootfs.diff_ids)'
-          }
-          # Every platform of the image starts with the layers of the base image.
-          current="$(jq -n --argjson base "$(layers "$base")" --argjson image "$(layers "$image")" \
-            '$image | to_entries | all($base[.key] as $b | $b != null and .value[:($b | length)] == $b)')"
-          # Debian updates that the image does not have yet, only for a
-          # release whose Dockerfile installs them: rebuilding an older one
-          # would change nothing and push a new digest every night.
-          pending=""
-          if git show "$release:Dockerfile" | grep -q 'apt-get upgrade'; then
-            pending="$(docker run --rm --pull always --user root --entrypoint sh "$image" -c \
-              'apt-get update -qq > /dev/null && apt list --upgradable 2> /dev/null | grep / || true')"
-          fi
-          if [ "$FORCE" = "true" ]; then
-            echo "A rebuild of $image was asked for."
-            rebuild=true
-          elif [ "$current" != "true" ]; then
-            echo "$image is not built on the current $base."
-            rebuild=true
-          elif [ -n "$pending" ]; then
-            echo "$image is built on the current $base, but has Debian updates pending:"
-            echo "$pending"
-            rebuild=true
-          else
-            echo "$image is built on the current $base, with no Debian updates pending."
-            rebuild=false
-          fi
-          echo "release=$release" >> "$GITHUB_OUTPUT"
-          echo "rebuild=$rebuild" >> "$GITHUB_OUTPUT"
+          releases=""
+          for major in $MAJORS; do
+            release="$(git tag --list "$major.[0-9]*.[0-9]*" --sort=-v:refname | grep -xE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
+            [ -n "$release" ] || continue
+            base="varnish:$(git show "$release:Dockerfile" | sed -n 's/^ARG VARNISH_VERSION=//p')"
+            image="ghcr.io/zestsoftware/plone-varnish:$release"
+            # The layers of each platform, as their uncompressed digests.
+            layers() {
+              docker buildx imagetools inspect "$1" --format '{{json .Image}}' \
+                | jq -c 'with_entries(.value |= .rootfs.diff_ids)'
+            }
+            # Every platform of the image starts with the layers of the base image.
+            current="$(jq -n --argjson base "$(layers "$base")" --argjson image "$(layers "$image")" \
+              '$image | to_entries | all($base[.key] as $b | $b != null and .value[:($b | length)] == $b)')"
+            # Debian updates that the image does not have yet, only for a
+            # release whose Dockerfile installs them: rebuilding an older one
+            # would change nothing and push a new digest every night.
+            pending=""
+            if git show "$release:Dockerfile" | grep -q 'apt-get upgrade'; then
+              pending="$(docker run --rm --pull always --user root --entrypoint sh "$image" -c \
+                'apt-get update -qq > /dev/null && apt list --upgradable 2> /dev/null | grep / || true')"
+            fi
+            if [ "$FORCE" = "true" ]; then
+              echo "A rebuild of $image was asked for."
+              rebuild=true
+            elif [ "$current" != "true" ]; then
+              echo "$image is not built on the current $base."
+              rebuild=true
+            elif [ -n "$pending" ]; then
+              echo "$image is built on the current $base, but has Debian updates pending:"
+              echo "$pending"
+              rebuild=true
+            else
+              echo "$image is built on the current $base, with no Debian updates pending."
+              rebuild=false
+            fi
+            if [ "$rebuild" = true ]; then releases="$releases $release"; fi
+          done
+          echo "releases=$(jq -cn '$ARGS.positional' --args $releases)" >> "$GITHUB_OUTPUT"
 
   image:
-    name: "Image ${{ needs.check.outputs.release }}"
+    name: "Image ${{ matrix.release }}"
     needs:
       - check
-    if: ${{ needs.check.outputs.rebuild == 'true' }}
+    if: ${{ needs.check.outputs.releases != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ${{ fromJSON(needs.check.outputs.releases) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
-      - name: Checkout ${{ needs.check.outputs.release }}
+      - name: Checkout ${{ matrix.release }}
         uses: actions/checkout@v7
         with:
-          ref: refs/tags/${{ needs.check.outputs.release }}
+          ref: refs/tags/${{ matrix.release }}
           persist-credentials: false
       - name: Test on the new base image
         run: make test
@@ -117,9 +128,9 @@ jobs:
           flavor: latest=false
           tags: |
             type=sha
-            type=semver,pattern={{version}},value=${{ needs.check.outputs.release }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ needs.check.outputs.release }}
-            type=semver,pattern={{major}},value=${{ needs.check.outputs.release }}
+            type=semver,pattern={{version}},value=${{ matrix.release }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ matrix.release }}
+            type=semver,pattern={{major}},value=${{ matrix.release }}
       - name: Build and push
         uses: docker/build-push-action@v7
         with:

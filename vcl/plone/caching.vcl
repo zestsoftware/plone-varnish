@@ -18,6 +18,7 @@
 vcl 4.1;
 
 import std;
+import vsthrottle;
 
 sub plone_recv {
     # PURGE, as plone.cachepurging and cluster purgers send it: every cached
@@ -42,10 +43,8 @@ sub plone_recv {
         return (synth(400, std.ban_error()));
     }
 
-    # Websockets need a direct connection.
-    if (req.http.Upgrade ~ "(?i)websocket") {
-        return (pipe);
-    }
+    # No websockets (plone_block_junk removes Upgrade): nothing is piped,
+    # piped requests would skip the rate limit.
     # Only GET and HEAD come from the cache.  Everything else (POST, OPTIONS
     # for CORS, WebDAV) is passed, not piped: piped requests skip the rate
     # limit.
@@ -99,11 +98,16 @@ sub plone_recv {
     # While Plone is healthy, a stale object is served for at most a minute
     # (and refreshed in the background); when it is sick, as long as
     # beresp.grace allows.
-    if (std.healthy(req.backend_hint)) {
+    # x-plone-fresh comes from plone_groups_hit (cache-groups.vcl), before a
+    # restart: "1" for a page that has to be fetched again, "stale" when that
+    # failed (plone_synth), and then the expired page is better than an
+    # error.  plone_block_junk removes it from a client.
+    if (req.http.x-plone-fresh == "stale") {
+        # The grace of the object, not the 0s of the pass before the restart.
+        unset req.grace;
+    } elseif (std.healthy(req.backend_hint)) {
         set req.grace = 60s;
-        # See plone_groups_hit in cache-groups.vcl, which sets it before a
-        # restart; from a client it means nothing.
-        if (req.restarts > 0 && req.http.x-plone-fresh) {
+        if (req.http.x-plone-fresh == "1") {
             set req.grace = 0s;
         }
     }
@@ -116,9 +120,10 @@ sub plone_backend_response {
     set beresp.http.x-plone-host = bereq.http.host;
 
     # Errors are not cached.  A background refresh that fails keeps the stale
-    # object.
+    # object, and so does a forced one of plone_groups_hit (cache-groups.vcl):
+    # plone_synth then serves it.
     if (beresp.status >= 500) {
-        if (bereq.is_bgfetch) {
+        if (bereq.is_bgfetch || bereq.http.x-plone-fresh == "1") {
             return (abandon);
         }
         set beresp.http.X-Cacheable = "NO - error";
@@ -160,6 +165,9 @@ sub plone_backend_response {
     # with its own 404 in plain text.  Cached, the site would stay "not found"
     # after it is up.  Plone and Volto never send a plain text 404.
     if (beresp.status == 404 && beresp.http.Content-Type ~ "(?i)^text/plain") {
+        if (bereq.is_bgfetch || bereq.http.x-plone-fresh == "1") {
+            return (abandon);
+        }
         set beresp.http.X-Cacheable = "NO - 404 of a proxy";
         set beresp.uncacheable = true;
         set beresp.ttl = 0s;
@@ -223,6 +231,21 @@ sub plone_backend_response {
 }
 
 sub plone_deliver {
+    # A forced fetch of an expired page (plone_groups_hit) that Varnish
+    # could not do (a timeout, no connection): once more, with the expired
+    # page allowed, as plone_synth does after a 5xx of the backend.
+    if (resp.status == 503 && req.http.x-plone-fresh == "1") {
+        set req.http.x-plone-fresh = "stale";
+        return (restart);
+    }
+    # A password that HTTP Basic authentication got wrong (Plone answers
+    # 401): counted as a failed login for ratelimit-login of plone_ratelimit
+    # (protection.vcl), with the same key, which refuses Basic once ten
+    # failed in a minute.
+    if (resp.status == 401 && req.http.Authorization ~ "(?i)^\s*basic\s") {
+        if (vsthrottle.is_denied("login:" + req.http.x-client-key, 10, 60s)) {
+        }
+    }
     if (obj.hits > 0) {
         set resp.http.X-Cache = "HIT";
     } else {
@@ -243,6 +266,12 @@ sub plone_deliver {
 }
 
 sub plone_synth {
+    # A forced fetch of an expired page (plone_groups_hit) that failed: once
+    # more, with the expired page allowed (plone_recv).
+    if (resp.status == 503 && req.http.x-plone-fresh == "1") {
+        set req.http.x-plone-fresh = "stale";
+        return (restart);
+    }
     # Redirects: return (synth(301, "/new/location")) in vcl_recv.
     if (resp.status == 301 || resp.status == 302 || resp.status == 307 || resp.status == 308) {
         set resp.http.Location = resp.reason;

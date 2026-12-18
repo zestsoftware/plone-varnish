@@ -1,0 +1,44 @@
+varnishtest "No websockets: nothing is piped past the rules (#67)"
+
+# A piped request skips plone_ratelimit, and a piped connection carries
+# every request after it past all rules.  Plone and Volto use no websockets:
+# plone_block_junk removes Upgrade, and plone_recv pipes nothing.
+
+server s1 -repeat 20 -keepalive {
+    rxreq
+    expect req.http.Upgrade == <undef>
+    txresp -status 302
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call plone_recv;
+    }
+    sub vcl_miss { call plone_ratelimit; }
+    sub vcl_pass { call plone_ratelimit; }
+    sub vcl_pipe { call plone_forward_client_ip; }
+    sub vcl_backend_fetch { call plone_forward_client_ip; }
+    sub vcl_backend_response { call plone_backend_response; }
+    sub vcl_deliver { call plone_deliver; }
+} -start
+
+# A password in the address, with a websocket header: not piped, so counted.
+client c1 {
+    loop 11 {
+        txreq -url "/@@overview-controlpanel?__ac_name=admin&__ac_password=guess" -hdr "Upgrade: websocket" -hdr "Connection: Upgrade"
+        rxresp
+    }
+    txreq -url "/@@overview-controlpanel?__ac_name=admin&__ac_password=guess" -hdr "Upgrade: websocket" -hdr "Connection: Upgrade"
+    rxresp
+    expect resp.status == 429
+} -run

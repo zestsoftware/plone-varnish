@@ -1,0 +1,267 @@
+varnishtest "plone_ratelimit: what the review of 2.0.0b1 found (#67)"
+
+# The limits of their own: a path as Zope reads it, the login forms and
+# failed HTTP Basic logins, searches in @querystring-search, a password
+# change, and IPv6 clients per /64.  Each client its own address.
+#
+# vsthrottle is a token bucket that refills at limit/period: for login (10 a
+# minute) one every 6 seconds, for search (30 a minute) one every 2 seconds.
+# These clients send a few more than the limit in a row, so the last one is
+# refused.  The backend answers every request with a 401, as Plone does to a
+# wrong password.
+
+server s1 -repeat 600 -keepalive {
+    rxreq
+    txresp -status 401
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (pass);
+    }
+    sub vcl_pass { call plone_ratelimit; }
+    sub vcl_deliver { call plone_deliver; }
+} -start
+
+# @login/ and @login/. are @login for Zope.
+client c1 {
+    loop 5 {
+        txreq -req POST -url "/++api++/@login/" -hdr "X-Forwarded-For: 192.0.2.41" -hdr "Content-Type: application/json" -body "{\"login\": \"x\", \"password\": \"y\"}"
+        rxresp
+        expect resp.status == 401
+    }
+    loop 5 {
+        txreq -req POST -url "/++api++/@login/." -hdr "X-Forwarded-For: 192.0.2.41" -hdr "Content-Type: application/json" -body "{\"login\": \"x\", \"password\": \"y\"}"
+        rxresp
+        expect resp.status == 401
+    }
+    loop 2 {
+        txreq -req POST -url "/++api++/@login//" -hdr "X-Forwarded-For: 192.0.2.41" -hdr "Content-Type: application/json" -body "{\"login\": \"x\", \"password\": \"y\"}"
+        rxresp
+    }
+    txreq -req POST -url "/++api++/@login//" -hdr "X-Forwarded-For: 192.0.2.41" -hdr "Content-Type: application/json" -body "{\"login\": \"x\", \"password\": \"y\"}"
+    rxresp
+    expect resp.status == 429
+} -run
+
+# The login form of Classic UI, also below ++api++ on a Volto site.
+client c2 {
+    loop 11 {
+        txreq -req POST -url "/++api++/@@login" -hdr "X-Forwarded-For: 192.0.2.42" -hdr "Content-Type: application/x-www-form-urlencoded" -body "__ac_name=x&__ac_password=y"
+        rxresp
+    }
+    txreq -req POST -url "/login_form" -hdr "X-Forwarded-For: 192.0.2.42" -hdr "Content-Type: application/x-www-form-urlencoded" -body "__ac_name=x&__ac_password=y"
+    rxresp
+    expect resp.status == 429
+} -run
+
+# The Basic values are no credentials: only the scheme counts here.
+# HTTP Basic authentication: ten wrong passwords (a 401 from Plone) in a
+# minute, then Basic is refused, also a request that would have passed.
+client c3 {
+    loop 10 {
+        txreq -url "/++api++/@system" -hdr "X-Forwarded-For: 192.0.2.43" -hdr "Authorization: Basic not-a-credential-wrong"
+        rxresp
+        expect resp.status == 401
+    }
+    txreq -url "/++api++/@system" -hdr "X-Forwarded-For: 192.0.2.43" -hdr "Authorization: Basic not-a-credential-right"
+    rxresp
+    expect resp.status == 429
+    # A token from the same address is not Basic.
+    txreq -url "/++api++/@system" -hdr "X-Forwarded-For: 192.0.2.43" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 401
+} -run
+
+# A full-text search of a visitor in the body of @querystring-search, which
+# Volto's search block sends, and in @search with a converter.
+client c4 {
+    loop 33 {
+        txreq -req POST -url "/++api++/page/@querystring-search" -hdr "X-Forwarded-For: 192.0.2.44" -hdr "Content-Type: application/json" -body "{\"query\": [{\"i\": \"SearchableText\", \"o\": \"plone.app.querystring.operation.string.contains\", \"v\": \"zebra\"}]}"
+        rxresp
+    }
+    txreq -req POST -url "/++api++/page/@querystring-search" -hdr "X-Forwarded-For: 192.0.2.44" -hdr "Content-Type: application/json" -body "{\"query\": [{\"i\": \"SearchableText\", \"o\": \"plone.app.querystring.operation.string.contains\", \"v\": \"zebra\"}]}"
+    rxresp
+    expect resp.status == 429
+} -run
+client c5 {
+    loop 33 {
+        txreq -url "/++api++/@search?SearchableText:string=zebra" -hdr "X-Forwarded-For: 192.0.2.45"
+        rxresp
+    }
+    txreq -url "/++api++/@search/?SearchableText=zebra" -hdr "X-Forwarded-For: 192.0.2.45"
+    rxresp
+    expect resp.status == 429
+} -run
+
+# A password change has a body and sends no mail: not counted as mail.
+client c6 {
+    loop 25 {
+        txreq -req POST -url "/++api++/@users/editor/reset-password" -hdr "X-Forwarded-For: 192.0.2.46" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"old_password\": \"a\", \"new_password\": \"b\"}"
+        rxresp
+        expect resp.status == 401
+    }
+    # A reset (no body) is, also with a / after it.
+    loop 20 {
+        txreq -req POST -url "/++api++/@users/editor/reset-password/" -hdr "X-Forwarded-For: 192.0.2.46"
+        rxresp
+        expect resp.status == 401
+    }
+    txreq -req POST -url "/++api++/@users/editor/reset-password" -hdr "X-Forwarded-For: 192.0.2.46"
+    rxresp
+    expect resp.status == 429
+} -run
+
+# More ways to check a password: the login view by ++view++, __ac_password
+# in the query string or a form of any page, and a JSON body with a login and
+# a password (the JWT login of plone.restapi reads it on every call).
+client c8 {
+    loop 11 {
+        txreq -req POST -url "/++view++login" -hdr "X-Forwarded-For: 192.0.2.48" -hdr "Content-Type: application/x-www-form-urlencoded" -body "__ac_name=x&__ac_password=y"
+        rxresp
+    }
+    txreq -req POST -url "/++view++login" -hdr "X-Forwarded-For: 192.0.2.48" -hdr "Content-Type: application/x-www-form-urlencoded" -body "__ac_name=x&__ac_password=y"
+    rxresp
+    expect resp.status == 429
+} -run
+client c9 {
+    loop 11 {
+        txreq -url "/news?__ac_name=x&__ac_password=y" -hdr "X-Forwarded-For: 192.0.2.49"
+        rxresp
+    }
+    txreq -req POST -url "/news" -hdr "X-Forwarded-For: 192.0.2.49" -hdr "Content-Type: application/x-www-form-urlencoded" -body "__ac_name=x&__ac_password=y"
+    rxresp
+    expect resp.status == 429
+} -run
+client c10 {
+    loop 11 {
+        txreq -req POST -url "/++api++/@login-renew" -hdr "X-Forwarded-For: 192.0.2.50" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"login\": \"admin\", \"password\": \"guess\"}"
+        rxresp
+    }
+    txreq -req POST -url "/news" -hdr "X-Forwarded-For: 192.0.2.50" -hdr "Content-Type: application/json" -body "{\"login\": \"admin\", \"password\": \"guess\"}"
+    rxresp
+    expect resp.status == 429
+} -run
+
+# A login and password in the JSON of a DELETE, and as escapes on a page.
+client c14 {
+    loop 11 {
+        txreq -req DELETE -url "/++api++/@users/nobody" -hdr "X-Forwarded-For: 192.0.2.53" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"login\": \"admin\", \"password\": \"guess\"}"
+        rxresp
+    }
+    txreq -req POST -url "/news" -hdr "X-Forwarded-For: 192.0.2.53" -hdr "Content-Type: application/json" -body "{\"\\u006cogin\": \"admin\", \"\\u0070assword\": \"guess\"}"
+    rxresp
+    expect resp.status == 429
+} -run
+
+# __ac_password in a multipart form, also on a folded line of its header.
+client c15 {
+    loop 11 {
+        txreq -req POST -url "/news" -hdr "X-Forwarded-For: 192.0.2.54" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data;\r\n name=\"__ac_password\"\r\n\r\nguess\r\n--XyZ--\r\n"
+        rxresp
+    }
+    txreq -req POST -url "/news" -hdr "X-Forwarded-For: 192.0.2.54" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"__ac_password\"\r\n\r\nguess\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 429
+} -run
+
+# A converter with digits or a hyphen on SearchableText.
+client c11 {
+    loop 33 {
+        txreq -url "/++api++/@search?SearchableText:utf8:ustring=zebra" -hdr "X-Forwarded-For: 192.0.2.51"
+        rxresp
+    }
+    txreq -url "/++api++/@search?SearchableText:latin-1=zebra" -hdr "X-Forwarded-For: 192.0.2.51"
+    rxresp
+    expect resp.status == 429
+} -run
+
+# Upgrade: websocket on a POST is no websocket: not piped past the limits.
+client c12 {
+    loop 11 {
+        txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 192.0.2.52" -hdr "Upgrade: websocket" -hdr "Connection: Upgrade" -hdr "Content-Type: application/json" -body "{}"
+        rxresp
+    }
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 192.0.2.52" -hdr "Upgrade: websocket" -hdr "Connection: Upgrade" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 429
+} -run
+
+# IPv4 in IPv6 (a proxy on a dual-stack socket): each address is a client.
+client c13 {
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: ::ffff:198.51.100.1" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: ::ffff:198.51.100.2" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: ::ffff:198.51.100.3" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: ::ffff:198.51.100.4" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: ::ffff:198.51.100.5" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: ::ffff:198.51.100.6" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: ::ffff:198.51.100.7" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: ::ffff:198.51.100.8" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: ::ffff:198.51.100.9" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: ::ffff:198.51.100.10" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: ::ffff:198.51.100.11" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: ::ffff:198.51.100.12" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+} -run
+
+# IPv6: the addresses of one /64 are one client.
+client c7 {
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 2001:db8:1:2::1" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 2001:db8:1:2::2" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 2001:db8:1:2::3" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 2001:db8:1:2::4" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 2001:db8:1:2::5" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 2001:db8:1:2::6" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 2001:db8:1:2::7" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 2001:db8:1:2::8" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 2001:db8:1:2::9" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 2001:db8:1:2::a" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 2001:db8:1:2::b" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 2001:db8:1:2::c" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 429
+} -run

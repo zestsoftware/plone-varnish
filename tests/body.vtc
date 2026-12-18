@@ -57,9 +57,15 @@ client c13 {
     expect resp.status == 400
     # What browsers and Volto send: a % typed by a visitor is %25, other
     # characters are encoded as UTF-8, JSON escapes only for other characters.
-    txreq -url "/++api++/@querystring-search?query=%5B%7B%22i%22%3A%22Title%22%2C%22v%22%3A%22caf%C3%A9+100%2541%22%7D%5D"
+    txreq -url "/++api++/@querystring-search?query=%5B%7B%22i%22%3A%22Title%22%2C%22v%22%3A%22caf%C3%A9+100%25+pure%22%7D%5D"
     rxresp
     expect resp.status == 200
+    # But a % with two hex digits after it (100%41) is a letter encoded twice:
+    # plone.restapi decodes this query once more, and %2561 would hide a name
+    # (100%41 becomes 100A in Plone anyway).
+    txreq -url "/++api++/@querystring-search?query=%5B%7B%22i%22%3A%22Title%22%2C%22v%22%3A%22caf%C3%A9+100%2541%22%7D%5D"
+    rxresp
+    expect resp.status == 400
     txreq -url "/++api++/@querystring-search?query=%5B%7B%22i%22%3A%22Title%22%2C%22v%22%3A%22caf%5Cu00e9%22%7D%5D"
     rxresp
     expect resp.status == 200
@@ -255,16 +261,18 @@ client c12 {
     expect resp.reason == "Bad Request"
 } -run
 
-# JSON of an API request is read, up to the limit (json.vtc).  A body
-# that Plone reads neither as a form nor as JSON is not read, whatever its
-# size: not an API request, or a TUS upload.
+# JSON is read, up to the limit (json.vtc): of an API request, and on any
+# path.  A body that Plone reads neither as a form nor as JSON is not read,
+# whatever its size: a TUS upload.
 client c9 {
     txreq -req POST -url "/++api++/news" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodylen 11000000
     rxresp
     expect resp.status == 413
+    # JSON on any path, too: the JWT login of plone.restapi reads a login
+    # and password from it (ratelimit-login).
     txreq -req POST -url "/news" -hdr "Content-Type: application/json" -bodylen 11000000
     rxresp
-    expect resp.status == 200
+    expect resp.status == 413
     # TUS: plone.restapi has it, Volto doesn't use it, other clients may.
     txreq -req PATCH -url "/++api++/news/@tus-upload/abc" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/offset+octet-stream" -hdr "Tus-Resumable: 1.0.0" -hdr "Upload-Offset: 0" -bodylen 11000000
     rxresp

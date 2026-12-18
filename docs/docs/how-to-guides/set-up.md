@@ -105,7 +105,7 @@ It holds only what is specific to your site, and includes the rules:
 -   `plone_classic_ui` (Volto only): `allow` opens `/ClassicUI`.
 -   Your own redirects and blocks go in `vcl_recv`, between `plone_block_junk` and `plone_recv`.
 
-Keep every call: Varnish refuses a `default.vcl` that leaves out one of them.
+Keep every call.  Varnish refuses a `default.vcl` that never calls one of them, but not one that calls `plone_ratelimit` or `plone_forward_client_ip` in only one of their two subroutines: keep both.
 
 ```vcl
 vcl 4.1;

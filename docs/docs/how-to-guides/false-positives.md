@@ -63,6 +63,34 @@ method, also without a token:
 ^api:@tus-upload$ -> allow
 ```
 
+A site that logs in with SSO (volto-authomatic, with pas.plugins.authomatic or
+pas.plugins.oidc) allows the endpoints of its plugin:
+
+```
+^api:@login-authomatic$ -> allow
+^api:@login-oidc$ -> allow
+^api:@logout-oidc$ -> allow
+```
+
+A site where users log in with their email address puts that address in the
+path of some calls, such as a password reset.  An address in a domain whose
+ending is also a file extension that scanners look for (`.inc`, `.tf`) gets a
+404 (`scan`):
+
+```
+^/\+\+api\+\+/@users/[^/]+@ -> allow
+```
+
+A script that logs in with HTTP Basic authentication and gets ten 401s in a
+minute (pages it may not see) is taken for a password guesser: its Basic
+requests get a 429 until the minute is over.  Give it a token instead
+(`@login`), or let it ask only what it may see.
+
+The allow list does not help for the rules on a body: a page with a text that
+starts with `allowedRolesAndUsers` (a title, or the word formatted as code)
+can't be saved through the REST API.  Write it another way.  Nor for the rate
+limits.
+
 - No comments: a line that is not `<regexp> -> <value>`, or a regular
   expression that does not compile, makes Varnish ignore the whole file
   and keep the list it had, with a `VCL_Error` in `varnishlog`.  An empty
@@ -70,6 +98,7 @@ method, also without a token:
 - Mount a directory over `/etc/varnish/allow/`, not the file itself
   (`./varnish-allow:/etc/varnish/allow:ro`): editors save a file by
   replacing it, and a bind mount of a file keeps showing the old one.  On
-  a Swarm, use a bind mount too: a Swarm config can't change.
+  a Swarm, use a bind mount too, or a Swarm config with a new name for
+  each version of the file (it can't change), as for the VCL.
 - A file that is removed leaves the last list in place: empty it instead.
 - An allowed request logs `waf:allowed`.

@@ -39,6 +39,16 @@ sub plone_detect_client_ip {
     set req.http.x-client-ip = req.http.X-Forwarded-For;
     call plone_strip_proxies;
     set req.http.x-client-ip = regsub(req.http.x-client-ip, "^.*,\s*", "");
+    # The client for the rate limits of protection.vcl: its address, or for
+    # IPv6 its network, a /64, which is one household or office with many
+    # addresses.  The first four groups, when the address writes them all;
+    # with :: among them (or IPv4 in IPv6, ::ffff:192.0.2.1) the whole
+    # address.
+    set req.http.x-client-key = req.http.x-client-ip;
+    if (req.http.x-client-ip ~ "^[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4}){3}:[0-9a-fA-F:]+$") {
+        set req.http.x-client-key = regsub(req.http.x-client-ip,
+            "^([0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4}){3}):.*$", "\1::/64");
+    }
 
     # Header sanitization, against resource exhaustion (CWE-770).
     # The trace of Sentry in Volto and Plone.  A sentry-trace that ends in -1
@@ -67,6 +77,7 @@ sub plone_strip_proxy {
 sub plone_forward_client_ip {
     set bereq.http.X-Forwarded-For = bereq.http.x-client-ip;
     unset bereq.http.x-client-ip;
+    unset bereq.http.x-client-key;
 }
 
 # Access control for cache invalidation: an IP allowlist (the ACL plone_purge).

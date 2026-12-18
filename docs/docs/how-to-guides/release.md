@@ -18,7 +18,7 @@ maintainers; towncrier adds the link to the issue.
 Before a release, add a section to `RELEASE_NOTES.md`: what the release
 means for a site, in plain terms, and what a site has to do.  `make release`
 stops when the version in `version.txt` has no section there.  Then, on an up
-to date `main` or support branch (`1.3.x`):
+to date `main` or support branch (`1.4.x`):
 
 ```
 make release
@@ -37,6 +37,17 @@ A pre-release, such as `2.0.0b1`, from the branch of the coming release
 `RELEASE_NOTES.md` that version.  `make release` then tags `2.0.0b1` and
 goes back to `2.0.0b2.dev0`.  CI pushes its image as `2.0.0b1` only, not as
 `2.0` or `2`, and the nightly rebuild skips it.
+
+The final release of a new major version, such as `2.0.0` after its betas:
+on its branch (`2.0.x`), set `version.txt` to `2.0.0.dev0`, write its section
+in `RELEASE_NOTES.md` for a site that comes from the last final release
+(`1.4.x`), and change the image in the docs and the examples to the new
+major (`:2`).  Make the release there, then the same day make `main` that
+branch (`git push origin origin/2.0.x:main`), with the links to the
+repository in the docs back on `main`: the docs are published from `main`,
+and the nightly rebuild runs the `rebuild.yml` of `main`.  A support branch
+for the old major (`1.4.x`) can be made from its last release at any time.
+Add the old major to `MAJORS` in `rebuild.yml` while sites still use it.
 
 A new release of collective.matomoaitracker that changes
 `varnish/matomoaitracker.vcl` needs a release here:

@@ -208,7 +208,7 @@ html_use_opensearch = "https://zestsoftware.github.io/plone-varnish"
 
 # The name for this set of Sphinx documents.  If None, it defaults to
 # "<project> v<release> documentation".
-html_title = f"{project} v{release}"
+html_title = project
 
 # If false, no index is generated.
 html_use_index = True

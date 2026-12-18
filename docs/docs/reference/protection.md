@@ -14,7 +14,7 @@ myst:
   itself parses, and at the syntax of attacks.
   - 400: invalid UTF-8 (a server error in Zope), path traversal (also
     encoded twice, `%252e%252e%252f` or `%252e%252e/`), SQL injection after
-    an apostrophe in the path (`'%20union%20select`, `'OR(SLEEP(8))`),
+    an apostrophe in the path (`'%20union%20select%201`, `'OR(SLEEP(8))`),
     characters that are never in a Plone path (quotes, `<>`, backslash, `{}`,
     `|`, `==`, `&&`: JavaScript and escaped JSON cut out of bundles and Volto
     pages; encoded control characters such as the line breaks `%0D%0A` of
@@ -99,7 +99,10 @@ myst:
     opened in a row, which give a server error in Plone; 415 for JSON in
     UTF-16 or UTF-32.  The rules for forms don't apply to JSON, and these
     look at the JSON only, not at the text in it: a page about the catalog
-    or about JSON escapes can be saved.  A body without `Content-Type` gets
+    or about JSON escapes can be saved, unless a text in it starts with
+    `allowedRolesAndUsers` (a title, or the word formatted as code).  A body
+    sent to a view (`@@`) with JSON only in `Accept`, as Classic UI uploads
+    files, is no JSON.  A body without `Content-Type` gets
     both, as Zope reads it as a form.  Not a TUS upload
     (`application/offset+octet-stream`), which is a file.
   - The REST API (`/++api++`, or a request with `Accept: application/json`)
@@ -110,24 +113,35 @@ myst:
     page).  Without a token or login cookie, 401 for everything but what a
     visitor uses: reading pages, navigation, search, listings, vocabularies
     and comments, `@site` and the registration form; and posting a comment,
-    the contact form, registering, a password reset and logging in.  Plone's
-    permissions still decide: the token is only checked to be there.  Views
-    (`@@images`) are no endpoints, and Classic UI asking JSON of its pages and
-    views is left alone.  An add-on with endpoints of its own, or another
+    the contact form, registering, a password reset and logging in, and the
+    list of login providers (`GET @login`, for SSO).  Plone's permissions
+    still decide: the token is only checked to be there, so a forged one also
+    lifts the limits for visitors below (1000 items, the search limit).
+    Views (`@@images`) are no endpoints, and Classic UI asking JSON of its
+    pages and views is left alone; but a service called by its view name
+    (`@@GET_application_json_@search`, as plone.rest registers it) gets a
+    404.  An add-on with endpoints of its own, or another
     client of the API, needs them in the allow list (see below).
   - Per call of the REST API: the query parameters that Volto sends to that
     endpoint (`@search` takes any index, as Volto's search page passes on its
-    own query string; `@search`, `@vocabularies`, `@sharing` and `@groups`
-    take any name, as Volto puts the typed text in the URL without encoding
+    own query string; `@search`, `@vocabularies`, `@sources`, `@sharing` and
+    `@groups` take any name, as Volto puts the typed text in the URL without encoding
     it, so `tom & jerry` turns `jerry` into a name; an encoded letter, digit
     or `_.:-` in a name is blocked everywhere), and none on a POST, PUT, PATCH or DELETE; integers for
     `b_size`, `b_start`, `limit` and depths, `ascending`, `descending` or
     `reverse` for `sort_order`, a flag for `fullobjects` and the like, names
-    for `metadata_fields` and `expand`, UIDs for `uids`: 400.  A visitor gets at most 1000
-    items at a time and no `fullobjects` in `@search` (400).  A body must be
+    for `metadata_fields` and `expand`, UIDs for `uids`: 400.  So do a
+    converter on `b_size` or `fullobjects` (`b_size:int`), `b_size` twice,
+    and `b_size=-1` outside `@vocabularies` and `@sources`.  A visitor gets at
+    most 1000 items at a time, also in the query of `@querystring-search`
+    (except Volto's image gallery without criteria, which asks for all
+    children of its page), and no `fullobjects` in `@search` (400).  The
+    query of GET `@querystring-search` may not be encoded twice: plone.restapi
+    decodes it once more (400; also a `%` that a visitor types before two hex
+    digits in a search there, 50%50, which Plone would change anyway).  A body must be
     JSON (`@aliases` also takes its CSV file): 415.  At most 64 KB, except
-    where editors upload (content, users, control panels, types, aliases),
-    and from a visitor always: 413.  What a visitor sends to log in, comment,
+    where editors upload (content, users, control panels, types, aliases)
+    and copy or move many items, and from a visitor always: 413.  What a visitor sends to log in, comment,
     reset a password and the contact form may only have the keys Volto
     sends, with text, numbers, `true`, `false` or `null` as values: 400.
     JSON for the API is an object or an array, and a PATCH or PUT has a
@@ -136,10 +150,12 @@ myst:
   - 403 for a change through the REST API with the login cookie of Classic
     UI (`__ac`) and no token, that a browser sends from another site or
     another subdomain (`Sec-Fetch-Site`): Plone accepts that cookie in the
-    API without a CSRF token.  The cookie is `SameSite=Lax` and a JSON body
+    API without a CSRF token.  Also to a page with JSON in `Accept` and no
+    `++api++`, and to an endpoint in the allow list.  The cookie is `SameSite=Lax` and a JSON body
     needs CORS, but for the cookie another subdomain is the same site.
   - Varnish keeps the body in memory while it reads it, up to 10 MB; a
-    bigger form or JSON body gets a 413.  Volto sends files as JSON, in
+    bigger form or JSON body gets a 413 (a chunked one, without
+    `Content-Length`, a 400).  Volto sends files as JSON, in
     base64: a third bigger than the file.  A site where editors upload
     bigger files raises the limit in its `vcl_init`:
 
@@ -156,8 +172,9 @@ myst:
     from the cache, but on a pass Zope answers every range, also
     overlapping ones (`bytes=0-,0-,0-` sends the file three times).
     Browsers and video players ask for one.
-  - 403 for truncated scraper user agents
-    (cut off after the platform, or after `AppleWebKit/537.36`), the
+  - 403 for one truncated scraper user agent
+    (`Mozilla/5.0 (Windows NT 10.0; Win64; x64)` and nothing more), for user
+    agents cut off after `AppleWebKit/537.36`, the
     Censys scanner, and the user agents of attack tools and their callback
     hosts (sqlmap, Nikto, Nuclei, ffuf, WPScan, Nmap, OpenVAS, Burp
     Collaborator and the like, as in CRS rule 913100).
@@ -168,15 +185,40 @@ myst:
 
   Each blocked request logs the rule that blocked it: see {doc}`/how-to-guides/blocked-requests`.  A false positive goes in the allow list: see {doc}`/how-to-guides/false-positives`.
 
+  No websockets: `Upgrade` is removed, and nothing is piped.  Plone and
+  Volto use none, and a piped connection carries every request after the
+  first past all rules.
+
 - `plone_ratelimit`: 100 backend requests per 10 seconds per client, 300 with a
   login cookie or `Authorization`.  Cache hits don't count.  Rejected requests
   get a 429 and are logged as `waf:ratelimit`.  Calls of the REST API that
   cost a client nothing and Plone or others a lot have a limit of their own,
-  for every client (Plone treats a forged token as a visitor, so a cookie
-  can't buy more), logged as `waf:ratelimit-<name>`:
-  - `login`: logging in, 10 a minute;
-  - `mail`: the contact form and password resets, 20 an hour;
+  for every client, logged in or not (Plone treats a forged token as a
+  visitor, so a cookie can't buy more; only the search limit is for clients
+  without one), logged as `waf:ratelimit-<name>`:
+  - `login`: a password, 10 a minute: logging in through the REST API or a
+    login form of Classic UI (also as `++view++login`), `__ac_password` in
+    the query string or a form of any page, and a JSON body with a login and
+    a password anywhere (the JWT login of plone.restapi reads it; a JSON body
+    on any path is read for that, up to the limit of the body, also of a
+    DELETE).  HTTP
+    Basic authentication is refused once ten failed in a minute: Plone
+    answers 401.  On a public page Plone answers a wrong Basic password with
+    the page, as to a visitor, so those guesses only count for the general
+    limit; and a script with the right password that gets ten 401s (pages it
+    may not see) counts as failing too;
+  - `mail`: the contact form and password resets (not a password change),
+    20 an hour;
   - `users`: registering and adding users, 20 an hour;
   - `comments`: posting comments, 60 an hour;
-  - `search`: a full-text search without a token or login cookie, 30 a
-    minute (editors search as they type in Volto's object browser).
+  - `search`: a full-text search (`@search`, also with a converter, or a
+    query of `@querystring-search`) without a token or login cookie, 30 a
+    minute (editors search as they type in Volto's object browser).  A
+    listing block with a full-text criterion counts too, on every page
+    view.  Only `SearchableText`: a search in `Title` or `Description`
+    doesn't count.
+
+  The path counts as Zope reads it (`@login/` is `@login`), and an IPv6
+  client counts per /64 of its address (`x-client-key` of
+  `plone_detect_client_ip`).  vsthrottle refills the limit all the
+  time, so a burst gets a few more than the number.
