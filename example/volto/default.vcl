@@ -60,7 +60,7 @@ sub vcl_init {
 sub vcl_recv {
     set req.backend_hint = traefik;
     call plone_detect_client_ip;
-    # Blocked requests log their rule (VCL_Log waf:{"rule":...}).  For a false
+    # Blocked requests log their rule (VCL_Log waf:<rule>).  For a false
     # positive, add the path to /etc/varnish/allow/plone.rules (mount a
     # directory there): picked up within 10s, no reload.  See
     # docs/docs/how-to-guides/false-positives.md.

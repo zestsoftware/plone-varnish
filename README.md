@@ -45,7 +45,7 @@ and what you may have to do before you update.
   interface restriction, attack surface reduction).  The ZMI (`manage_main`)
   and Plone's tools and system objects (`portal_setup`, `acl_users`,
   `MailHost`), where security hotfixes keep closing holes, get a 404, also
-  below a page and with `:method` in the query string.  Use the ZMI through the
+  below a page, and a 400 with `:method` in the query string.  Use the ZMI through the
   backend itself.  Volto's `/ClassicUI` is blocked too, unless one line allows
   it.
 - ✅ **Blocks WebDAV and XML-RPC** (method enforcement, attack surface

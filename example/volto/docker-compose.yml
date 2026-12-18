@@ -25,7 +25,8 @@
 #     │                → Plone (REST API, for Volto in the browser)
 #     │  /ClassicUI/... router rt-classic: rewrite to
 #     │                /VirtualHostBase/http/plone.localhost:8090/Plone/VirtualHostRoot/_vh_ClassicUI/...
-#     │                → Plone (Classic UI, for the ZMI and the control panel)
+#     │                → Plone (Classic UI; Varnish answers it with a 404 unless
+#     │                  plone_classic_ui is "allow", and the ZMI never)
 #     │  everything else: router rt-frontend, no rewrite → Volto
 #     ▼
 #   Volto / Plone

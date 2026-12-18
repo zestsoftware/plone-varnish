@@ -32,6 +32,12 @@ This runs `uvx --from zest.releaser --with zestreleaser.towncrier fullrelease`
 `v`), goes back to development (`1.1.1.dev0`) and pushes.  This is no
 Python package, so it builds and uploads nothing.
 
+A pre-release, such as `2.0.0b1`, from the branch of the coming release
+(`2.0.x`): set `version.txt` to `2.0.0b1.dev0` first, and give its section in
+`RELEASE_NOTES.md` that version.  `make release` then tags `2.0.0b1` and
+goes back to `2.0.0b2.dev0`.  CI pushes its image as `2.0.0b1` only, not as
+`2.0` or `2`, and the nightly rebuild skips it.
+
 A new release of collective.matomoaitracker that changes
 `varnish/matomoaitracker.vcl` needs a release here:
 `make update-matomoaitracker VERSION=<release>` takes the file from PyPI and

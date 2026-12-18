@@ -1,6 +1,6 @@
 # A purging strategy for Plone and Volto
 
-Status: proposal, with a prototype that was measured.  Nothing here has been released.
+Status: proposal, with a prototype that was measured.  The part for Varnish ships in plone-varnish 2.0, experimental: `plone/cache-groups.vcl`.  The parts for Plone and Volto are unreleased branches.
 
 For Plone and Volto developers.  [How URLs in Plone relate to each other](url-relations.md) is the analysis behind it; R1
 to R12 refer to that document.

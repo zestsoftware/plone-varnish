@@ -5,9 +5,9 @@
 # -- Path setup --------------------------------------------------------------
 
 from datetime import datetime
+from pathlib import Path
 
 from packaging.version import Version
-from plone_sphinx_theme import __version__
 
 # If extensions (or modules to document with autodoc) are in another directory,
 # add these directories to sys.path here. If the directory is relative to the
@@ -32,7 +32,7 @@ copyright = year  # noqa: A001
 # built documents.
 #
 # The full version, including alpha/beta/rc tags.
-release = __version__
+release = (Path(__file__).parents[2] / "version.txt").read_text().strip()
 # The short X.Y version.
 version = "v" + (Version(str(release)).base_version)
 

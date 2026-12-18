@@ -11,7 +11,10 @@ myst:
 
 For Volto sites, on top of `plone/caching.vcl`:
 
-- `plone_volto_recv`: Volto's build under `/static/` comes from the cache for
+- `plone_volto_recv`: `/ClassicUI`, the Classic UI next to Volto, gets a
+  404 (`waf:classic-ui`) unless `var.global_set("plone_classic_ui", "allow")`
+  is in the `vcl_init` of the site; the ZMI and Plone's tools stay blocked
+  below it.  Volto's build under `/static/` comes from the cache for
   logged in users too.  On a multilingual site, an anonymous request for a
   path whose first segment is a language (`/nl/...`, `/++api++/nl/...`) loses
   its `I18N_LANGUAGE` cookie: the URL decides the language there, in Volto and

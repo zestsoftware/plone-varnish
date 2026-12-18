@@ -12,7 +12,12 @@ myst:
 In this tutorial we start a Plone site with Volto behind plone-varnish, on your own machine.
 We will see Varnish cache its pages, block a few attacks before they reach Plone, and log why.
 
-You need Docker, a clone of the [plone-varnish repository](https://github.com/zestsoftware/plone-varnish), and port 8090 free.
+You need Docker, a clone of the [plone-varnish repository](https://github.com/zestsoftware/plone-varnish) with the branch of 2.0 checked out, and port 8090 free:
+
+```shell
+git clone -b 2.0.x https://github.com/zestsoftware/plone-varnish.git
+cd plone-varnish
+```
 
 ## Start the site
 
