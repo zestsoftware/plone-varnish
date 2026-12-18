@@ -1,0 +1,1 @@
+The image installs the Debian updates, security fixes included: the official varnish image only gets them when its Debian base image is refreshed, about once a month (`varnish:9.1` of 14 December lacked the `libzstd1` fix of 24 November, which `varnishd` loads). The nightly rebuild now also rebuilds the latest release when a Debian update is pending in it.
