@@ -369,6 +369,9 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
   - 405 for CONNECT, TRACE and TRACK, and for WebDAV: every method but GET,
     HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT and DELETE outside the
     REST API (`/++api++`, or a request with `Accept: application/json`).
+  - 404 for `++api++` followed by a name (`/++api++x/@search`): plone.rest
+    ignores it and takes the request for the API, but the rules for the API
+    would not.
   - 415 for XML-RPC: a POST with `Content-Type: text/xml`.
   - 400 for `allowedRolesAndUsers` in the query string (except in
     `SearchableText`): the security filter of the catalog, which
@@ -565,6 +568,7 @@ plone-varnish does not contain the rules of the CRS.
 | `referer-attack` | The same in the `Referer` | CWE-89, CVE-2021-44228, CVE-2014-6271 |
 | `method` | Method enforcement: open proxy probes, Cross-Site Tracing (XST) | CWE-441, CAPEC-107 |
 | `webdav` | Method enforcement (allowlist of methods): WebDAV | CWE-749 |
+| `api-namespace` | Interpretation conflict: a name after `++api++`, which plone.rest ignores | CWE-436 |
 | `xmlrpc` | Attack surface reduction: XML-RPC | CWE-749, OAT-007 Credential Cracking |
 | `utf-8` | Protocol enforcement: UTF-8 encoding abuse | CWE-176 |
 | `encoded` | Protocol enforcement: URL encoding abuse | CWE-177 |
