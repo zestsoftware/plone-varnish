@@ -20,7 +20,7 @@ It answers scanners, scrapers and malformed requests in Varnish itself, and lets
 -   {doc}`concepts/request-flow` explains why a request goes through Traefik twice.
 
 The code is on [GitHub](https://github.com/zestsoftware/plone-varnish).
-What each release changes for a site is in the [release notes](https://github.com/zestsoftware/plone-varnish/blob/main/RELEASE_NOTES.md).
+What each release changes for a site is in the [release notes](https://github.com/zestsoftware/plone-varnish/blob/2.0.x/RELEASE_NOTES.md).
 
 ```{toctree}
 :caption: Tutorials
