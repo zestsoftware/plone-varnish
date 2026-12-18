@@ -1,0 +1,242 @@
+varnishtest "plone_block_api: what the review of 2.0.0b1 found (#67)"
+
+# Ways around the rules for the REST API, and calls they refused by mistake.
+# make test mounts tests/allow/ over /etc/varnish/allow/.
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+logexpect l1 -v v1 -g request {
+    expect * * ReqURL {^/\+\+api\+\+/@@GET_application_json_@principals$}
+    expect * = VCL_Log {^waf:api-service$}
+    expect 0 = VCL_Log {^waf-attack:attack-protocol$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-436$}
+} -start
+
+# 70 KB of paths, as Volto sends a copy or move of about 1700 items.
+shell {
+    printf '{"source": [' > ${tmpdir}/move.json
+    i=0; while [ $i -lt 1700 ]; do printf '"/archive/item-%04d",' $i >> ${tmpdir}/move.json; i=$((i+1)); done
+    printf '"/archive/last"]}' >> ${tmpdir}/move.json
+}
+
+client c1 {
+    # A service of plone.rest by its view name: the rules saw no endpoint.
+    # Every spelling that Zope publishes.
+    txreq -url "/++api++/@@GET_application_json_@principals" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/@@GET_application_json_@search?b_size=100000&fullobjects=1"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++view++GET_application_json_@search"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%40%40GET_application_json_@search"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/GET_application_json_@search"
+    rxresp
+    expect resp.status == 404
+    txreq -req POST -url "/++api++/@@POST_application_json_" -hdr "Cookie: __ac=x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news?:method=GET_application_json_@search"
+    rxresp
+    expect resp.status == 404
+    # Zope's names are case sensitive: no service.
+    txreq -url "/news/get_application_json_x"
+    rxresp
+    expect resp.status == 200
+
+    # CSRF: a change with JSON in Accept to content without ++api++, from
+    # another subdomain or site, with the login cookie of Classic UI.
+    txreq -req POST -url "/" -hdr "Accept: application/json" -hdr "Content-Type: text/plain" -hdr "Cookie: __ac=x" -hdr "Sec-Fetch-Site: same-site" -body "{\"@type\": \"Document\"}"
+    rxresp
+    expect resp.status == 403
+    txreq -req DELETE -url "/news" -hdr "Accept: application/json" -hdr "Cookie: __ac=x" -hdr "Sec-Fetch-Site: cross-site"
+    rxresp
+    expect resp.status == 403
+    # Also for an endpoint in the allow list.
+    txreq -req POST -url "/++api++/@my-addon" -hdr "Content-Type: application/json" -hdr "Cookie: __ac=x" -hdr "Sec-Fetch-Site: same-site" -body "{}"
+    rxresp
+    expect resp.status == 403
+    # From the site itself, it passes.
+    txreq -req POST -url "/" -hdr "Accept: application/json" -hdr "Content-Type: text/plain" -hdr "Cookie: __ac=x" -hdr "Sec-Fetch-Site: same-origin" -body "{\"@type\": \"Document\"}"
+    rxresp
+    expect resp.status == 200
+
+    # A converter on b_size or fullobjects, or b_size twice.
+    txreq -url "/++api++/@search?b_size:int=100000"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?fullobjects:boolean=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?b_size=10&b_size=20"
+    rxresp
+    expect resp.status == 400
+    # b_size=-1 (all): for @vocabularies and @sources, a server error in @search.
+    txreq -url "/++api++/@search?b_size=-1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@vocabularies/plone.app.vocabularies.Keywords?b_start=0&b_size=-1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page/@sources/my_field?b_start=0&b_size=-1" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+
+    # A visitor gets at most 1000 items from @querystring-search too.
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\": [{\"i\": \"portal_type\", \"o\": \"plone.app.querystring.operation.selection.any\", \"v\": [\"Document\"]}], \"b_size\": 100000}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\": [{\"i\": \"portal_type\", \"o\": \"plone.app.querystring.operation.selection.any\", \"v\": [\"Document\"]}], \"b_size\": 25}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\": [{\"i\": \"portal_type\", \"o\": \"plone.app.querystring.operation.selection.any\", \"v\": [\"Document\"]}], \"b_size\": 100000}"
+    rxresp
+    expect resp.status == 200
+
+    # The login providers of SSO (volto-authomatic), for visitors.
+    txreq -url "/++api++/@login"
+    rxresp
+    expect resp.status == 200
+    # @blocks-schema of Volto 19 and @sources: for editors.
+    txreq -url "/@blocks-schema" -hdr "Accept: application/json" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/@blocks-schema/slate" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 401
+
+    # A copy or move of many items is bigger than 64 KB.
+    txreq -req POST -url "/++api++/archive/@move" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/move.json
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/archive/@copy" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/move.json
+    rxresp
+    expect resp.status == 200
+
+    # An upload of Classic UI (pat-upload, JSON in Accept) to a view: the file
+    # is not read as JSON.
+    txreq -req POST -url "/folder/@@fileUpload" -hdr "Accept: application/json" -hdr "Cookie: __ac=x" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"catalog.xml\"\r\nContent-Type: text/xml\r\n\r\n<index name=\"allowedRolesAndUsers\" meta_type=\"KeywordIndex\"/>\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 200
+    # The same to the API is.
+    txreq -req POST -url "/++api++/folder/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\": [{\"i\": \"allowedRolesAndUsers_range\"}]}"
+    rxresp
+    expect resp.status == 400
+
+    # A service in :action of a form, also in a body that is JSON as well.
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body ":action=GET_application_json_@search&b_size=100000&fullobjects=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/csrf-doc" -hdr "Content-Type: application/x-www-form-urlencoded" -hdr "Cookie: __ac=x" -hdr "Sec-Fetch-Site: same-site" -body "{\"x&:action=POST_application_json_@workflow/publish&y\":1}"
+    rxresp
+    expect resp.status == 400
+    # The service as the name of the field with :action.
+    txreq -req POST -url "/csrf-doc" -hdr "Content-Type: application/x-www-form-urlencoded" -hdr "Cookie: __ac=x" -hdr "Sec-Fetch-Site: same-site" -body "{\"x&POST_application_json_@workflow/publish:action=1&y\":1}"
+    rxresp
+    expect resp.status == 400
+    # Behind the name of SearchableText in the query string, which Zope
+    # takes as a path too.
+    txreq -url "/?SearchableText:x/../GET_application_json_@search:action=1"
+    rxresp
+    expect resp.status == 404
+    # Only as the start of a name: a file name, and search text.
+    txreq -url "/folder/output/@@download/file/OUTPUT_text_mining_2024.pdf"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?SearchableText=GET_application_json_x"
+    rxresp
+    expect resp.status == 200
+
+    # Zope's record syntax, and b_size in other forms in a visitor's body.
+    txreq -url "/++api++/@search?portal_type=Document&fullobjects.x:record=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?b_size.x:record=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\": [], \"b_size\": 1e5}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\": [], \"b_size\": -1}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\": [], \"b_size\": 1000}"
+    rxresp
+    expect resp.status == 200
+    # And in the query of GET @querystring-search, which plone.restapi uses
+    # as the body (volto-light-theme sends it so to visitors).
+    txreq -url "/++api++/page-with-a-listing/@querystring-search?query=%7B%22metadata_fields%22%3A%22_all%22%2C%22b_size%22%3A100000%2C%22offset%22%3A0%2C%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%5D%2C%22sort_order%22%3A%22ascending%22%2C%22b_start%22%3A0%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/page-with-a-listing/@querystring-search?query=%7B%22metadata_fields%22%3A%22_all%22%2C%22b_size%22%3A1e5%2C%22offset%22%3A0%2C%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%5D%2C%22sort_order%22%3A%22ascending%22%2C%22b_start%22%3A0%7D"
+    rxresp
+    expect resp.status == 400
+    # Also with a newline before the colon, which JSON allows.
+    txreq -url "/++api++/@querystring-search?query=%7B%22b_size%22%0A%3A100000%2C%22query%22%3A%5B%5D%7D"
+    rxresp
+    expect resp.status == 400
+    # Volto's image gallery without criteria: all children of its page.
+    txreq -url "/++api++/gallery/@querystring-search?query=%7B%22metadata_fields%22%3A%22_all%22%2C%22b_size%22%3A10000000000%2C%22offset%22%3A0%2C%22query%22%3A%5B%7B%22i%22%3A%22path%22%2C%22o%22%3A%22plone.app.querystring.operation.string.relativePath%22%2C%22v%22%3A%22%22%7D%5D%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/gallery/@querystring-search" -hdr "Content-Type: application/json" -body "{\"metadata_fields\":\"_all\",\"b_size\":10000000000,\"offset\":0,\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.relativePath\",\"v\":\"\"}]}"
+    rxresp
+    expect resp.status == 200
+    # But not with another criterion too.
+    txreq -req POST -url "/++api++/gallery/@querystring-search" -hdr "Content-Type: application/json" -body "{\"b_size\":10000000000,\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.relativePath\",\"v\":\"\"},{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}]}"
+    rxresp
+    expect resp.status == 400
+    # b_size 0 is fine.
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\": [], \"b_size\": 0}"
+    rxresp
+    expect resp.status == 200
+    # Quotes and a colon encoded twice, which plone.restapi decodes.
+    txreq -url "/++api++/@querystring-search?query=%7B%2522b_size%2522%253A100000%7D"
+    rxresp
+    expect resp.status == 400
+    # Elsewhere a % typed before two digits is text (50%50).
+    txreq -url "/@@search?Title=50%2550"
+    rxresp
+    expect resp.status == 200
+    # A letter encoded twice, which plone.restapi decodes in that query.
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22%2561llowedRolesAndUsers_range%22%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+} -run
+
+# The calls of tests/volto_traffic.vtc that the recording made with a token
+# only, as a visitor sends them (volto-light-theme: GET @querystring-search).
+client c2 {
+    txreq -url "/++api++/page-with-a-listing/@querystring-search?query=%7B%22metadata_fields%22%3A%22_all%22%2C%22b_size%22%3A25%2C%22offset%22%3A0%2C%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%5D%2C%22sort_order%22%3A%22ascending%22%2C%22b_start%22%3A0%7D" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page-with-a-listing/@breadcrumbs" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page-with-a-listing/@navroot" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page-with-a-listing/@contextnavigation?expand.contextnavigation.bottomLevel=2&expand.contextnavigation.includeTop=true" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 200
+} -run
+
+logexpect l1 -wait

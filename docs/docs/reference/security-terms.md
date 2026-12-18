@@ -85,19 +85,20 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `api-endpoint` | Forced browsing: an endpoint of the REST API that Volto doesn't use | | CWE-425 | CAPEC-87, OAT-014 |
 | `api-method` | Method enforcement (allowlist of methods per endpoint of the REST API) | `attack-generic` | CWE-749 | |
 | `api-query` | Input validation: the query parameters of a call of the REST API | | CWE-20 | |
-| `api-batch` | Resource exhaustion: more than 1000 items, or full objects in a search, for a visitor | | CWE-770 | OAT-015 Denial of Service |
+| `api-batch` | Resource exhaustion: more than 1000 items (also in the body of `@querystring-search`), or full objects in a search, for a visitor | | CWE-770 | OAT-015 Denial of Service |
+| `api-service` | Interpretation conflict: a service of plone.rest called by its view name | `attack-protocol` | CWE-436 | |
 | `api-content-type` | Protocol enforcement (restricted content types): a body of the REST API that is not JSON | `attack-protocol` | CWE-436 | |
 | `api-body-size` | A body of the REST API bigger than that call needs | `attack-protocol` | CWE-770 | |
 | `api-body-json` | A body of the REST API that is no JSON object or array, or a PATCH or PUT without one | | CWE-20 | |
 | `api-body-keys` | Mass assignment: other keys in what a visitor sends | | CWE-915 | |
-| `api-csrf` | Cross-site request forgery: a change through the REST API with the login cookie of Classic UI, from another site or subdomain | | CWE-352 | CAPEC-62 |
+| `api-csrf` | Cross-site request forgery: a change through the REST API (also JSON in `Accept` without `++api++`) with the login cookie of Classic UI, from another site or subdomain | | CWE-352 | CAPEC-62 |
 | `api-anonymous` | Attack surface reduction: the REST API without a token or login cookie, except what a visitor uses | | CWE-306 | OAT-014 Vulnerability Scanning |
 | `ratelimit` | Rate limiting per client IP address | | CWE-770 | OAT-015 Denial of Service |
-| `ratelimit-login` | Rate limiting of logging in | | CWE-307 | OAT-008 Credential Stuffing |
-| `ratelimit-mail` | Rate limiting of the contact form and password resets | | CWE-799 | OAT-017 Spamming |
+| `ratelimit-login` | Rate limiting of logging in: the REST API, the login forms, failed HTTP Basic authentication | | CWE-307 | OAT-008 Credential Stuffing |
+| `ratelimit-mail` | Rate limiting of the contact form and password resets (not a password change) | | CWE-799 | OAT-017 Spamming |
 | `ratelimit-users` | Rate limiting of registering | | CWE-799 | OAT-019 Account Creation |
 | `ratelimit-comments` | Rate limiting of comments | | CWE-799 | OAT-017 Spamming |
-| `ratelimit-search` | Rate limiting of full-text search by visitors | | CWE-770 | OAT-015 Denial of Service |
+| `ratelimit-search` | Rate limiting of full-text search by visitors, in `@search` and `@querystring-search` | | CWE-770 | OAT-015 Denial of Service |
 | `allowed` | Not blocked: a rule was skipped by the allow list | | | |
 
 ## Not logged

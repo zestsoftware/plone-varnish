@@ -110,7 +110,8 @@ The second terminal now shows the request, with these lines among others:
 Varnish answered with a 404 itself: Plone never saw the request.
 `waf:scan` is the rule that blocked it, and the lines below it name the type of attack.
 
-Open these URLs in your browser too, and watch each appear in the log:
+Open these URLs in your browser too, and watch each appear in the log.
+Log out first, or use a private window: logged in, the REST API is no longer anonymous.
 
 | URL | Answer | Rule in the log |
 |---|---|---|

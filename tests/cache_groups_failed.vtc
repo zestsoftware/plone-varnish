@@ -1,0 +1,111 @@
+varnishtest "plone/cache-groups.vcl: an expired page stays when its new fetch fails (#67)"
+
+# Plone fails (a 503 of Traefik, or a plain text 404 during a deploy) before
+# a probe marks it sick: the forced fetch of plone_groups_hit is abandoned,
+# and the expired page is served, as when Plone is down.
+
+# Each fetch on a connection of its own: Varnish closes the one of an
+# abandoned fetch.
+server s1 {
+    rxreq
+    expect req.url == "/news"
+    txresp -hdr {Cache-Groups: "aaaaaaaa"} -hdr "Cache-Control: max-age=0, s-maxage=86400, must-revalidate" -hdr "Connection: close" -body "news 1"
+    # The forced fetch after its label expired, and a background refresh.
+    accept
+    rxreq
+    txresp -status 503 -hdr "Connection: close" -body "Service Unavailable"
+    accept
+    rxreq
+    txresp -status 503 -hdr "Connection: close" -body "Service Unavailable"
+} -start
+
+# The same with the plain text 404 of a proxy.
+server s2 {
+    rxreq
+    expect req.url == "/about"
+    txresp -hdr {Cache-Groups: "bbbbbbbb"} -hdr "Cache-Control: max-age=0, s-maxage=86400, must-revalidate" -hdr "Connection: close" -body "about 1"
+    accept
+    rxreq
+    txresp -status 404 -hdr "Content-Type: text/plain; charset=utf-8" -hdr "Connection: close" -body "404 page not found"
+    accept
+    rxreq
+    txresp -status 404 -hdr "Content-Type: text/plain; charset=utf-8" -hdr "Connection: close" -body "404 page not found"
+} -start
+
+# The same when Varnish gives up itself: no answer within first_byte_timeout.
+server s3 {
+    rxreq
+    expect req.url == "/contact"
+    txresp -hdr {Cache-Groups: "cccccccc"} -hdr "Cache-Control: max-age=0, s-maxage=86400, must-revalidate" -hdr "Connection: close" -body "contact 1"
+    accept
+    rxreq
+    delay 3
+    txresp -hdr "Connection: close" -body "contact 2"
+    accept
+    rxreq
+    delay 3
+    txresp -hdr "Connection: close" -body "contact 2"
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref -p first_byte_timeout=1" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+    include "plone/cache-groups.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        set req.backend_hint = s1;
+        if (req.url ~ "^/about") {
+            set req.backend_hint = s2;
+        }
+        if (req.url ~ "^/contact") {
+            set req.backend_hint = s3;
+        }
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call plone_groups_recv;
+        call plone_recv;
+    }
+    sub vcl_hit { call plone_groups_hit; }
+    sub vcl_backend_response {
+        call plone_groups_backend_response;
+        call plone_backend_response;
+    }
+    sub vcl_deliver {
+        call plone_deliver;
+        call plone_groups_deliver;
+    }
+    sub vcl_synth { call plone_synth; }
+} -start
+
+client c1 {
+    txreq -url /news
+    rxresp
+    expect resp.body == "news 1"
+    txreq -url /about
+    rxresp
+    expect resp.body == "about 1"
+    txreq -url /contact
+    rxresp
+    expect resp.body == "contact 1"
+    txreq -req PURGE -url "/@@purge-labels/aaaaaaaa,bbbbbbbb,cccccccc"
+    rxresp
+    expect resp.reason == "Expired 3"
+
+    txreq -url /news
+    rxresp
+    expect resp.status == 200
+    expect resp.body == "news 1"
+    txreq -url /about
+    rxresp
+    expect resp.status == 200
+    expect resp.body == "about 1"
+    txreq -url /contact
+    rxresp
+    expect resp.status == 200
+    expect resp.body == "contact 1"
+} -run

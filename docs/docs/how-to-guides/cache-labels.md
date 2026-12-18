@@ -10,7 +10,9 @@ myst:
 # Expire only the pages a change affects
 
 This guide shows you how to let Varnish expire only the pages that show what an editor changed, with the cache labels of [RFC 9875](https://www.rfc-editor.org/rfc/rfc9875.html).
-Pages can then be cached for a day.
+Pages can then be cached longer (ten minutes in Varnish with the `with-cache-labels` profile).
+Give the backend in your `default.vcl` a `.probe` that fails when Plone is down: behind Traefik, a request through Traefik with the host name of the site.
+Without one, Varnish takes Plone for healthy: while it is down, every visitor of an expired page waits for a new fetch that fails, before getting the expired page.
 
 ```{warning}
 Plone sends cache labels only with the experimental branch `magic-wand` of [plone.app.caching](https://github.com/plone/plone.app.caching).

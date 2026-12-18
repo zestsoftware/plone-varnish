@@ -10,8 +10,9 @@
 # through it.
 #
 # What is left here is specific to the site: backend, ACLs, and the order of
-# the calls.  Site specific rules (redirects, extra blocks) go before or after
-# the calls.
+# the calls.  Site specific rules (redirects, extra blocks) go in vcl_recv
+# after plone_block_junk and before plone_recv, which returns: nothing after
+# it runs.
 vcl 4.1;
 
 include "plone/client.vcl";

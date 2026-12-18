@@ -98,7 +98,8 @@ extra render of that one page, and no other page is affected.  There is no smart
 
 ## Around it
 
-**Expire, not remove.**  An expired page stays in Varnish for when Plone is down.  A visitor doesn't get it while Plone is healthy.
+**Expire, not remove.**  An expired page stays in Varnish for when Plone is down (a probe of the backend says so) or a new
+fetch fails.  A visitor doesn't get it while Plone is healthy.
 
 **The editor sees the result at once.**  The response to the save carries the labels, so Varnish has expired the pages before
 the editor gets the answer.  A `PURGE` request does the same for other Varnish servers, scripts and background jobs.

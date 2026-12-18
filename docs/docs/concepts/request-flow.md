@@ -33,5 +33,7 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
 
 Varnish refuses VCL with a subroutine that is never called, so once you
 include a file you have to call all of its `plone_*` subroutines.  That is on
-purpose: forgetting `plone_forward_client_ip` or `plone_ratelimit` is a
-compile error, not a hole you find later.
+purpose: forgetting one is a compile error, not a hole you find later.  Not
+for `plone_forward_client_ip` and `plone_ratelimit`, which are called twice
+(`vcl_pipe` and `vcl_backend_fetch`, `vcl_miss` and `vcl_pass`): leaving out
+one of their calls compiles, and leaves a hole.

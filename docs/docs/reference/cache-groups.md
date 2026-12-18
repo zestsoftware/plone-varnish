@@ -15,14 +15,19 @@ branch `magic-wand`):
 
 - Plone gives each page labels for what it shows, in the `Cache-Groups` header
   of [RFC 9875](https://www.rfc-editor.org/rfc/rfc9875.html).  A change expires
-  only the pages with the labels it affects, so pages can be cached for a day.
+  only the pages with the labels it affects, so pages can be cached longer
+  (ten minutes in Varnish with the `with-cache-labels` profile).
 - `plone_groups_recv`: a PURGE of `/@@purge-labels/<label>,<label>`, only from
   `plone_purge`.
 - `plone_groups_backend_response`: the `Cache-Group-Invalidation` header on the
   response to a POST, PUT, PATCH or DELETE.  The pages have expired before the
   editor sees the result.
 - `plone_groups_hit`: while Plone is healthy, nobody gets an expired page.  While
-  it is down, an expired page is better than none.
+  it is down, or when the new page can't be fetched, an expired page is better
+  than none.  Down means that a `.probe` of the backend marked it sick:
+  without one, Varnish takes Plone for healthy, fetches an expired page again
+  first, and serves it only when that fails (an error, a timeout).  Then
+  each visitor waits for that fetch.
 - `plone_groups_deliver`: the labels don't leave Varnish.
 
 To use it: {doc}`/how-to-guides/cache-labels`.

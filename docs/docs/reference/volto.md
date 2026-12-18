@@ -20,7 +20,8 @@ For Volto sites, on top of `plone/caching.vcl`:
   its `I18N_LANGUAGE` cookie: the URL decides the language there, in Volto and
   in Plone, so the request is not passed for it.
 - `plone_volto_backend_response`: pages that Volto renders have no
-  `Cache-Control`; for anonymous visitors they are cached for 30 seconds,
+  `Cache-Control`; for anonymous visitors they are cached for 30 seconds and served stale for
+  a minute more,
   and banned by a PURGE of their URL like the content they show.  Volto's
   `Set-Cookie: I18N_LANGUAGE` on a page in a language folder is removed for
   anonymous visitors, so the page can be cached; Volto sets the cookie again
