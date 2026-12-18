@@ -119,28 +119,28 @@ and `default.vcl`.
 
 ## Documentation
 
-The details are in [docs/](docs/), built with Sphinx (`make -C docs html`):
+The details are in the [documentation](https://zestsoftware.github.io/plone-varnish/), built with Sphinx from [docs/](docs/) (`make -C docs html`):
 
-- **Tutorials:** [Protect a Plone site on your own machine](docs/docs/tutorials/try-the-examples.md).
-- **How-to guides:** [Put plone-varnish in front of your site](docs/docs/how-to-guides/set-up.md),
-  [Configure caching in Plone](docs/docs/how-to-guides/plone-settings.md),
-  [See what is blocked](docs/docs/how-to-guides/blocked-requests.md),
-  [Allow what is blocked by mistake](docs/docs/how-to-guides/false-positives.md),
-  [Empty the cache after a deploy](docs/docs/how-to-guides/deploys.md),
-  [Expire only the pages a change affects](docs/docs/how-to-guides/cache-labels.md),
-  [Track AI bots with Matomo AI Tracker](docs/docs/how-to-guides/matomo-ai-tracker.md),
-  [Collect CSP reports](docs/docs/how-to-guides/csp-reporting.md),
-  [Test changes to the rules](docs/docs/how-to-guides/develop.md) and [Make a release](docs/docs/how-to-guides/release.md).
-- **Concepts:** [About the path of a request](docs/docs/concepts/request-flow.md),
-  [A purging strategy for Plone and Volto](docs/docs/concepts/purging-strategy.md) and
-  [How URLs in Plone relate to each other](docs/docs/concepts/url-relations.md).
-- **Reference:** the includes [`plone/client.vcl`](docs/docs/reference/client.md),
-  [`plone/protection.vcl`](docs/docs/reference/protection.md),
-  [`plone/caching.vcl`](docs/docs/reference/caching.md),
-  [`plone/volto.vcl`](docs/docs/reference/volto.md) and
-  [`plone/cache-groups.vcl`](docs/docs/reference/cache-groups.md);
-  [Security terms](docs/docs/reference/security-terms.md) and
-  [The image](docs/docs/reference/image.md).
+- **Tutorials:** [Protect a Plone site on your own machine](https://zestsoftware.github.io/plone-varnish/tutorials/try-the-examples.html).
+- **How-to guides:** [Put plone-varnish in front of your site](https://zestsoftware.github.io/plone-varnish/how-to-guides/set-up.html),
+  [Configure caching in Plone](https://zestsoftware.github.io/plone-varnish/how-to-guides/plone-settings.html),
+  [See what is blocked](https://zestsoftware.github.io/plone-varnish/how-to-guides/blocked-requests.html),
+  [Allow what is blocked by mistake](https://zestsoftware.github.io/plone-varnish/how-to-guides/false-positives.html),
+  [Empty the cache after a deploy](https://zestsoftware.github.io/plone-varnish/how-to-guides/deploys.html),
+  [Expire only the pages a change affects](https://zestsoftware.github.io/plone-varnish/how-to-guides/cache-labels.html),
+  [Track AI bots with Matomo AI Tracker](https://zestsoftware.github.io/plone-varnish/how-to-guides/matomo-ai-tracker.html),
+  [Collect CSP reports](https://zestsoftware.github.io/plone-varnish/how-to-guides/csp-reporting.html),
+  [Test changes to the rules](https://zestsoftware.github.io/plone-varnish/how-to-guides/develop.html) and [Make a release](https://zestsoftware.github.io/plone-varnish/how-to-guides/release.html).
+- **Concepts:** [About the path of a request](https://zestsoftware.github.io/plone-varnish/concepts/request-flow.html),
+  [A purging strategy for Plone and Volto](https://zestsoftware.github.io/plone-varnish/concepts/purging-strategy.html) and
+  [How URLs in Plone relate to each other](https://zestsoftware.github.io/plone-varnish/concepts/url-relations.html).
+- **Reference:** the includes [`plone/client.vcl`](https://zestsoftware.github.io/plone-varnish/reference/client.html),
+  [`plone/protection.vcl`](https://zestsoftware.github.io/plone-varnish/reference/protection.html),
+  [`plone/caching.vcl`](https://zestsoftware.github.io/plone-varnish/reference/caching.html),
+  [`plone/volto.vcl`](https://zestsoftware.github.io/plone-varnish/reference/volto.html) and
+  [`plone/cache-groups.vcl`](https://zestsoftware.github.io/plone-varnish/reference/cache-groups.html);
+  [Security terms](https://zestsoftware.github.io/plone-varnish/reference/security-terms.html) and
+  [The image](https://zestsoftware.github.io/plone-varnish/reference/image.html).
 
 ## License
 
