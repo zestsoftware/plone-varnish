@@ -46,6 +46,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `method` | Method enforcement: CONNECT, open proxy probes | `attack-generic` | CWE-441 | |
 | `method` | Method enforcement: TRACE and TRACK, Cross-Site Tracing (XST) | `attack-generic` | | CAPEC-107 |
 | `webdav` | Method enforcement (allowlist of methods): WebDAV | `attack-generic` | CWE-749 | |
+| `api-namespace` | Interpretation conflict: a name after `++api++`, which plone.rest ignores | `attack-protocol` | CWE-436 | |
 | `xmlrpc` | Attack surface reduction: XML-RPC | `attack-protocol` | CWE-749 | OAT-007 Credential Cracking |
 | `utf-8` | Protocol enforcement: UTF-8 encoding abuse | `attack-protocol` | CWE-176 | |
 | `encoded` | Protocol enforcement: URL encoding abuse | `attack-protocol` | CWE-177 | |

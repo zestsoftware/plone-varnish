@@ -185,6 +185,16 @@ sub plone_block_junk {
         return (synth(405, "Method Not Allowed"));
     }
 
+    # Interpretation conflict (CWE-436): the namespace ++api++ of plone.rest
+    # ignores the name after it, so Plone takes /++api++x/@querystring-search
+    # as an API request, but the rules below look for /++api++/ and would
+    # skip it.  Browsers and Volto never send it.
+    if (req.url ~ "^[^?]*/(\+|%2[bB]){2}api(\+|%2[bB]){2}(?!/|\?|$)") {
+        set req.http.x-plone-waf = "api-namespace attack-protocol CWE-436";
+        call plone_waf_log;
+        return (synth(404, "Not Found"));
+    }
+
     # Method enforcement, a positive security model: the methods of a browser
     # and of plone.restapi.  The others are those of WebDAV (PROPFIND, LOCK,
     # MKCOL, ...), or unknown.  WebDAV also has PUT and DELETE: those are only

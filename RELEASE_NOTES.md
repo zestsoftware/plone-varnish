@@ -177,6 +177,24 @@ Details: [#41](https://github.com/zestsoftware/plone-varnish/issues/41),
 [#57](https://github.com/zestsoftware/plone-varnish/issues/57).
 
 
+## 1.4.2, 2026-12-18
+
+**Summary:** one more way around the rules for the REST API is closed.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.4.2`
+
+### Fixed
+
+- **A name after `++api++` is refused:** Plone takes `/++api++x/...` for
+  a request to the REST API, as it does `/++api++/...`, but the rules only
+  recognised the second. Such a request got past the rules for the API,
+  also the block on the search trick of the Plone security hotfix of
+  2026-12-15. It now gets "Not Found". Volto and browsers never send it.
+  A site with the hotfix or Plone 6.2.4 was safe anyway.
+
+Details: [#65](https://github.com/zestsoftware/plone-varnish/issues/65).
+
+
 ## 1.4.1, 2026-12-18
 
 **Summary:** the image installs the security updates of Debian itself, and

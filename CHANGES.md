@@ -34,6 +34,13 @@ are news fragments in `news/`, see
 - `make drive-classic` drives Classic UI in Chromium through the rules of example/classic, as an editor, a site administrator and a visitor, and fails when a step fails or a request is blocked (`tests/record/drive_classic.js`). ([#53](https://github.com/zestsoftware/plone-varnish/issues/53))
 
 
+## 1.4.2 (2026-12-18)
+
+### Fixed
+
+- A name after `++api++` gets a 404 (`block_junk:api-namespace`): plone.rest ignores it, so Plone took `/++api++x/@querystring-search` for an API request, but the rules look for `/++api++/` and skipped it, also the JSON rules against the search trick of Hotfix 20261215 (`body-catalog`). Browsers and Volto never send it; the allow list can't switch it off. ([#65](https://github.com/zestsoftware/plone-varnish/issues/65))
+
+
 ## 1.4.1 (2026-12-18)
 
 ### Fixed

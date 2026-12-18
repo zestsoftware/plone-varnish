@@ -70,6 +70,9 @@ myst:
   - 405 for CONNECT, TRACE and TRACK, and for WebDAV: every method but GET,
     HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT and DELETE outside the
     REST API (`/++api++`, or a request with `Accept: application/json`).
+  - 404 for `++api++` followed by a name (`/++api++x/@search`): plone.rest
+    ignores it and takes the request for the API, but the rules for the API
+    would not.
   - 415 for XML-RPC: a POST with `Content-Type: text/xml`.
   - 400 for `allowedRolesAndUsers` in the query string (except in
     `SearchableText`): the security filter of the catalog, which
