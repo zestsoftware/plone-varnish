@@ -7,6 +7,28 @@ are news fragments in `news/`, see
 
 <!-- towncrier release notes start -->
 
+## 2.0.0b2 (2026-12-18)
+
+### Fixed
+
+- A service of plone.rest called by its view name (`/++api++/@@GET_application_json_@principals`, also with `++view++`, `%40%40`, no prefix, in `:method`, or in `:action` of a form body as its value or the name of the field, also with the `.x` of an image button) is refused (`waf:api-service`, 404, in a form 400): Zope publishes it, and the API rules saw no endpoint in it, so none applied.  Only where the name starts a segment or a value, and not in `SearchableText`: a file `OUTPUT_text_2024.pdf` is no service. ([#67](https://github.com/zestsoftware/plone-varnish/issues/67))
+- `plone/cache-groups.vcl`: when the new fetch of an expired page fails while Varnish still takes Plone for healthy (a 5xx, the plain text 404 of a proxy, or a timeout or no connection in Varnish), the expired page is served instead of the error (`plone_synth` or `plone_deliver` restarts once more); before, the error was served and the page dropped.  `x-plone-fresh` from a client is removed in `plone_block_junk`. ([#67](https://github.com/zestsoftware/plone-varnish/issues/67))
+- `:method` and `:action` with the `.x` or `.y` of an image button (`portal_setup/manage_importAllSteps:method.x=1`), which Zope strips before it reads them, and a multipart field named on a folded line of its `Content-Disposition`, got past `body-system` and `query-system` (since 1.3): refused now. ([#67](https://github.com/zestsoftware/plone-varnish/issues/67))
+- No longer refused: `GET @login` (the login providers of SSO, also for visitors), `@blocks-schema` of Volto 19 and `@sources` (for editors, `@sources` with the query parameters of `@vocabularies`), a copy or move of many items over 64 KB (`@copy`, `@move`), a password change counted as mail, and an upload of Classic UI to a view (JSON in `Accept`) read as JSON. ([#67](https://github.com/zestsoftware/plone-varnish/issues/67))
+- `api-csrf` covers every API request: also a change with JSON in `Accept` to a page without `++api++`, which plone.rest takes as the content service (a Classic UI site created content from another subdomain), and an endpoint in the allow list. ([#67](https://github.com/zestsoftware/plone-varnish/issues/67))
+- The limits of their own count the path as Zope reads it (`@login/`, `@login/.` and `@login//` are `@login`).  `ratelimit-login` counts every password: also a POST to the login forms of Classic UI (`login`, `login_form`, `failsafe_login`, with `@@` or `++view++`, also below `++api++`), `__ac_password` in the query string or a form of any page, and a JSON body with a login and a password on any call but POST `@login` (the JWT login of plone.restapi reads it); HTTP Basic authentication is refused once ten failed in a minute (a 401 from Plone, counted in `plone_deliver`).  `ratelimit-search` also counts a full-text search in `@querystring-search` (query string or body) and `SearchableText` with any converter.  A password change (a body with keys) is no mail for `ratelimit-mail`.  The client for the limits is `x-client-key` of `plone_detect_client_ip`: an IPv6 address counts per /64 when it writes its first four groups, also for the general limit.  No websockets: `plone_block_junk` removes `Upgrade` and `plone_recv` pipes nothing, as any request with it was piped past every limit (and a pipe carries the requests after it past every rule).  A multipart field on a folded line of its header is seen too (`__ac_password`, `:method`).  A JSON body is read for a login and password on any path, also of a DELETE, also with escapes or in UTF-16. ([#67](https://github.com/zestsoftware/plone-varnish/issues/67))
+- `api-query`: a converter or record on `b_size` or `fullobjects` (`b_size:int=100000`, `fullobjects.x:record=1`), `b_size` twice, and `b_size=-1` outside `@vocabularies` and `@sources` (server errors in Plone) get a 400.  `api-batch` also limits a visitor's `b_size` in the body of `@querystring-search` (an integer up to 1000: not `1e5` or `-1`) and in the query of GET `@querystring-search`.  The query of GET `@querystring-search` may not be encoded twice (`%2561`, `%2522`): plone.restapi decodes it once more, which hid `allowedRolesAndUsers`, `SearchableText` and `b_size`.  Volto's image gallery without criteria, which asks for all children of its page, is not limited: only that request exactly. ([#67](https://github.com/zestsoftware/plone-varnish/issues/67))
+
+### Documentation
+
+- The links in the documentation to files in the repository, and the tutorial, use the branch `2.0.x` until 2.0 is merged into `main`: there they gave a 404 or the files of 1.x. ([#57](https://github.com/zestsoftware/plone-varnish/issues/57))
+- Corrections from the review of 2.0.0b1: "while Plone is down" needs a `.probe` on the backend; pages cached longer, not a day; the subroutines called twice; the tutorial's 401 needs a logged out browser; a chunked body over the limit gets a 400; the truncated user agent; the SQL injection example; where site rules go in the examples; SSO, email logins and the catalog name in page text in the allow list how-to; `latest` and `main` are old; the docs title without the version. ([#67](https://github.com/zestsoftware/plone-varnish/issues/67))
+
+### Internal
+
+- The nightly rebuild rebuilds the latest final release of each major version in `MAJORS` (2 and 1), so sites on `:1` and `:1.4` keep getting Debian and Varnish security updates after 2.0.0.  The release how-to describes the final of a new major and the switch of `main`. ([#67](https://github.com/zestsoftware/plone-varnish/issues/67))
+
+
 ## 2.0.0b1 (2026-12-18)
 
 ### Breaking changes

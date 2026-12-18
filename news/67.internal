@@ -1,1 +1,0 @@
-The nightly rebuild rebuilds the latest final release of each major version in `MAJORS` (2 and 1), so sites on `:1` and `:1.4` keep getting Debian and Varnish security updates after 2.0.0.  The release how-to describes the final of a new major and the switch of `main`.
