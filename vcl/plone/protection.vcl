@@ -50,6 +50,16 @@ sub plone_block_junk {
         return;
     }
 
+    # Websockets: plone_recv pipes them, and a piped request skips the rate
+    # limit.  Plone and Volto use none; a site that has them allows them in
+    # its vcl_init, calls plone_ratelimit in vcl_pipe too, and there copies
+    # Upgrade and Connection to bereq (Varnish leaves them out of a pipe):
+    #
+    #     var.global_set("plone_websocket", "allow");
+    if (req.http.Upgrade && var.global_get("plone_websocket") != "allow") {
+        unset req.http.Upgrade;
+    }
+
     # Bot mitigation: scraping (OAT-011) and vulnerability scanning (OAT-014),
     # by user agent (CRS: scanner detection).
     #
@@ -249,9 +259,12 @@ sub plone_block_junk_body {
         regsub(req.http.Content-Type, ";.*$", ""), "^\s+|\s+$", ""));
     # An API request, as plone.rest sees it: /++api++, or JSON in Accept.
     # plone.restapi reads the body as JSON whatever the type, also without
-    # one (and Zope reads that as a form: it gets both rules).
+    # one (and Zope reads that as a form: it gets both rules).  Not a view
+    # (@@): plone.rest has no service there, and Classic UI uploads files to
+    # one with JSON in Accept (pat-upload).
     if (req.url ~ "^[^?]*/(\+|%2[bB]){2}api(\+|%2[bB]){2}(/|\?|$)" ||
-        req.http.Accept ~ "(?i)application/json") {
+        (req.http.Accept ~ "(?i)application/json" &&
+         req.url !~ "^[^?]*/(@|%40){2}")) {
         if (req.http.x-plone-form !~ "^(application/x-www-form-urlencoded|application/x-url-encoded|application/offset\+octet-stream)$") {
             set req.http.x-plone-json = "1";
         }
@@ -572,6 +585,16 @@ sub plone_block_junk_query {
          req.http.x-plone-params ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") ||
         req.http.x-plone-query ~ "(?i)(^|&)(?>[^&=%]*+(%(?!(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
         std.log("block_junk:query-system");
+        return (synth(400, "Bad Request"));
+    }
+
+    # Encoding abuse (CWE-174): plone.restapi decodes the query of GET
+    # @querystring-search once more than Zope, so %2561 is a letter that the
+    # rules don't see (%2561llowedRolesAndUsers_range).  Volto never encodes
+    # it twice.  The allow list can't switch this off.
+    if (req.url ~ "^[^?]*/(@|%40)querystring-search\?" &&
+        req.http.x-plone-query ~ "(?i)(^|&)query=[^&]*%25[0-9a-f]{2}") {
+        std.log("block_junk:query-encoded");
         return (synth(400, "Bad Request"));
     }
 
