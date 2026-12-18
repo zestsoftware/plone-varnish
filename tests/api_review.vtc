@@ -152,6 +152,24 @@ client c1 {
     txreq -req POST -url "/csrf-doc" -hdr "Content-Type: application/x-www-form-urlencoded" -hdr "Cookie: __ac=x" -hdr "Sec-Fetch-Site: same-site" -body "{\"x&POST_application_json_@workflow/publish:action=1&y\":1}"
     rxresp
     expect resp.status == 400
+    # With the .x of an image button after :action or :method, which Zope
+    # strips first.
+    txreq -req POST -url "/csrf-doc" -hdr "Content-Type: application/x-www-form-urlencoded" -body "%3Aaction.x=POST_application_json_%40workflow%2Fpublish"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/csrf-doc" -hdr "Content-Type: application/x-www-form-urlencoded" -body "POST_application_json_@workflow/publish:action.y=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "plone_utils/deleteObjectsByPaths:method.x=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?portal_setup/manage_importAllSteps:method.x=1"
+    rxresp
+    expect resp.status == 400
+    # The name of a multipart field on a folded line of its header.
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data;\r\n name=\"portal_catalog/getId:method\"\r\n\r\n1\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
     # Behind the name of SearchableText in the query string, which Zope
     # takes as a path too.
     txreq -url "/?SearchableText:x/../GET_application_json_@search:action=1"
@@ -200,6 +218,17 @@ client c1 {
     txreq -req POST -url "/++api++/gallery/@querystring-search" -hdr "Content-Type: application/json" -body "{\"metadata_fields\":\"_all\",\"b_size\":10000000000,\"offset\":0,\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.relativePath\",\"v\":\"\"}]}"
     rxresp
     expect resp.status == 200
+    # Not with the criterion hidden elsewhere, or a second query that
+    # Python keeps.
+    txreq -req POST -url "/++api++/gallery/@querystring-search" -hdr "Content-Type: application/json" -body "{\"fullobjects\":1,\"b_size\":10000000000,\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.relativePath\",\"v\":\"\"}],\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/gallery/@querystring-search" -hdr "Content-Type: application/json" -body "{\"b_size\":10000000000,\"x\":{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.relativePath\",\"v\":\"\"}]},\"query\":[{\"i\":\"SearchableText\",\"o\":\"plone.app.querystring.operation.string.contains\",\"v\":\"zebra\"}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/gallery/@querystring-search?query=%7B%22b_size%22%3A10000000000%2C%22x%22%3A%7B%22query%22%3A%5B%7B%22i%22%3A%22path%22%2C%22o%22%3A%22plone.app.querystring.operation.string.relativePath%22%2C%22v%22%3A%22%22%7D%5D%7D%2C%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
     # But not with another criterion too.
     txreq -req POST -url "/++api++/gallery/@querystring-search" -hdr "Content-Type: application/json" -body "{\"b_size\":10000000000,\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.relativePath\",\"v\":\"\"},{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}]}"
     rxresp

@@ -96,15 +96,9 @@ sub plone_block_junk {
     unset req.http.x-plone-waf;
     unset req.http.x-plone-fts;
     unset req.http.x-plone-login;
-    # Websockets: plone_recv pipes them, and a piped request skips the rate
-    # limit.  Plone and Volto use none; a site that has them allows them in
-    # its vcl_init, calls plone_ratelimit in vcl_pipe too, and there copies
-    # Upgrade and Connection to bereq (Varnish leaves them out of a pipe):
-    #
-    #     var.global_set("plone_websocket", "allow");
-    if (req.http.Upgrade && var.global_get("plone_websocket") != "allow") {
-        unset req.http.Upgrade;
-    }
+    # No websockets: Plone and Volto use none, and a piped connection would
+    # carry any request past every rule after the first.
+    unset req.http.Upgrade;
     unset req.http.x-plone-nomail;
     if (req.restarts == 0) {
         unset req.http.x-plone-fresh;
@@ -418,11 +412,11 @@ sub plone_block_junk_body {
         # :action.  Zope decodes no other characters in these names.
         # Plone's own forms with :action are urlencoded, those with :method
         # are in the ZMI.
-        if (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:[^\r\n]*:(default_)?(method|action)\b") != 0) {
+        if (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:(?:[^\r\n]|\r?\n[ \t])*:(default_)?(method|action)\b") != 0) {
             set req.http.x-plone-waf = "body-system CWE-749 CAPEC-1";
         }
         # The security filter of the catalog (CWE-639), as a field name.
-        elseif (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:[^\r\n]*allowedRolesAndUsers") != 0) {
+        elseif (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:(?:[^\r\n]|\r?\n[ \t])*allowedRolesAndUsers") != 0) {
             set req.http.x-plone-waf = "body-catalog CWE-639";
         }
     } elseif (req.http.x-plone-form ~ "^(application/x-www-form-urlencoded|application/x-url-encoded)?$") {
@@ -434,8 +428,8 @@ sub plone_block_junk_body {
         # own fields with :action (portlets, content rules) name a view.  And
         # a name with one encoded, which would hide the marker: browsers
         # never encode them (URL encoding abuse, CWE-177).
-        if (bodyaccess.rematch_req_body("(?:^|&)[^&=]*?(?::|%3[aA])(?:default_)?method(?:[=&:]|%3[aAdD]|$)") != 0 ||
-            bodyaccess.rematch_req_body("(?:^|&)(?=[^&]*?(?::|%3[aA])(?:default_)?action(?:[=&:]|%3[aAdD]|$))[^&]*?(?:(?:^|(?<=[&=/:])|%2[fF]|%3[aAdD])(?:portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(?:_[A-Za-z0-9_]+)?)(?:[/:=&]|%2[fF]|%3[aAdD]|$)|%(?i:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))") != 0) {
+        if (bodyaccess.rematch_req_body("(?:^|&)[^&=]*?(?::|%3[aA])(?:default_)?method(?:[=&:.]|%3[aAdD]|%2[eE]|$)") != 0 ||
+            bodyaccess.rematch_req_body("(?:^|&)(?=[^&]*?(?::|%3[aA])(?:default_)?action(?:[=&:.]|%3[aAdD]|%2[eE]|$))[^&]*?(?:(?:^|(?<=[&=/:])|%2[fF]|%3[aAdD])(?:portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(?:_[A-Za-z0-9_]+)?)(?:[/:=&]|%2[fF]|%3[aAdD]|$)|%(?i:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))") != 0) {
             set req.http.x-plone-waf = "body-system CWE-749 CAPEC-1";
         }
         # A service of plone.rest by its view name in a field with :action,
@@ -443,7 +437,7 @@ sub plone_block_junk_body {
         # name (POST_application_json_@workflow/publish:action=1): the rules
         # for the REST API would not see it.  Also when the body is JSON as
         # well (plone.restapi reads it).
-        elseif (bodyaccess.rematch_req_body("(?:^|&)(?=[^&]*?(?::|%3[aA])(?:default_)?action(?:[=&:]|%3[aAdD]|$))[^&]*?(?:(?<![A-Za-z0-9_])|(?<=%40|%2[bBdDfF]|%3[dD]))(?:GET|POST|PUT|PATCH|DELETE|OPTIONS)_(?:application|text|multipart|\*)_") != 0) {
+        elseif (bodyaccess.rematch_req_body("(?:^|&)(?=[^&]*?(?::|%3[aA])(?:default_)?action(?:[=&:.]|%3[aAdD]|%2[eE]|$))[^&]*?(?:(?<![A-Za-z0-9_])|(?<=%40|%2[bBdDfF]|%3[dD]))(?:GET|POST|PUT|PATCH|DELETE|OPTIONS)_(?:application|text|multipart|\*)_") != 0) {
             set req.http.x-plone-waf = "api-service attack-protocol CWE-436";
         }
         elseif (bodyaccess.rematch_req_body("(?i)(?:^|&)(?>[^&=%]*+(?:%(?!(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") != 0) {
@@ -466,7 +460,7 @@ sub plone_block_junk_body {
     # __ac_password from every request (ratelimit-login).
     if (!req.http.x-plone-waf &&
         ((req.http.x-plone-form == "multipart/form-data" &&
-          bodyaccess.rematch_req_body("(?im)^content-disposition\s*:[^\r\n]*name=\x22?__ac_password") != 0) ||
+          bodyaccess.rematch_req_body("(?im)^content-disposition\s*:(?:[^\r\n]|\r?\n[ \t])*name=\x22?__ac_password") != 0) ||
          (req.http.x-plone-form ~ "^(application/x-www-form-urlencoded|application/x-url-encoded)?$" &&
           bodyaccess.rematch_req_body("(?:^|&)__ac_password(?:[:.][^=&]*)?=") != 0))) {
         set req.http.x-plone-login = "1";
@@ -548,8 +542,9 @@ sub plone_block_junk_json {
     } elseif (req.http.x-plone-api-keys == "querystring-search-visitor" &&
               bodyaccess.rematch_req_body("\x22b_size\x22\s*+:\s*+(?!\x22?0*(?:[0-9]{1,3}|1000)\x22?\s*+[,}\]])") == 1 &&
               # Volto's image gallery without criteria asks for all the
-              # children of its page so.
-              bodyaccess.rematch_req_body("\x22query\x22\s*+:\s*+\[\s*+\{\s*+\x22i\x22\s*+:\s*+\x22path\x22\s*+,\s*+\x22o\x22\s*+:\s*+\x22plone\.app\.querystring\.operation\.string\.relativePath\x22\s*+,\s*+\x22v\x22\s*+:\s*+\x22\x22\s*+\}\s*+\]") != 1) {
+              # children of its page so: that request exactly, with only the
+              # gallery's criterion as its query.
+              bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:metadata_fields|b_size|b_start|offset|limit|sort_on|sort_order)\x22\s*+:\s*+(?:\x22[A-Za-z0-9_.-]*+\x22|[0-9]++)\s*+,\s*+)*+\x22query\x22\s*+:\s*+\[\s*+\{\s*+\x22i\x22\s*+:\s*+\x22path\x22\s*+,\s*+\x22o\x22\s*+:\s*+\x22plone\.app\.querystring\.operation\.string\.relativePath\x22\s*+,\s*+\x22v\x22\s*+:\s*+\x22\x22\s*+\}\s*+\](?:\s*+,\s*+\x22(?:metadata_fields|b_size|b_start|offset|limit|sort_on|sort_order)\x22\s*+:\s*+(?:\x22[A-Za-z0-9_.-]*+\x22|[0-9]++))*+\s*+\}\s*+\z") != 1) {
         # Resource exhaustion (CWE-770): at most 1000 items for a visitor, as
         # in the query string (plone_block_api_query): an integer from 0 to
         # 1000, not 1e5 or -1 (a server error).
@@ -775,8 +770,9 @@ sub plone_block_api_query {
              (req.http.x-plone-api ~ " @querystring-search$" &&
               req.http.x-plone-query ~ "(?i)&query=[^&]*(%22|\x22)b_size(%22|\x22)(%20|\+|%09|%0a|%0d)*(%3a|:)(%20|\+|%09|%0a|%0d)*(?!(%22|\x22)?0*([0-9]{1,3}|1000)(%22|\x22)?(%20|\+|%09|%0a|%0d)*(%2c|,|%7d|\}))" &&
               # Volto's image gallery without criteria asks for all the
-              # children of its page so.
-              req.http.x-plone-query !~ "(?i)&query=[^&]*(%22|\x22)query(%22|\x22)(%3a|:)(%5b|\[)(%7b|\{)(%22|\x22)i(%22|\x22)(%3a|:)(%22|\x22)path(%22|\x22)(%2c|,)(%22|\x22)o(%22|\x22)(%3a|:)(%22|\x22)plone\.app\.querystring\.operation\.string\.relativePath(%22|\x22)(%2c|,)(%22|\x22)v(%22|\x22)(%3a|:)(%22|\x22){2}(%7d|\})(%5d|\])") ||
+              # children of its page so: that request exactly, with only the
+              # gallery's criterion as its query.
+              req.http.x-plone-query !~ "(?i)&query=%7b(%22(metadata_fields|b_size|b_start|offset|limit|sort_on|sort_order)%22%3a(%22[a-z0-9_.-]*%22|[0-9]+)%2c)*%22query%22%3a%5b%7b%22i%22%3a%22path%22%2c%22o%22%3a%22plone\.app\.querystring\.operation\.string\.relativePath%22%2c%22v%22%3a%22%22%7d%5d(%2c%22(metadata_fields|b_size|b_start|offset|limit|sort_on|sort_order)%22%3a(%22[a-z0-9_.-]*%22|[0-9]+))*%7d(&|$)") ||
              (req.http.x-plone-api ~ " @search$" && req.http.x-plone-query ~ "&fullobjects(=|&|$)"))) {
         set req.http.x-plone-waf = "api-batch CWE-770 OAT-015";
     }
@@ -1056,12 +1052,12 @@ sub plone_block_junk_query {
     # encoding abuse, CWE-177).  The allow list can't switch this off, not
     # even for allowed software.  Simple scans or atomic groups only: a long
     # query string must not backtrack.
-    if (req.http.x-plone-params ~ "(:|%3[aA])(default_)?(method|action)(=|&|$|:|%3[aA])" &&
+    if (req.http.x-plone-params ~ "(:|%3[aA])(default_)?(method|action)(=|&|$|:|%3[aA]|\.|%2[eE])" &&
         req.http.x-plone-params ~ "(^|[&=/:]|%2[fF]|%3[aAdD])(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|:|=|&|$|%2[fF]|%3[aAdD])") {
         set req.http.x-plone-waf = "query-system CWE-749 CAPEC-1";
         call plone_waf_log;
         return (synth(400, "Bad Request"));
-    } elseif ((req.http.x-plone-params ~ "(:|%3[aA])(default_)?(method|action)(=|&|$|:|%3[aA])" &&
+    } elseif ((req.http.x-plone-params ~ "(:|%3[aA])(default_)?(method|action)(=|&|$|:|%3[aA]|\.|%2[eE])" &&
                req.http.x-plone-params ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") ||
               req.http.x-plone-query ~ "(?i)(^|&)(?>[^&=%]*+(%(?!(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
         set req.http.x-plone-waf = "query-system attack-protocol CWE-177";

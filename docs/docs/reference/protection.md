@@ -137,7 +137,8 @@ myst:
     (except Volto's image gallery without criteria, which asks for all
     children of its page), and no `fullobjects` in `@search` (400).  The
     query of GET `@querystring-search` may not be encoded twice: plone.restapi
-    decodes it once more (400).  A body must be
+    decodes it once more (400; also a `%` that a visitor types before two hex
+    digits in a search there, 50%50, which Plone would change anyway).  A body must be
     JSON (`@aliases` also takes its CSV file): 415.  At most 64 KB, except
     where editors upload (content, users, control panels, types, aliases)
     and copy or move many items, and from a visitor always: 413.  What a visitor sends to log in, comment,
@@ -184,11 +185,9 @@ myst:
 
   Each blocked request logs the rule that blocked it: see {doc}`/how-to-guides/blocked-requests`.  A false positive goes in the allow list: see {doc}`/how-to-guides/false-positives`.
 
-  Websockets: `Upgrade` is removed, so nothing is piped past the rate
-  limit, unless the site allows them in its `vcl_init`
-  (`var.global_set("plone_websocket", "allow");`).  Such a site calls
-  `plone_ratelimit` in `vcl_pipe` too, and copies `Upgrade` and
-  `Connection` to `bereq` there: Varnish leaves them out of a pipe.
+  No websockets: `Upgrade` is removed, and nothing is piped.  Plone and
+  Volto use none, and a piped connection carries every request after the
+  first past all rules.
 
 - `plone_ratelimit`: 100 backend requests per 10 seconds per client, 300 with a
   login cookie or `Authorization`.  Cache hits don't count.  Rejected requests

@@ -1,8 +1,8 @@
-varnishtest "Websockets: piped only when the site allows them (#67)"
+varnishtest "No websockets: nothing is piped past the rules (#67)"
 
-# plone_recv pipes a GET with Upgrade: websocket, and a piped request skips
-# plone_ratelimit.  Plone and Volto use no websockets: plone_block_junk
-# removes the header, unless the site allows them in its vcl_init.
+# A piped request skips plone_ratelimit, and a piped connection carries
+# every request after it past all rules.  Plone and Volto use no websockets:
+# plone_block_junk removes Upgrade, and plone_recv pipes nothing.
 
 server s1 -repeat 20 -keepalive {
     rxreq
@@ -42,49 +42,3 @@ client c1 {
     rxresp
     expect resp.status == 429
 } -run
-
-# A site with websockets allows them, and pipes them (with Upgrade and
-# Connection copied in vcl_pipe, as Varnish leaves them out of a pipe).
-server s2 {
-    rxreq
-    expect req.http.Upgrade == "websocket"
-    txresp -status 101 -hdr "Upgrade: websocket" -hdr "Connection: Upgrade"
-} -start
-
-varnish v2 -arg "-p vcc_feature=-err_unref" -vcl {
-    backend s2 { .host = "${s2_addr}"; .port = "${s2_port}"; }
-    include "plone/client.vcl";
-    include "plone/protection.vcl";
-    include "plone/caching.vcl";
-
-    acl plone_proxies { "127.0.0.1"; }
-    sub plone_strip_proxies { call plone_strip_proxy; }
-    acl plone_purge { "127.0.0.1"; }
-
-    sub vcl_init {
-        var.global_set("plone_websocket", "allow");
-    }
-    sub vcl_recv {
-        call plone_detect_client_ip;
-        call plone_block_junk;
-        call plone_recv;
-    }
-    sub vcl_pipe {
-        call plone_ratelimit;
-        call plone_forward_client_ip;
-        set bereq.http.Upgrade = req.http.Upgrade;
-        set bereq.http.Connection = req.http.Connection;
-    }
-} -start
-
-logexpect l2 -v v2 -g request {
-    expect * * VCL_call {^PIPE$}
-} -start
-
-client c2 -connect ${v2_sock} {
-    txreq -url "/ws" -hdr "Upgrade: websocket" -hdr "Connection: Upgrade"
-    rxresp
-    expect resp.status == 101
-} -run
-
-logexpect l2 -wait

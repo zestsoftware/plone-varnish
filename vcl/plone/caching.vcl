@@ -43,11 +43,8 @@ sub plone_recv {
         return (synth(400, std.ban_error()));
     }
 
-    # Websockets need a direct connection: only a GET starts one.  Piped
-    # requests skip the rate limit.
-    if (req.method == "GET" && req.http.Upgrade ~ "(?i)websocket") {
-        return (pipe);
-    }
+    # No websockets (plone_block_junk removes Upgrade): nothing is piped,
+    # piped requests would skip the rate limit.
     # Only GET and HEAD come from the cache.  Everything else (POST, OPTIONS
     # for CORS, WebDAV) is passed, not piped: piped requests skip the rate
     # limit.

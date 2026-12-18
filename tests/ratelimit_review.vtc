@@ -164,6 +164,17 @@ client c14 {
     expect resp.status == 429
 } -run
 
+# __ac_password in a multipart form, also on a folded line of its header.
+client c15 {
+    loop 11 {
+        txreq -req POST -url "/news" -hdr "X-Forwarded-For: 192.0.2.54" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data;\r\n name=\"__ac_password\"\r\n\r\nguess\r\n--XyZ--\r\n"
+        rxresp
+    }
+    txreq -req POST -url "/news" -hdr "X-Forwarded-For: 192.0.2.54" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"__ac_password\"\r\n\r\nguess\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 429
+} -run
+
 # A converter with digits or a hyphen on SearchableText.
 client c11 {
     loop 33 {
