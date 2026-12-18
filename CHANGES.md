@@ -6,6 +6,18 @@ are news fragments in `news/`, see "Release" in the README.
 
 <!-- towncrier release notes start -->
 
+## 1.4.1 (2026-12-18)
+
+### Fixed
+
+- The image installs the Debian updates, security fixes included: the official varnish image only gets them when its Debian base image is refreshed, about once a month (`varnish:9.1` of 14 December lacked the `libzstd1` fix of 24 November, which `varnishd` loads). The nightly rebuild now also rebuilds the latest release when a Debian update is pending in it. ([#59](https://github.com/zestsoftware/plone-varnish/issues/59))
+- A path in the allow list no longer switches off the block of the ZMI and Plone's tools: it skipped `system` and `encoded` too, so with `^/projects/ -> allow` a request for `/projects/manage_main` reached Plone. And `query:<path>` no longer skips `query-system` (`:method` or `:action` with a system object or an encoded letter, or a parameter name with an encoded letter). These rules now apply to allowed paths, as `query-catalog` does; the path rules are in the new `plone_block_junk_system`. `software:<name>` still skips `system` and `encoded`, for other software behind the same Varnish (`/jenkins/manage`), also when a path rule matches too: a Plone page that looks like other software, such as `/jenkins`, is allowed by its path instead (`^/jenkins(/|$) -> allow`). `encoded` also blocks an encoded slash in the path (`/news/x%2facl_users%2fmanage_main`), which Zope decodes into a separator, on every path. A request that matches both `query-system` and `query-catalog` is now logged as `query-system`. ([#63](https://github.com/zestsoftware/plone-varnish/issues/63))
+
+### Internal
+
+- CI builds the image of a pre-release tag such as `2.0.0b1`, under that tag only, and the nightly rebuild keeps to the latest final release: a pre-release is not rebuilt, and does not stop the rebuilds of the release before it. ([#61](https://github.com/zestsoftware/plone-varnish/issues/61))
+
+
 ## 1.4.0 (2026-12-16)
 
 ### Breaking changes

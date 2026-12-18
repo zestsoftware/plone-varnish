@@ -1,1 +1,0 @@
-CI builds the image of a pre-release tag such as `2.0.0b1`, under that tag only, and the nightly rebuild keeps to the latest final release: a pre-release is not rebuilt, and does not stop the rebuilds of the release before it.
