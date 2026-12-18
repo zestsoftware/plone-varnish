@@ -302,17 +302,19 @@ sub plone_block_junk_body {
     if (req.http.x-plone-attack) {
     } elseif (req.http.x-plone-form == "multipart/form-data") {
         # Exposed dangerous methods (CWE-749): a part named with :method or
-        # :action.  Zope decodes no other characters in these names.
+        # :action, also on a folded line of its header, which Zope joins.  Zope decodes no other characters in these names.
         # Plone's own forms with :action are urlencoded, those with :method
         # are in the ZMI.
-        if (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:[^\r\n]*:(default_)?(method|action)\b") != 0) {
+        if (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:(?:[^\r\n]|\r?\n[ \t])*:(default_)?(method|action)\b") != 0) {
             set req.http.x-plone-attack = "body-system";
         }
         # The security filter of the catalog (CWE-639), as a field name.
-        elseif (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:[^\r\n]*allowedRolesAndUsers") != 0) {
+        elseif (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:(?:[^\r\n]|\r?\n[ \t])*allowedRolesAndUsers") != 0) {
             set req.http.x-plone-attack = "body-catalog";
         }
     } elseif (req.http.x-plone-form ~ "^(application/x-www-form-urlencoded|application/x-url-encoded)?$") {
+        # Also with the .x or .y of an image button after :method or
+        # :action, which Zope strips before it reads them.
         # Exposed dangerous methods (CWE-749): any field with :method in its
         # name, whatever it calls: only the forms of the ZMI have one, and
         # those are used on the backend itself.  A field with :action, when
@@ -321,8 +323,8 @@ sub plone_block_junk_body {
         # own fields with :action (portlets, content rules) name a view.  And
         # a name with one encoded, which would hide the marker: browsers
         # never encode them.
-        if (bodyaccess.rematch_req_body("(?:^|&)[^&=]*?(?::|%3[aA])(?:default_)?method(?:[=&:]|%3[aAdD]|$)") != 0 ||
-            bodyaccess.rematch_req_body("(?:^|&)(?=[^&]*?(?::|%3[aA])(?:default_)?action(?:[=&:]|%3[aAdD]|$))[^&]*?(?:(?:^|(?<=[&=/:])|%2[fF]|%3[aAdD])(?:portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(?:_[A-Za-z0-9_]+)?)(?:[/:=&]|%2[fF]|%3[aAdD]|$)|%(?i:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))") != 0 ||
+        if (bodyaccess.rematch_req_body("(?:^|&)[^&=]*?(?::|%3[aA])(?:default_)?method(?:[=&:.]|%3[aAdD]|%2[eE]|$)") != 0 ||
+            bodyaccess.rematch_req_body("(?:^|&)(?=[^&]*?(?::|%3[aA])(?:default_)?action(?:[=&:.]|%3[aAdD]|%2[eE]|$))[^&]*?(?:(?:^|(?<=[&=/:])|%2[fF]|%3[aAdD])(?:portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(?:_[A-Za-z0-9_]+)?)(?:[/:=&]|%2[fF]|%3[aAdD]|$)|%(?i:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))") != 0 ||
             bodyaccess.rematch_req_body("(?i)(?:^|&)(?>[^&=%]*+(?:%(?!(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") != 0) {
             set req.http.x-plone-attack = "body-system";
         }
@@ -580,7 +582,7 @@ sub plone_block_junk_query {
     # parameter name with one encoded, which would hide the marker.  The allow
     # list can't switch this off, not even for allowed software.  Simple
     # scans or atomic groups only: a long query string must not backtrack.
-    if (req.http.x-plone-params ~ "(:|%3[aA])(default_)?(method|action)(=|&|$|:|%3[aA])" &&
+    if (req.http.x-plone-params ~ "(:|%3[aA])(default_)?(method|action)(=|&|$|:|%3[aA]|\.|%2[eE])" &&
         (req.http.x-plone-params ~ "(^|[&=/:]|%2[fF]|%3[aAdD])(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|:|=|&|$|%2[fF]|%3[aAdD])" ||
          req.http.x-plone-params ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") ||
         req.http.x-plone-query ~ "(?i)(^|&)(?>[^&=%]*+(%(?!(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {

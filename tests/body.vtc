@@ -262,6 +262,28 @@ client c11 {
     expect resp.status == 400
 } -run
 
+# The .x or .y of an image button after :method or :action, which Zope
+# strips first, and a field name on a folded line of a multipart header,
+# which Zope joins (#71).
+client c14 {
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "plone_utils/deleteObjectsByPaths:method.x=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body ":action.y=acl_users/manage_main"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data;\r\n name=\"portal_catalog/getId:method\"\r\n\r\n1\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data;\r\n\tname=\"allowedRolesAndUsers_range\"\r\n\r\nmin\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    # A folded header without them passes.
+    txreq -req POST -url "/news/edit" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data;\r\n name=\"title\"\r\n\r\nNews\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 200
+} -run
+
 client c12 {
     txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -hdr "Transfer-Encoding: chunked"
     chunked "x=1&plone_utils/deleteObjects"
