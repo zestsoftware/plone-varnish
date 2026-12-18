@@ -12,7 +12,7 @@ myst:
 The image, with your `default.vcl` on top:
 
 ```dockerfile
-FROM ghcr.io/zestsoftware/plone-varnish:1
+FROM ghcr.io/zestsoftware/plone-varnish:2
 COPY etc/varnish.vcl /etc/varnish/default.vcl
 ```
 

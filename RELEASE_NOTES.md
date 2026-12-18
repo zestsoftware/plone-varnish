@@ -6,12 +6,35 @@ is in [CHANGES.md](CHANGES.md).
 
 Each release is published as the image
 `ghcr.io/zestsoftware/plone-varnish:<version>`, and also as `:<major>.<minor>`
-and `:<major>`. If your site uses `:1` or `:1.3`, it gets a new release the
+and `:<major>`. If your site uses `:2` or `:2.0`, it gets a new release the
 next time it pulls the image, so read "Before you update" of each release
-since the one you run.
+since the one you run. A new major version is not published under the tags
+of the one before: a site on `:1` stays on 1.4 until you change it to `:2`.
 
 A pre-release, such as `2.0.0b1`, is only published under its own version,
 to try on a test server: `:2` and `:2.0` follow with the final release.
+
+
+## 2.0.0, 2026-12-18
+
+**Summary:** 2.0 is final. The REST API is open only for what Volto uses,
+logging in, mail, registering, comments and search have limits of their own,
+and the log names the type of each attack. Since 2.0.0b2 only the
+documentation changed.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:2.0.0`, also `:2.0` and `:2`
+
+A site on `:1` or `:1.4` does not get this release by itself. Read "Before
+you update" of 2.0.0b2 and of 2.0.0b1 below, then change the tag to `:2`.
+1.4 keeps getting the security updates of Debian and Varnish for now.
+
+### Documentation
+
+- **The documentation is online** at
+  [zestsoftware.github.io/plone-varnish](https://zestsoftware.github.io/plone-varnish/),
+  and its examples use `:2`.
+
+Details: [#57](https://github.com/zestsoftware/plone-varnish/issues/57).
 
 
 ## 2.0.0b2, 2026-12-18

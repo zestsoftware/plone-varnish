@@ -10,7 +10,7 @@ myst:
 # Put plone-varnish in front of your site
 
 This guide shows you how to put plone-varnish in front of a Plone 6 site that runs in Docker, with Traefik as the reverse proxy.
-Start from the example of your user interface, [`example/volto`](https://github.com/zestsoftware/plone-varnish/tree/2.0.x/example/volto) or [`example/classic`](https://github.com/zestsoftware/plone-varnish/tree/2.0.x/example/classic), and change what is specific to your site.
+Start from the example of your user interface, [`example/volto`](https://github.com/zestsoftware/plone-varnish/tree/main/example/volto) or [`example/classic`](https://github.com/zestsoftware/plone-varnish/tree/main/example/classic), and change what is specific to your site.
 To try the example first, follow {doc}`/tutorials/try-the-examples`.
 
 ## 1. `docker-compose.yml`
@@ -43,7 +43,7 @@ services:
         ipv4_address: 172.31.231.10
 
   varnish:
-    image: ghcr.io/zestsoftware/plone-varnish:1
+    image: ghcr.io/zestsoftware/plone-varnish:2
     volumes:
       - ./default.vcl:/etc/varnish/default.vcl:ro
     networks:
