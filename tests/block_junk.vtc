@@ -1278,6 +1278,17 @@ client c2 {
     txreq -url "/++api++/portal_skins/custom/manage_main"
     rxresp
     expect resp.status == 404
+    # A name after ++api++, which plone.rest ignores: the API, but not to the
+    # rules that look for /++api++/.
+    txreq -url "/++api++x/@search"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%2B%2Bapi%2B%2Bx/Plone/@search"
+    rxresp
+    expect resp.status == 404
+    txreq -req DELETE -url "/++api++x/news"
+    rxresp
+    expect resp.status == 404
     txreq -url "/acl_users/source_users/getUsers"
     rxresp
     expect resp.status == 404
