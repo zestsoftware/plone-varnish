@@ -7,6 +7,33 @@ are news fragments in `news/`, see
 
 <!-- towncrier release notes start -->
 
+## 2.0.0b1 (2026-12-18)
+
+### Breaking changes
+
+- Every log line of the rules starts with `waf:` instead of `block_junk:`: a blocked request logs `waf:<rule>`, the allow list `waf:allowed`, and the `/ClassicUI` block of `plone/volto.vcl` `waf:classic-ui`. The type of attack in standard terms and the client address are on lines of their own: `waf-attack` (the attack tag of the OWASP CRS), `waf-cwe`, `waf-capec`, `waf-oat`, `waf-cve` and `waf-client`. Rules that cover several attacks (`ua-attack`, `referer-attack`, `user-agent`, `method`, `characters`, `scan`, `query-attack`, `query-system`, `body-system`, `b_start`) log the one that matched. The rate limit logs `waf:ratelimit` instead of `ratelimit:<address>`. Search the log with `varnishlog -g request -q 'VCL_Log ~ "^waf:"'`; [See what is blocked](docs/docs/how-to-guides/blocked-requests.md) has a `varnishncsa -j` format for a JSON log of blocked requests. ([#48](https://github.com/zestsoftware/plone-varnish/issues/48))
+- The REST API is open only for the endpoints and methods that Volto 19 uses, recorded in a browser (`tests/record/volto_calls.md`): 404 for another endpoint (`waf:api-endpoint`), 405 for another method on it (`waf:api-method`), and without a token or login cookie 401 for everything a visitor doesn't use (`waf:api-anonymous`), such as `@system`, `@users` or changing content. A site with an add-on that has endpoints of its own (forms, TUS uploads), or another client of the API, allows them before it updates: `^api:@submit-form$ -> allow` in the allow list. Per call, the query parameters Volto sends to that endpoint, with checked values (`waf:api-query`); for visitors at most 1000 items and no `fullobjects` in `@search` (`waf:api-batch`); a JSON body (`@aliases` also a CSV file, `waf:api-content-type`) of at most 64 KB except for content, users, control panels, types and aliases (`waf:api-body-size`); and for logging in, comments, the password reset and the contact form only the keys Volto sends (`waf:api-body-keys`). Look for `waf:api-` in the log after the update. Volto's server must reach Plone directly, with `RAZZLE_INTERNAL_API_PATH` as in the Volto example: through Varnish it is a visitor without a token, and its sitemap (`@search` with a `b_size` over 1000) gets a 400 (`waf:api-batch`). ([#53](https://github.com/zestsoftware/plone-varnish/issues/53))
+
+### Added
+
+- `plone/cache-groups.vcl`: expire only the pages that show what changed, with the labels that Plone puts on each page (`Cache-Groups` and `Cache-Group-Invalidation`, RFC 9875). Experimental: it needs a plone.app.caching that sends them. To use it, include `plone/cache-groups.vcl` and call `plone_groups_recv`, `plone_groups_hit`, `plone_groups_backend_response` and `plone_groups_deliver`, see [Expire only the pages a change affects](docs/docs/how-to-guides/cache-labels.md). ([#41](https://github.com/zestsoftware/plone-varnish/issues/41))
+- `plone_ratelimit`: calls of the REST API that cost a client nothing and Plone or others a lot have a limit of their own per client, logged in or not: logging in 10 a minute (`waf:ratelimit-login`), the contact form and password resets 20 an hour (`waf:ratelimit-mail`), registering and adding users 20 an hour (`waf:ratelimit-users`), comments 60 an hour (`waf:ratelimit-comments`), and a full-text search without a token or login cookie 30 a minute (`waf:ratelimit-search`). ([#53](https://github.com/zestsoftware/plone-varnish/issues/53))
+- A change through the REST API with the login cookie of Classic UI (`__ac`) and no token, sent by a browser from another site or another subdomain (`Sec-Fetch-Site`), gets a 403 (`waf:api-csrf`): Plone accepts that cookie in the API without a CSRF token. ([#53](https://github.com/zestsoftware/plone-varnish/issues/53))
+- GoTestWAF found server errors in plone.restapi that the API rules now answer with a 400: a `uids` value for `@linkintegrity` that is no UID (`waf:api-query`), and a JSON body that is no object or array, or a PATCH or PUT without a body (`waf:api-body-json`). ([#53](https://github.com/zestsoftware/plone-varnish/issues/53))
+- The user agents of attack tools (sqlmap, Nikto, Nuclei, ffuf, WPScan, Nmap, OpenVAS) and of their callback hosts get a 403, found with GoTestWAF. ([#53](https://github.com/zestsoftware/plone-varnish/issues/53))
+
+### Documentation
+
+- The documentation will be published to https://zestsoftware.github.io/plone-varnish/ from `main` (`.github/workflows/docs.yml`), once 2.0 is merged there; each pull request that changes `docs/` builds it, and a warning fails the build. ([#57](https://github.com/zestsoftware/plone-varnish/issues/57))
+- The details moved from the README to a documentation section in `docs/`, built with Sphinx from the cookieplone documentation scaffold: tutorials, how-to guides, concepts (among them new pages on a strategy for purging and on how the URLs in Plone relate) and reference.  The README keeps the overview, a quick start and links into the docs. ([#57](https://github.com/zestsoftware/plone-varnish/issues/57))
+
+### Internal
+
+- `make record` makes every call a real Volto 19 sends to Plone (99, listed from Volto's source in `tests/record/volto_calls.py`), in Chromium through example/volto, as an editor and as a visitor who doesn't log in, and writes `tests/volto_traffic.vtc`: each call once for each form Volto sends it in, none of which may be blocked. `tests/record/volto_calls.md` lists those forms per call (method, path, anonymous or not, content type, JSON keys, query parameters, extra headers, largest body). The tools are in `tests/record`. ([#53](https://github.com/zestsoftware/plone-varnish/issues/53))
+- Tested in a browser on Plone 6.0.17 with Volto 17, 6.1.7 with Volto 18 and 6.2.4 with Volto 19, and each also with Classic UI. ([#53](https://github.com/zestsoftware/plone-varnish/issues/53))
+- `make drive-classic` drives Classic UI in Chromium through the rules of example/classic, as an editor, a site administrator and a visitor, and fails when a step fails or a request is blocked (`tests/record/drive_classic.js`). ([#53](https://github.com/zestsoftware/plone-varnish/issues/53))
+
+
 ## 1.4.1 (2026-12-18)
 
 ### Fixed
