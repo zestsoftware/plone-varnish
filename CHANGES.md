@@ -7,6 +7,13 @@ are news fragments in `news/`, see
 
 <!-- towncrier release notes start -->
 
+## 2.0.0 (2026-12-18)
+
+### Documentation
+
+- The docs and the examples use image `:2`, and the links into the repository and the tutorial `main` again, where 2.0 is now. ([#57](https://github.com/zestsoftware/plone-varnish/issues/57))
+
+
 ## 2.0.0b2 (2026-12-18)
 
 ### Fixed
