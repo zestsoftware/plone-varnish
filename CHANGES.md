@@ -6,6 +6,13 @@ are news fragments in `news/`, see "Release" in the README.
 
 <!-- towncrier release notes start -->
 
+## 1.4.4 (2026-12-18)
+
+### Fixed
+
+- Two ways past `body-system` and `query-system` (the ZMI and Plone's tools through `:method` or `:action`): the `.x` or `.y` of an image button after them (`portal_setup/manage_importAllSteps:method.x=1`), which Zope strips before it reads them, and a multipart field named on a folded line of its `Content-Disposition`, which Zope joins. Both are refused now, as in 2.0. ([#71](https://github.com/zestsoftware/plone-varnish/issues/71))
+
+
 ## 1.4.3 (2026-12-18)
 
 ### Fixed
