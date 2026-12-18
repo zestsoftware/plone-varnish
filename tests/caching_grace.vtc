@@ -1,0 +1,48 @@
+varnishtest "plone/caching.vcl: a client can't turn off grace"
+
+server s1 {
+    rxreq
+    expect req.url == "/page"
+    txresp -hdr "Cache-Control: max-age=0, s-maxage=1, must-revalidate" -body "page 1"
+    # The refresh in the background.
+    rxreq
+    expect req.url == "/page"
+    txresp -hdr "Cache-Control: max-age=0, s-maxage=1, must-revalidate" -body "page 2"
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call plone_recv;
+    }
+    sub vcl_backend_response { call plone_backend_response; }
+    sub vcl_deliver { call plone_deliver; }
+} -start
+
+client c1 {
+    txreq -url /page
+    rxresp
+    expect resp.body == "page 1"
+} -run
+
+delay 1.5
+
+# Stale, and Plone is healthy: the stale page, refreshed in the background.
+# x-plone-fresh is for plone_groups_hit (cache-groups.vcl) only; from a
+# client it changes nothing.
+client c1 {
+    txreq -url /page -hdr "x-plone-fresh: 1"
+    rxresp
+    expect resp.body == "page 1"
+} -run
+
+server s1 -wait

@@ -101,8 +101,9 @@ sub plone_recv {
     # beresp.grace allows.
     if (std.healthy(req.backend_hint)) {
         set req.grace = 60s;
-        # See plone_groups_hit in cache-groups.vcl.
-        if (req.http.x-plone-fresh) {
+        # See plone_groups_hit in cache-groups.vcl, which sets it before a
+        # restart; from a client it means nothing.
+        if (req.restarts > 0 && req.http.x-plone-fresh) {
             set req.grace = 0s;
         }
     }
