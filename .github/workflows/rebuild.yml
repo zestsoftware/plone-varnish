@@ -2,10 +2,11 @@ name: Rebuild
 
 # The official varnish image is rebuilt for Varnish updates, and when its
 # Debian base image is (about once a month).  This rebuilds the image of the
-# latest release when its base image changed, or when a Debian update is
+# latest final release when its base image changed, or when a Debian update is
 # pending in it (the Dockerfile installs them), and pushes it under the tags
 # of that release (`1.2.3`, `1.2`, `1`), so sites that pin a digest get the
-# update from Renovate or Dependabot.
+# update from Renovate or Dependabot.  A pre-release such as `2.0.0b1` is not
+# rebuilt.
 
 on:
   schedule:
@@ -43,7 +44,7 @@ jobs:
         env:
           FORCE: ${{ inputs.force || false }}
         run: |
-          release="$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)"
+          release="$(git tag --list '[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -xE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
           base="varnish:$(git show "$release:Dockerfile" | sed -n 's/^ARG VARNISH_VERSION=//p')"
           image="ghcr.io/zestsoftware/plone-varnish:$release"
           # The layers of each platform, as their uncompressed digests.
