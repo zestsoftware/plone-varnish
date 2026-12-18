@@ -13,7 +13,8 @@ For a false positive, such as an uploaded `backup.zip` in the root, put the
 path in the allow list `/etc/varnish/allow/plone.rules`.  Varnish rereads
 it every 10 seconds, without a reload or restart.  A path that matches
 skips the rules on the path (`characters`, `not-a-url`, `scan`,
-`scan-root`, `software`); the other rules still apply.  One regular expression per line, matched
+`scan-root`, `software`); the other rules still apply, also `system` and
+`encoded` on the path.  One regular expression per line, matched
 against the path without the query string, followed by `-> allow`:
 
 ```
@@ -23,11 +24,18 @@ against the path without the query string, followed by `-> allow`:
 
 A site that has one of the other software next to Plone, behind this
 Varnish, allows it by name.  All its paths then skip the rules on the path,
-so `/wordpress/index.php` works too, and a page `/jenkins` in a Plone site
-needs `^software:jenkins$ -> allow`:
+also `system` and `encoded`, so `/wordpress/index.php` works too:
 
 ```
 ^software:wordpress$ -> allow
+```
+
+A page of the Plone site that only looks like other software, such as
+`/jenkins`, is allowed by its path instead, so that the ZMI stays blocked
+below it:
+
+```
+^/jenkins(/|$) -> allow
 ```
 
 WebDAV and XML-RPC have a name too, for a site that needs them:
@@ -38,8 +46,9 @@ WebDAV and XML-RPC have a name too, for a site that needs them:
 ```
 
 For a false positive of `query-attack`, `query-files` or `query-encoded`,
-put `query:` before the path.  This skips the rules on the query string,
-except `query-catalog`:
+put `query:` before the path.  This skips those three only: `query-system`,
+`query-catalog`, `b_start`, `sort_on` and the rules on the path still
+apply:
 
 ```
 ^query:/formulas$ -> allow

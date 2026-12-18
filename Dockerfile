@@ -2,6 +2,18 @@
 ARG VARNISH_VERSION=9.1
 FROM varnish:${VARNISH_VERSION}
 
+# The official image has the Debian packages of the debian:<release>-slim it
+# was built on, which is refreshed about once a month, and does not upgrade
+# them: install the updates, security fixes included.  The nightly rebuild
+# (.github/workflows/rebuild.yml) rebuilds the latest release when an update
+# is pending.
+USER root
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /var/log/apt/* /var/log/dpkg.log
+USER varnish
+
 # The release of collective.matomoaitracker that vcl/matomoaitracker.vcl comes
 # from, unchanged: `make update-matomoaitracker VERSION=...` takes it from PyPI,
 # `make check-matomoaitracker` checks it.

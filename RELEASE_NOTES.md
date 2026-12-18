@@ -10,6 +10,52 @@ and `:<major>`. If your site uses `:1` or `:1.3`, it gets a new release the
 next time it pulls the image, so read "Before you update" of each release
 since the one you run.
 
+A pre-release, such as `2.0.0b1`, is only published under its own version,
+to try on a test server: `:2` and `:2.0` follow with the final release.
+
+
+## 1.4.1, 2026-12-18
+
+**Summary:** the image installs the security updates of Debian itself, and
+the allow list no longer opens the management screens of Zope and Plone's
+tools.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.4.1`
+
+### Before you update
+
+- **Does your allow list have a line with `software:` for a page of your own
+  site,** such as `^software:jenkins$ -> allow` for a page `/jenkins`? Allow
+  that page by its path instead, so that the management screens stay
+  blocked below it:
+
+  ```
+  ^/jenkins(/|$) -> allow
+  ```
+
+  Keep `software:` only for other software that really runs next to Plone,
+  behind this Varnish.
+
+### Fixed
+
+- **Debian security updates within a day:** the official varnish image that
+  plone-varnish is built on only gets them when its Debian base is renewed,
+  about once a month. The one of 14 December still lacked a fix of
+  24 November for a library that Varnish loads. The image now installs the
+  updates when it is built, and is rebuilt the night after a new update
+  comes out. Pin the image with its digest to get each rebuild as a pull
+  request from Renovate or Dependabot.
+- **The management screens stay hidden:** a path in the allow list, such as
+  `^/projects/ -> allow`, also let through the management screens of Zope
+  and Plone's internal tools below it (`/projects/manage_main`), which 1.3.1
+  hides. A `query:` line did the same for the trick that reaches them
+  through the address. And on any page, a slash written as a code (`%2f`)
+  got past the block. They stay blocked now. Plone itself still asked for a
+  login there.
+
+Details: [#59](https://github.com/zestsoftware/plone-varnish/issues/59),
+[#63](https://github.com/zestsoftware/plone-varnish/issues/63).
+
 
 ## 1.4.0, 2026-12-16
 

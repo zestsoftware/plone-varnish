@@ -63,10 +63,10 @@ myst:
     and `/dbadmin` as `phpmyadmin`, and `/remote/login`, Pulse Secure
     (`/dana-na`) and Citrix (`/vpn/index.html`) as `vpn`.  The name of an app in
     the root (`/jenkins`, `/grafana`, `/solr`) is blocked by itself, with
-    all below it; a site with a page of that name allows the software by name
-    (see below).  Ordinary words and names (`/manager`, `/exchange`, `/vpn`,
-    `/debug`, `/hudson`, `/telescope`, `/sdk`) are blocked only with the
-    paths of that software below them.
+    all below it; a site with a page of that name allows its path (see
+    {doc}`/how-to-guides/false-positives`).  Ordinary words and names
+    (`/manager`, `/exchange`, `/vpn`, `/debug`, `/hudson`, `/telescope`,
+    `/sdk`) are blocked only with the paths of that software below them.
   - 405 for CONNECT, TRACE and TRACK, and for WebDAV: every method but GET,
     HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT and DELETE outside the
     REST API (`/++api++`, or a request with `Accept: application/json`).

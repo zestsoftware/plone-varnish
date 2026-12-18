@@ -1392,6 +1392,13 @@ client c2 {
     txreq -url "/portal%5Fskins"
     rxresp
     expect resp.status == 400
+    # And the slash, which Zope decodes into a separator.
+    txreq -url "/news/x%2facl_users%2fmanage_main"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/news/x%2Fmanage_main"
+    rxresp
+    expect resp.status == 400
 
     # :method and :action in the query string, which Zope adds to the path.
     txreq -url "/?portal_setup/manage_doImport:method=1"
