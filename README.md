@@ -504,7 +504,11 @@ client → (load balancer) → Traefik, public entrypoint → Varnish
     sends (Plone sends the host of Varnish, not the public one).  BAN takes a
     regular expression on the URL, for the host it is sent to.
   - Only GET and HEAD come from the cache.  Other methods are passed (not
-    piped, so they count for the rate limit); websockets are piped.
+    piped, so they count for the rate limit); websockets are piped only when
+  the site allows them (`var.global_set("plone_websocket", "allow");` in its
+  `vcl_init`, with `plone_ratelimit` in `vcl_pipe` too, and `Upgrade` and
+  `Connection` copied to `bereq` there): Plone and Volto use none, and
+  `plone_block_junk` removes `Upgrade` otherwise.
   - Logged in users (`__ac`, `auth_token`, `_ZopeId`, `Authorization`) are
     passed, except for static resources (`++plone++`, `++resource++`,
     `++theme++`, `++webresource++`), which are the same for everybody.

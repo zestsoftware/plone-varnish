@@ -1,0 +1,96 @@
+varnishtest "Websockets: piped only when the site allows them (#69)"
+
+# plone_recv pipes a GET with Upgrade: websocket, and a piped request skips
+# plone_ratelimit.  Plone and Volto use no websockets: plone_block_junk
+# removes the header, unless the site allows them in its vcl_init.
+
+server s1 -repeat 2 -keepalive {
+    rxreq
+    expect req.http.Upgrade == <undef>
+    txresp
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call plone_recv;
+    }
+    sub vcl_miss { call plone_ratelimit; }
+    sub vcl_pass { call plone_ratelimit; }
+    sub vcl_pipe { call plone_forward_client_ip; }
+    sub vcl_backend_fetch { call plone_forward_client_ip; }
+} -start
+
+logexpect l1 -v v1 -g request {
+    expect * * ReqURL {^/ws$}
+    expect * = VCL_call {^(MISS|PASS)$}
+    expect * * ReqURL {^/\+\+api\+\+/@login$}
+    expect * = VCL_call {^PASS$}
+} -start
+
+# A GET and a POST with a websocket header: not piped.
+client c1 {
+    txreq -url "/ws" -hdr "Upgrade: websocket" -hdr "Connection: Upgrade"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@login" -hdr "Upgrade: websocket" -hdr "Connection: Upgrade" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 200
+} -run
+
+logexpect l1 -wait
+
+# A site with websockets allows them, and pipes them (with Upgrade and
+# Connection copied in vcl_pipe, as Varnish leaves them out of a pipe).
+server s2 {
+    rxreq
+    expect req.http.Upgrade == "websocket"
+    txresp -status 101 -hdr "Upgrade: websocket" -hdr "Connection: Upgrade"
+} -start
+
+varnish v2 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend s2 { .host = "${s2_addr}"; .port = "${s2_port}"; }
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_websocket", "allow");
+    }
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call plone_recv;
+    }
+    sub vcl_pipe {
+        call plone_ratelimit;
+        call plone_forward_client_ip;
+        set bereq.http.Upgrade = req.http.Upgrade;
+        set bereq.http.Connection = req.http.Connection;
+    }
+} -start
+
+logexpect l2 -v v2 -g request {
+    expect * * VCL_call {^PIPE$}
+} -start
+
+client c2 -connect ${v2_sock} {
+    txreq -url "/ws" -hdr "Upgrade: websocket" -hdr "Connection: Upgrade"
+    rxresp
+    expect resp.status == 101
+} -run
+
+logexpect l2 -wait

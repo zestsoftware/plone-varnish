@@ -42,8 +42,10 @@ sub plone_recv {
         return (synth(400, std.ban_error()));
     }
 
-    # Websockets need a direct connection.
-    if (req.http.Upgrade ~ "(?i)websocket") {
+    # Websockets need a direct connection: only a GET starts one, and only
+    # when the site allows them (plone_block_junk removes Upgrade otherwise).
+    # Piped requests skip the rate limit.
+    if (req.method == "GET" && req.http.Upgrade ~ "(?i)websocket") {
         return (pipe);
     }
     # Only GET and HEAD come from the cache.  Everything else (POST, OPTIONS

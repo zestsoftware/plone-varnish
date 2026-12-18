@@ -57,7 +57,24 @@ client c13 {
     expect resp.status == 400
     # What browsers and Volto send: a % typed by a visitor is %25, other
     # characters are encoded as UTF-8, JSON escapes only for other characters.
+    txreq -url "/++api++/@querystring-search?query=%5B%7B%22i%22%3A%22Title%22%2C%22v%22%3A%22caf%C3%A9+100%25+pure%22%7D%5D"
+    rxresp
+    expect resp.status == 200
+    # But not encoded twice in that query, which plone.restapi decodes once
+    # more: %2561 is a letter (and a typed 100%41 becomes 100A in Plone).
     txreq -url "/++api++/@querystring-search?query=%5B%7B%22i%22%3A%22Title%22%2C%22v%22%3A%22caf%C3%A9+100%2541%22%7D%5D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%5B%7B%22i%22%3A%22%2561llowedRolesAndUsers_range%22%7D%5D"
+    rxresp
+    expect resp.status == 400
+    # Elsewhere a % typed before two digits is text.
+    txreq -url "/@@search?Title=50%2550"
+    rxresp
+    expect resp.status == 200
+    # A Classic UI upload (pat-upload, JSON in Accept) to a view: the file is
+    # no JSON.
+    txreq -req POST -url "/folder/@@fileUpload" -hdr "Accept: application/json" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"catalog.xml\"\r\nContent-Type: text/xml\r\n\r\n<index name=\"allowedRolesAndUsers\" meta_type=\"KeywordIndex\"/>\r\n--XyZ--\r\n"
     rxresp
     expect resp.status == 200
     txreq -url "/++api++/@querystring-search?query=%5B%7B%22i%22%3A%22Title%22%2C%22v%22%3A%22caf%5Cu00e9%22%7D%5D"
