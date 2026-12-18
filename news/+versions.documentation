@@ -1,0 +1,1 @@
+The reference of the image has a section on the versions: 2 is current, 1.4 a support branch (`1.4.x`) with security fixes and rebuilds while sites move to 2, and the advice to update to `:2` or `:2.0`.
