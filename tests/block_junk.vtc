@@ -1415,6 +1415,12 @@ client c2 {
     txreq -url "/?portal_setup/manage_doImport:method=1"
     rxresp
     expect resp.status == 400
+    txreq -url "/?portal_setup/manage_importAllSteps:method.x=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/news?:action.y=acl_users/manage_main"
+    rxresp
+    expect resp.status == 400
     txreq -url "/news?x=1&acl_users%2Fmanage_main%3Amethod=1"
     rxresp
     expect resp.status == 400

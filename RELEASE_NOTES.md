@@ -274,6 +274,23 @@ Details: [#41](https://github.com/zestsoftware/plone-varnish/issues/41),
 [#57](https://github.com/zestsoftware/plone-varnish/issues/57).
 
 
+## 1.4.4, 2026-12-18
+
+**Summary:** two more ways to the management screens of Zope and Plone's
+tools are closed.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.4.4`
+
+### Fixed
+
+- **The management screens stay hidden:** a request could still call them
+  through a form when the field had `.x` after its name (as an image button
+  sends it), or when its name was on a second line of the field's header.
+  Plone itself still asked for a login there.
+
+Details: [#71](https://github.com/zestsoftware/plone-varnish/issues/71).
+
+
 ## 1.4.3, 2026-12-18
 
 **Summary:** two more ways around the rules are closed, and uploads in
