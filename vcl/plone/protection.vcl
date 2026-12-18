@@ -153,18 +153,23 @@ sub plone_block_junk {
     }
 
     # The path rules, unless an exclusion for a false positive applies: the
-    # path, or the other software that it belongs
-    # to, is in the allow list.
+    # other software that the path belongs to is in the allow list, and is
+    # then behind this Varnish too, where the names of Plone mean something
+    # else (/jenkins/manage); or the path is, and then the rules of
+    # plone_block_junk_system still apply.
     call plone_detect_software;
-    if (plone_allow.get(req.http.x-plone-path) == "allow" ||
-        (req.http.x-plone-software &&
-         plone_allow.get("software:" + req.http.x-plone-software) == "allow")) {
+    if (req.http.x-plone-software &&
+        plone_allow.get("software:" + req.http.x-plone-software) == "allow") {
+        std.log("block_junk:allowed");
+    } elseif (plone_allow.get(req.http.x-plone-path) == "allow") {
+        call plone_block_junk_system;
         std.log("block_junk:allowed");
     } elseif (req.http.x-plone-software) {
         std.log("block_junk:software:" + req.http.x-plone-software);
         return (synth(404, "Not Found"));
     } else {
         call plone_block_junk_path;
+        call plone_block_junk_system;
     }
     unset req.http.x-plone-software;
     unset req.http.x-plone-path;
@@ -290,7 +295,7 @@ sub plone_block_junk_body {
         # name, whatever it calls: only the forms of the ZMI have one, and
         # those are used on the backend itself.  A field with :action, when
         # that field (name or value) has a system object of
-        # plone_block_junk_path or a letter, digit or _ URL encoded: Plone's
+        # plone_block_junk_system or a letter, digit or _ URL encoded: Plone's
         # own fields with :action (portlets, content rules) name a view.  And
         # a name with one encoded, which would hide the marker: browsers
         # never encode them.
@@ -365,7 +370,8 @@ sub plone_block_junk_json {
 #
 # In the root only, unless a name is unmistakable.  The name of an app
 # (/jenkins, /grafana) is blocked by itself, with all below it: a site with a
-# page of that name allows the software by name.  Names that are also
+# page of that name allows its path (^/jenkins(/|$) -> allow), so that
+# plone_block_junk_system still applies below it.  Names that are also
 # ordinary words or names (/manager, /exchange, /vpn, /debug, /hudson) need the
 # path below them.
 sub plone_detect_software {
@@ -547,15 +553,17 @@ sub plone_block_junk_query {
     # and /?:action=acl_users/manage_main.  Plone itself only has buttons with
     # :action in forms, for portlets and content rules.  Blocked, in every
     # parameter but SearchableText: such a marker together with a system object
-    # of plone_block_junk_path (the same list),
+    # of plone_block_junk_system (the same list),
     # or with a letter, digit or _ URL encoded; and in the whole query string a
-    # parameter name with one encoded, which would hide the marker.  Simple
+    # parameter name with one encoded, which would hide the marker.  The allow
+    # list can't switch this off, not even for allowed software.  Simple
     # scans or atomic groups only: a long query string must not backtrack.
     if (req.http.x-plone-params ~ "(:|%3[aA])(default_)?(method|action)(=|&|$|:|%3[aA])" &&
         (req.http.x-plone-params ~ "(^|[&=/:]|%2[fF]|%3[aAdD])(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|:|=|&|$|%2[fF]|%3[aAdD])" ||
          req.http.x-plone-params ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") ||
         req.http.x-plone-query ~ "(?i)(^|&)(?>[^&=%]*+(%(?!(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
-        set req.http.x-plone-attack = "query-system";
+        std.log("block_junk:query-system");
+        return (synth(400, "Bad Request"));
     }
 
     # Authorization bypass through a user-controlled key (CWE-639): the
@@ -577,6 +585,45 @@ sub plone_block_junk_query {
         }
         std.log("block_junk:allowed");
         unset req.http.x-plone-attack;
+    }
+}
+
+# The rules on req.http.x-plone-path that a path in the allow list can't
+# switch off: the admin interface, and the URL encoding that would hide it.
+# Allowed software (software:<name>) skips them: it is not Plone.
+sub plone_block_junk_system {
+    # Admin interface restriction (attack surface reduction, CWE-749).
+    # The tools of Plone and the system objects of Zope (those in the root of a
+    # Plone 6.2 site and of Zope), and the ZMI (manage, manage_main and the
+    # other manage_ methods): never on a public host.  Through acquisition Zope
+    # finds them below every page too (/news/portal_catalog), also below
+    # /ClassicUI.  Volto never sends a visitor there, and security hotfixes
+    # keep closing holes in them.  Use the ZMI through the backend itself (an
+    # SSH tunnel to the Zope port).  Names are case sensitive in Zope:
+    # /contact/mailhost can be a page.  The same list is in
+    # plone_block_junk_query.
+    #
+    # Classic UI uses a few views on them, only in the root of the site (or of
+    # /ClassicUI), and those stay: the redirect to the login form when a page
+    # needs a login (require_login), and the control panels Actions
+    # (@@action-form) and Configuration Registry (portal_registry), which need
+    # the Manager role.  And the traceback as text in the Errors control panel:
+    # that one URL, with only the id of an entry (digits and dots).
+    if (req.http.x-plone-path ~ "/(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|$)" &&
+        req.http.x-plone-path !~ "^(/ClassicUI)?/(acl_users/credentials_cookie_auth/require_login|portal_actions/[^/]+/[^/]+/@@action-form|portal_registry(/(@@)?(configuration_registry|configuration_registry_export_xml|delete-record)|/edit/[^/]+)?)$" &&
+        req.url !~ "^(/ClassicUI)?/error_log/getLogEntryAsText\?id=[0-9.]+$") {
+        std.log("block_junk:system");
+        return (synth(404, "Not Found"));
+    }
+
+    # Protocol enforcement: URL encoding abuse (CWE-177), to evade the rule
+    # above and those of plone_block_junk_path.  Letters, digits and _ URL
+    # encoded, and the slash: Zope decodes them, /%70ortal_skins is
+    # /portal_skins and /x%2fmanage_main is /x/manage_main.  Browsers, Plone
+    # and Volto never encode them, and an id in Plone has no slash.
+    if (req.http.x-plone-path ~ "(?i)%(2f|3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
+        std.log("block_junk:encoded");
+        return (synth(400, "Bad Request"));
     }
 }
 
@@ -641,39 +688,6 @@ sub plone_block_junk_path {
         req.http.x-plone-path ~ "(?i)^/(odinhttpcall|config/[^/]*\.json$|evox/)") {
         std.log("block_junk:scan-root");
         return (synth(404, "Not Found"));
-    }
-
-    # Admin interface restriction (attack surface reduction, CWE-749).
-    # The tools of Plone and the system objects of Zope (those in the root of a
-    # Plone 6.2 site and of Zope), and the ZMI (manage, manage_main and the
-    # other manage_ methods): never on a public host.  Through acquisition Zope
-    # finds them below every page too (/news/portal_catalog), also below
-    # /ClassicUI.  Volto never sends a visitor there, and security hotfixes
-    # keep closing holes in them.  Use the ZMI through the backend itself (an
-    # SSH tunnel to the Zope port).  Names are case sensitive in Zope:
-    # /contact/mailhost can be a page.  The same list is in
-    # plone_block_junk_query.
-    #
-    # Classic UI uses a few views on them, only in the root of the site (or of
-    # /ClassicUI), and those stay: the redirect to the login form when a page
-    # needs a login (require_login), and the control panels Actions
-    # (@@action-form) and Configuration Registry (portal_registry), which need
-    # the Manager role.  And the traceback as text in the Errors control panel:
-    # that one URL, with only the id of an entry (digits and dots).
-    if (req.http.x-plone-path ~ "/(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|$)" &&
-        req.http.x-plone-path !~ "^(/ClassicUI)?/(acl_users/credentials_cookie_auth/require_login|portal_actions/[^/]+/[^/]+/@@action-form|portal_registry(/(@@)?(configuration_registry|configuration_registry_export_xml|delete-record)|/edit/[^/]+)?)$" &&
-        req.url !~ "^(/ClassicUI)?/error_log/getLogEntryAsText\?id=[0-9.]+$") {
-        std.log("block_junk:system");
-        return (synth(404, "Not Found"));
-    }
-
-    # Protocol enforcement: URL encoding abuse (CWE-177), to evade the rules
-    # above.  Letters, digits and _ URL encoded.  Browsers, Plone and Volto
-    # never encode them, and Zope decodes them: /%70ortal_skins is
-    # /portal_skins.
-    if (req.http.x-plone-path ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
-        std.log("block_junk:encoded");
-        return (synth(400, "Bad Request"));
     }
 }
 
