@@ -29,6 +29,10 @@ logexpect l1 -v v1 -g request {
     expect * = VCL_Log "^block_junk:scan$"
     expect * * ReqURL "^/solr/admin/cores$"
     expect * = VCL_Log "^block_junk:software:solr$"
+    expect * * ReqURL "^/reports/manage_main$"
+    expect * = VCL_Log "^block_junk:system$"
+    expect * * ReqURL "^/formulas\\?:action=acl_users/manage_main$"
+    expect * = VCL_Log "^block_junk:query-system$"
 } -start
 
 client c1 {
@@ -92,8 +96,34 @@ client c1 {
     rxresp
     expect resp.status == 404
 
+    # An allowed path can't switch off the block of the ZMI and Plone's
+    # tools, nor the URL encoding that would hide them.  Allowed software is
+    # behind this Varnish too, where these names mean something else.
+    txreq -url "/reports/x.php"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/reports/manage_main"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/reports/portal_skins/x"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/reports/%61cl_users"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/reports/x%2f..%2fmanage_main"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/umbraco/manage"
+    rxresp
+    expect resp.status == 200
+    # Also when a path rule matches too.
+    txreq -url "/umbraco/backoffice/manage"
+    rxresp
+    expect resp.status == 200
+
     # A path with query: before it skips the rules on attacks in the query
-    # string, not those on the path, b_start and sort_on.
+    # string, not those on the path, query-system, b_start and sort_on.
     txreq -url "/formulas?f=%7B%7B7*7%7D%7D"
     rxresp
     expect resp.status == 200
@@ -104,6 +134,12 @@ client c1 {
     rxresp
     expect resp.status == 400
     txreq -url "/formulas/x?f=%7B%7B7*7%7D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/formulas?:action=acl_users/manage_main"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/formulas?x:method=1&y=portal_setup"
     rxresp
     expect resp.status == 400
     txreq -url "/backup.zip?f=%7B%7B7*7%7D%7D"
