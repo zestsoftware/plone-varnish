@@ -34,6 +34,13 @@ are news fragments in `news/`, see
 - `make drive-classic` drives Classic UI in Chromium through the rules of example/classic, as an editor, a site administrator and a visitor, and fails when a step fails or a request is blocked (`tests/record/drive_classic.js`). ([#53](https://github.com/zestsoftware/plone-varnish/issues/53))
 
 
+## 1.4.3 (2026-12-18)
+
+### Fixed
+
+- Three fixes of the review of 2.0 (#67): the query of GET `@querystring-search` may not be encoded twice (`block_junk:query-encoded`, 400), as plone.restapi decodes it once more and `%2561llowedRolesAndUsers_range` got past `query-catalog`; `plone_block_junk` removes `Upgrade` unless the site allows websockets (`plone_websocket`), as `plone_recv` piped any request with it past the rate limit, and only a GET is piped; a Classic UI upload to a view (`@@`, JSON in `Accept`) is no longer read as JSON. ([#69](https://github.com/zestsoftware/plone-varnish/issues/69))
+
+
 ## 1.4.2 (2026-12-18)
 
 ### Fixed

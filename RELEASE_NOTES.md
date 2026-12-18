@@ -177,6 +177,46 @@ Details: [#41](https://github.com/zestsoftware/plone-varnish/issues/41),
 [#57](https://github.com/zestsoftware/plone-varnish/issues/57).
 
 
+## 1.4.3, 2026-12-18
+
+**Summary:** two more ways around the rules are closed, and uploads in
+Classic UI are no longer refused by mistake.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:1.4.3`
+
+### Before you update
+
+- **Does your site use websockets?** Plone and Volto use none, so Varnish
+  no longer lets them through. A site that has them allows them in the
+  `vcl_init` of its `default.vcl`, and calls `plone_ratelimit` in `vcl_pipe`
+  too:
+
+  ```vcl
+  sub vcl_init {
+      var.global_set("plone_websocket", "allow");
+  }
+  sub vcl_pipe {
+      call plone_ratelimit;
+      call plone_forward_client_ip;
+      set bereq.http.Upgrade = req.http.Upgrade;
+      set bereq.http.Connection = req.http.Connection;
+  }
+  ```
+
+### Fixed
+
+- **A letter written as a code twice is refused in listings:** Plone
+  decodes the query of a listing twice, so the search trick of the Plone
+  security hotfix of 2026-12-15 got past the block when it was written that
+  way. A site with the hotfix or Plone 6.2.4 was safe anyway.
+- **The limit on requests can't be avoided with a websocket header:** with
+  it, any request went straight to Plone, past the limit.
+- **Uploads in Classic UI are no longer refused** when the file mentions
+  the security filter of the catalog, such as a `catalog.xml`.
+
+Details: [#69](https://github.com/zestsoftware/plone-varnish/issues/69).
+
+
 ## 1.4.2, 2026-12-18
 
 **Summary:** one more way around the rules for the REST API is closed.
