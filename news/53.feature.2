@@ -1,0 +1,1 @@
+A change through the REST API with the login cookie of Classic UI (`__ac`) and no token, sent by a browser from another site or another subdomain (`Sec-Fetch-Site`), gets a 403 (`waf:api-csrf`): Plone accepts that cookie in the API without a CSRF token.

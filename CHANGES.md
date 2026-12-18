@@ -2,7 +2,8 @@
 
 The technical list of changes, for maintainers.  What a release means for a
 site, in plain terms, is in [RELEASE_NOTES.md](RELEASE_NOTES.md).  New entries
-are news fragments in `news/`, see "Release" in the README.
+are news fragments in `news/`, see
+[Make a release](docs/docs/how-to-guides/release.md).
 
 <!-- towncrier release notes start -->
 
