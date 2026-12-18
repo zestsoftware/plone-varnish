@@ -14,6 +14,80 @@ A pre-release, such as `2.0.0b1`, is only published under its own version,
 to try on a test server: `:2` and `:2.0` follow with the final release.
 
 
+## 2.0.0b2, 2026-12-18
+
+**Summary:** the second beta of 2.0. A review before the final release found
+ways around the new rules for the REST API and their limits; those are
+closed, and calls that the rules refused by mistake pass again.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:2.0.0b2`
+
+Like 2.0.0b1, a beta to try on a test server, published only under this tag.
+Coming from 1.4.x, read "Before you update" of 2.0.0b1 below too.
+
+### Before you update
+
+- **Does a script log in with HTTP Basic authentication?** With the right
+  password it keeps working. After ten answers "Unauthorized" in a minute
+  from one address (a wrong password, or pages the script may not see),
+  Basic authentication from that address gets "Too Many Requests" until the
+  minute is over. Better: let the script log in once and use a token.
+- **Do people use your site from an IPv6 network?** An IPv6 address now
+  counts per network (its /64) for every limit, as an office behind one IPv4
+  address does.
+- **Does your site log in with SSO** (volto-authomatic, with
+  pas.plugins.authomatic or pas.plugins.oidc)? The list of login providers
+  passes now; allow the endpoints of the plugin:
+
+  ```
+  ^api:@login-authomatic$ -> allow
+  ^api:@login-oidc$ -> allow
+  ^api:@logout-oidc$ -> allow
+  ```
+
+- **Does your site use websockets?** Plone and Volto use none, and 2.0 no
+  longer lets them through, also not with the setting of 1.4.3: a piped
+  connection carries every request after the first past all rules.
+- **Does your site use cache labels (`plone/cache-groups.vcl`)?** Give the
+  backend in your `default.vcl` a `.probe` that fails when Plone is down:
+  without one, Varnish takes Plone for healthy, and serves no expired page
+  while it is down.
+
+### Fixed
+
+- **Two ways around the rules for the REST API are closed:** calling a
+  service by the name that plone.rest gives it internally, and a name right
+  after `++api++` (`/++api++x/`, also fixed in 1.4.2). Both got past every
+  rule for the REST API.
+- **Changes from another subdomain** with the login of Classic UI are
+  refused also when the address has no `++api++`.
+- **The limits can't be avoided any more:** not with a `/` after the
+  address, and not with a websocket header on an ordinary request. Every way
+  Plone checks a password counts as logging in: the login forms of Classic
+  UI, a password in the address or a form of any page, a login and password
+  sent as JSON, and wrong passwords for HTTP Basic.  The management
+  screens of Zope can't be reached any more with the `.x` of an image
+  button after `:method`, or with a form field whose name is on a second
+  line of its header (these were possible since 1.3). A search through Volto's
+  search block (`@querystring-search`) counts as a search; a listing block
+  that searches for text counts too, on every page view.
+- **A visitor gets at most 1000 items at a time**, also when asked for in
+  another form (`b_size:int`, `1e5`) or in the query of a listing or search
+  block. A letter written as a code twice (`%2561`) is refused: Plone
+  decodes the query of a listing twice, which hid names from the rules.
+- **No longer refused:** the list of login providers of SSO, Volto's
+  `@blocks-schema`, the choices of a field (`@sources`), copying or moving
+  very many items at once, and uploading a file in Classic UI that mentions
+  the catalog. A password change no longer counts towards the limit on
+  mail.
+- **Cache labels:** when Plone fails to give the new version of an expired
+  page (an error, or no answer in time), visitors get the expired page
+  instead of the error.
+
+Details: [#65](https://github.com/zestsoftware/plone-varnish/issues/65),
+[#67](https://github.com/zestsoftware/plone-varnish/issues/67).
+
+
 ## 2.0.0b1, 2026-12-18
 
 **Summary:** a beta of 2.0. The REST API is open only for what Volto uses.
