@@ -14,6 +14,169 @@ A pre-release, such as `2.0.0b1`, is only published under its own version,
 to try on a test server: `:2` and `:2.0` follow with the final release.
 
 
+## 2.0.0b1, 2026-12-18
+
+**Summary:** a beta of 2.0. The REST API is open only for what Volto uses.
+Logging in, mail, registering, comments and search have limits of their own
+against password guessing and spam. The log names the type of each attack.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:2.0.0b1`
+
+This is a beta, to try on a test server. It is published only under this
+tag, not as `:2` or `:2.0`, so a site on `:1` or `:1.4` does not get it. The
+nightly rebuild for security updates of Debian and Varnish covers the latest
+final release, not this beta.
+
+### Before you update
+
+- **Does your site have an add-on with REST API endpoints of its own,** such
+  as a form block that sends to `@submit-form`? Or does anything upload files
+  in parts with TUS (`@tus-upload`)? Varnish now answers "Not Found" for
+  every endpoint that Volto doesn't use, and "Method Not Allowed" for a
+  method that Volto doesn't use on one of its own endpoints. Add each
+  endpoint to your allow list, with `api:` before its name:
+
+  ```
+  ^api:@submit-form$ -> allow
+  ```
+
+  An allowed endpoint takes every method, also from visitors. Plone's
+  permissions still decide what they may do. An add-on that sends more fields
+  than Volto does to log in, to comment, with the contact form or to reset a
+  password gets "Bad Request". Allow that endpoint in the same way, such as
+  `@login`. To find the endpoints, use the add-on on the test server and look
+  for `waf:api-` in the log.
+
+- **Does another program use the REST API of your site,** such as a script
+  that imports content, an app, or another website that shows your news? It
+  now gets an error for what Volto doesn't do:
+  - "Not Found" for an endpoint that Volto doesn't use
+  - "Method Not Allowed" for a method that Volto doesn't use there
+  - "Bad Request" for a query parameter that Volto doesn't send
+  - "Unsupported Media Type" for a body that is not JSON
+  - "Content Too Large" for a body over 64 KB, except for content, users,
+    control panels, types and aliases sent with a token
+
+  Without a token or login cookie it gets "Unauthorized" for what a visitor
+  doesn't do, at most 1000 items at a time, and no full objects in a search.
+  Allow its endpoints as above.
+
+  A page on another subdomain that changes content through the REST API
+  with the Classic UI login gets "Forbidden". Let it send the token in the
+  `Authorization` header instead.
+
+- **Do many people use Volto from one address, such as an office network,
+  or does a script register users?** The new limits count per address,
+  logged in or not: together they may log in 10 times a minute, add or
+  register 20 users an hour, send 20 mails an hour with the contact form and
+  password resets, and post 60 comments an hour. Visitors may search for text
+  30 times a minute. Above that, the next ones get "Too Many Requests".
+  Classic UI is not affected.
+
+- **Do you search the Varnish log for blocked requests,** or does a dashboard
+  or alert use it? Blocked requests log `waf:<rule>` instead of
+  `block_junk:<rule>`. The rate limit logs `waf:ratelimit` instead of
+  `ratelimit:<address>`, the new limits `waf:ratelimit-login` and the like,
+  and the address is on a `waf-client:` line of its own. These commands find
+  all blocked requests (and those that the allow list let through,
+  `waf:allowed`), and those of the rate limits:
+
+  ```
+  varnishlog -g request -q 'VCL_Log ~ "^waf:"'
+  varnishlog -g request -q 'VCL_Log ~ "^waf:" and RespStatus == 429'
+  ```
+
+  In a `varnishncsa` format, `%{VCL_Log:block_junk}x` becomes
+  `%{VCL_Log:waf}x`.
+
+- **Volto sites: does the Volto server reach Plone through Varnish?** It
+  has to reach Plone directly, with `RAZZLE_INTERNAL_API_PATH`, as in the
+  Volto example. Through Varnish it is a visitor without a login, and its
+  sitemap (`/sitemap.xml.gz`), which asks for more than 1000 items at once,
+  gets "Bad Request".
+
+- **Do you scan your own site with a security scanner,** such as Nessus,
+  OpenVAS or Nuclei, through its public address? Tools that name themselves
+  in the user agent now get "Forbidden", and the allow list does not change
+  that. Scan the backend directly, or give the scanner another user agent.
+
+- **Does your site run Volto 16 or older?** The rules were tested with Volto
+  17, 18 and 19. On the test server, look for `waf:api-` in the log while you
+  work in Volto.
+
+Your `default.vcl` needs no change: the new rules come with the calls it
+already has. Working in Plone with a browser does not change. The rules were
+tested in a browser, as an editor and as a visitor, on Plone 6.0.17 with
+Volto 17, 6.1.7 with Volto 18 and 6.2.4 with Volto 19, and on each also with
+Classic UI.
+
+### Added
+
+- **The REST API is open only for what Volto uses:** Plone's REST API can do
+  much more than Volto asks of it, and attackers try the rest, such as
+  `@system` or the list of users. Varnish now lets through only the endpoints
+  and methods that Volto uses, recorded from Volto 19 in a real browser.
+  Visitors who are not logged in get only what a visitor uses: pages,
+  navigation, search, listings, comments, the contact form, registering, a
+  password reset and logging in. Plone's own permissions still decide what
+  someone may do.
+- **Each call of the REST API is checked:** Varnish checks the query
+  parameters that Volto sends to it, and the size and type of what is sent.
+  When someone logs in, comments, uses the contact form or resets a password,
+  only the fields that Volto sends are allowed. Calls that gave a server
+  error in Plone get "Bad Request". The GoTestWAF test tool found these calls.
+- **Limits against password guessing and spam** in the REST API, per
+  address, logged in or not:
+  - logging in: 10 times a minute
+  - the contact form and password resets: 20 an hour
+  - registering and adding users: 20 an hour
+  - comments: 60 an hour
+  - searching for text without logging in: 30 times a minute
+
+  That is far more than one person does in Volto. Classic UI's own forms
+  don't count.
+- **Changes through the REST API from another subdomain are refused:** in the
+  REST API, Plone accepts the login cookie of Classic UI without its usual
+  check against forged requests. A page on another subdomain of your domain
+  could then make the browser of a logged-in editor change content. Varnish
+  now refuses such a change with "Forbidden".
+- **Attack tools are turned away:** tools that name themselves in the user
+  agent, such as sqlmap, Nikto, Nuclei, WPScan and Nmap, get "Forbidden".
+- **Pages can be cached for a day and still expire as soon as they change
+  (experimental):** with `plone/cache-groups.vcl`, Plone labels each page
+  with what it shows, and a change expires only the pages with those labels.
+  It needs an experimental branch of plone.app.caching, and for Volto's pages
+  one of Volto too, and an include and four calls in your `default.vcl`. See
+  [Expire only the pages a change affects](docs/docs/how-to-guides/cache-labels.md).
+  Not for live sites yet.
+
+### Changed
+
+- **The log names the type of attack:** a blocked request logs `waf:<rule>`
+  instead of `block_junk:<rule>`. Lines of their own give the type of attack
+  in the terms that security tools use (OWASP Core Rule Set, CWE, CAPEC,
+  OWASP Automated Threats, CVE), and the client's address. This helps a
+  security officer or a log tool. `varnishncsa` can also write a JSON log of
+  blocked requests: see
+  [See what is blocked](docs/docs/how-to-guides/blocked-requests.md).
+
+### Documentation
+
+- **The documentation has pages of its own:** the details moved from the
+  README to [the documentation](docs/docs/index.md). It has a tutorial,
+  how-to guides, a reference of every rule, and explanations of purging and
+  of the path of a request. The README keeps an overview and a quick start.
+
+This release also has the fixes of 1.4.1: the image installs the security
+updates of Debian, and the allow list keeps the management screens blocked.
+Coming from 1.4.0, read "Before you update" of 1.4.1 too.
+
+Details: [#41](https://github.com/zestsoftware/plone-varnish/issues/41),
+[#48](https://github.com/zestsoftware/plone-varnish/issues/48),
+[#53](https://github.com/zestsoftware/plone-varnish/issues/53),
+[#57](https://github.com/zestsoftware/plone-varnish/issues/57).
+
+
 ## 1.4.1, 2026-12-18
 
 **Summary:** the image installs the security updates of Debian itself, and
