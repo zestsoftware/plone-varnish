@@ -13,8 +13,13 @@ This guide shows you how to let Varnish serve the pages it has while Plone or Vo
 `example/volto` is set up this way.
 
 Varnish keeps a cached page after it expired for as long as its `stale-if-error` says, ten minutes without it (`beresp.grace`, {doc}`../reference/caching`).
-plone.app.caching sends `stale-if-error=86400` (a day) on the pages that have cache labels ({doc}`cache-labels`).
+A page that Volto renders without `Cache-Control` is kept for a minute.
 It serves that page only while the backend is down, and it only knows that from a probe.
+
+```{warning}
+A day (`stale-if-error=86400`) comes with cache labels ({doc}`cache-labels`), which are experimental: plone.app.caching sends it from the branch `magic-wand`, and Volto passes it on to the pages it renders from the branch `cache-labels`.
+Neither branch has it yet.
+```
 A visitor who is logged in, and a page that is not in the cache, get the page of `plone/unavailable.vcl` instead.
 
 ## 1. A probe for Plone and one for Volto
