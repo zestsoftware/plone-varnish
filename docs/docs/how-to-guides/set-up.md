@@ -178,6 +178,13 @@ Leave out the frontend, `volto.vcl` and its two calls, and route all paths on
 the internal entrypoint to Plone with one rewrite: `^/(.*)` →
 `/VirtualHostBase/http/plone.localhost:80/Plone/VirtualHostRoot/$1`.
 
+## Keep the site up while Plone or Volto is down
+
+Without a probe, Varnish takes Plone and Volto for healthy, and serves an
+expired page for at most a minute while they restart.  Give each a backend
+with a probe, and include `plone/unavailable.vcl` for a page instead of the
+error of Varnish: see {doc}`backend-down`.
+
 ## If editors upload files over 10 MB
 
 A form or JSON body over 10 MB gets a 413.

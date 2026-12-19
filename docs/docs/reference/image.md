@@ -42,7 +42,7 @@ rebuilt.  To rebuild by hand: Actions, "Rebuild", "Run workflow" with
 
 | Version | Tags | Branch | Status |
 |---|---|---|---|
-| 2 | `:2`, `:2.0`, `:2.0.0` | `main` | Current: new rules and fixes. |
+| 2 | `:2`, `:2.0`, `:2.0.1` | `main` | Current: new rules and fixes. |
 | 1.4 | `:1`, `:1.4`, `:1.4.4` | `1.4.x` | Support branch: security fixes, and the nightly rebuild for updates of Varnish and Debian, while sites move to 2.  No new rules. |
 | 1.3 and older | | | No fixes, no rebuilds. |
 

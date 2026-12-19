@@ -83,7 +83,14 @@ OWASP CRS, CWE and OWASP Automated Threats, and says what is not covered.
 - ✅ **Purges reliably.**  Plone's purge requests hit, whatever host name they
   are sent with.
 - ✅ **Bridges a restart.**  What is in the cache is still served while Plone
-  restarts or is slow, also when it has just expired.  Your
+  restarts or is slow, also when it has just expired.  With a probe on Plone
+  and Volto, a page expired up to a day ago is served while either is down
+  (a minute for Volto's pages without `Cache-Control`),
+  and what is not in the cache gets a page that the site is temporarily
+  unavailable: see
+  [Keep the site up while Plone or Volto is down](https://zestsoftware.github.io/plone-varnish/how-to-guides/backend-down.html).
+  Text is stored compressed, so about four times as many pages fit in the
+  cache.  Your
   [Plone settings](docs/docs/how-to-guides/plone-settings.md) decide which pages are cached.
 
 **Maintenance**

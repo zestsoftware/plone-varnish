@@ -48,25 +48,14 @@ myst:
     files (`auth.json`, `client_secrets.json`, `env.txt`), and paths of
     software that is not known (`/evox/`, `/odinhttpcall…`).  Deeper in the
     site such files may be uploads by editors.
-  - 404 for other software that scanners look for, each with its own name:
-    `wordpress`, `tomcat` (and JBoss), `nacos`, `druid`, `swagger`, `graphql`
-    (and GraphiQL), `struts` (`/index.do`, `/login.action`), `router`,
-    `exchange`, `vpn`, `umbraco`, `sitecore`, `docker`, `elasticsearch`,
-    `pprof` (Go's `/debug/pprof`), `jenkins` (and Hudson), `sharepoint` (and
-    FrontPage), `grafana`, `phpmyadmin`, `adminer`, `atlassian`
-    (`/rest/applinks/`), `apache` (`/server-status`), `laravel` (Telescope),
-    `vmware` (`/sdk/`), `spring` (`/actuator`), `solr`, `geoserver`, `sap`
-    (`/developmentserver`), `kubernetes`, `magento`, `yii` (debug), `ipfs`,
-    `gitlab`, `kibana`, `sonarqube`, `nagios`, `zabbix`, `iis`
-    (`/aspnet_client`), `drupal`, `joomla`; container registries count as
-    `docker`, `/autodiscover` as `exchange`, `/webui/` as `router`, `/mysql`
-    and `/dbadmin` as `phpmyadmin`, and `/remote/login`, Pulse Secure
-    (`/dana-na`) and Citrix (`/vpn/index.html`) as `vpn`.  The name of an app in
-    the root (`/jenkins`, `/grafana`, `/solr`) is blocked by itself, with
-    all below it; a site with a page of that name allows its path (see
-    {doc}`/how-to-guides/false-positives`).  Ordinary words and names
-    (`/manager`, `/exchange`, `/vpn`, `/debug`, `/hudson`, `/telescope`,
-    `/sdk`) are blocked only with the paths of that software below them.
+  - 404 for other software that scanners look for: its login pages, admin
+    interfaces and APIs, each with its own name, logged as
+    `waf:software:<name>`.  {ref}`protection-software` lists them all.  The
+    name of an app in the root (`/jenkins`, `/grafana`, `/solr`) is blocked
+    by itself, with all below it; a site with a page of that name allows its
+    path (see {doc}`/how-to-guides/false-positives`).  Ordinary words and
+    names (`/manager`, `/vpn`, `/debug`, `/hudson`, `/telescope`, `/sdk`) are
+    blocked only with the paths of that software below them.
   - 405 for CONNECT, TRACE and TRACK, and for WebDAV: every method but GET,
     HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT and DELETE outside the
     REST API (`/++api++`, or a request with `Accept: application/json`).
@@ -222,3 +211,62 @@ myst:
   client counts per /64 of its address (`x-client-key` of
   `plone_detect_client_ip`).  vsthrottle refills the limit all the
   time, so a burst gets a few more than the number.
+
+(protection-software)=
+
+## Other software
+
+`plone_block_junk` answers these paths with a 404, logged as
+`waf:software:<name>`.  A site that runs that software next to Plone, behind
+this Varnish, allows it with `^software:<name>$ -> allow` (see
+{doc}`/how-to-guides/false-positives`).  Paths are in the root of the site,
+except those of WordPress, which are blocked anywhere.  A path is blocked
+with all below it.  One that ends in `/` needs that `/`: `/telescope/` is
+blocked, `/telescope` is not.
+
+| Name | Software | Paths |
+|---|---|---|
+| `wordpress` | WordPress | `wp-admin`, `wp-content`, `wp-includes`, `wp-login`, `wp-json` and `xmlrpc`, also with `.php`, anywhere; `/wordpress`, `/wp` |
+| `tomcat` | Apache Tomcat, JBoss | `/manager/html`, `/jmx-console` |
+| `nacos` | Nacos | `/nacos` |
+| `druid` | Druid | `/druid/submitLogin`, `/druid/index.html`, `/druid/indexer/` |
+| `swagger` | Swagger, OpenAPI | `/swagger`, `/swagger-ui` (also `.json`, `.js`, `.html`), `/v2/api-docs`, `/v3/api-docs`, `/openapi.json` |
+| `graphql` | GraphQL, GraphiQL | `/graphql`, `/graphiql`, `/graphiql.html`, `/graphql.schema` |
+| `struts` | Apache Struts | `/index.action`, `/index.do`, `/login.action`, `/login.do` |
+| `router` | Routers | `/goform/`, `/boaform/`, `/gponform/`, `/webui/` |
+| `exchange` | Microsoft Exchange | `/owa`, `/autodiscover` |
+| `vpn` | SSL VPN: GlobalProtect, Cisco, Fortinet, Pulse Secure, Citrix NetScaler | `/global-protect/login.esp`, `/global-protect/prelogin.esp`, `/global-protect/portal/`, `/+CSCOE+/`, `/remote/login`, `/dana-na`, `/vpn/index.html`, `/sslvpn/login.html` |
+| `umbraco` | Umbraco | `/umbraco` |
+| `sitecore` | Sitecore | `/sitecore` |
+| `docker` | Docker API, container registries | `/containers/json`, `/images/json`, `/v2/_catalog` |
+| `elasticsearch` | Elasticsearch, CouchDB | `/_search`, `/_cat`, `/_all_dbs` |
+| `pprof` | Go's pprof | `/debug/pprof` |
+| `jenkins` | Jenkins, Hudson | `/jenkins`; `/hudson/` with `script`, `scriptText`, `credentials`, `api`, `asynchPeople`, `systemInfo`, `computer`, `configure`, `job`, `jobs` or `view/all` |
+| `sharepoint` | SharePoint, FrontPage | `/_vti_…` (`/_vti_bin`, `/_vti_pvt`), `/_layouts` |
+| `grafana` | Grafana | `/grafana` |
+| `phpmyadmin` | phpMyAdmin | `/phpmyadmin`, `/mysql`, `/dbadmin` |
+| `adminer` | Adminer | `/adminer` |
+| `atlassian` | Atlassian (Jira, Confluence) | `/rest/applinks/` |
+| `apache` | Apache HTTP Server | `/server-status`, `/server-info` |
+| `laravel` | Laravel Telescope | `/telescope/` |
+| `vmware` | VMware vSphere | `/sdk/`; a POST to `/sdk` (a site may have a page `/sdk`) |
+| `spring` | Spring Boot Actuator | `/actuator` |
+| `solr` | Apache Solr | `/solr` |
+| `geoserver` | GeoServer | `/geoserver` |
+| `sap` | SAP NetWeaver | `/developmentserver` |
+| `kubernetes` | Kubernetes API | `/api/v1/namespaces/` |
+| `magento` | Magento | `/magento`, `/app/etc/local.xml` |
+| `yii` | Yii debug toolbar | `/debug/default/view` |
+| `ipfs` | IPFS gateway | `/ipfs` |
+| `gitlab` | GitLab | `/gitlab` |
+| `kibana` | Kibana | `/kibana` |
+| `sonarqube` | SonarQube | `/sonarqube` |
+| `nagios` | Nagios | `/nagios` |
+| `zabbix` | Zabbix | `/zabbix` |
+| `iis` | Microsoft IIS | `/aspnet_client` |
+| `drupal` | Drupal | `/drupal` |
+| `joomla` | Joomla | `/joomla` |
+
+Two more names are for the allow list only: `software:webdav` for the 405
+of WebDAV methods, and `software:xmlrpc` for the 415 of XML-RPC (see
+above).
