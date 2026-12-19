@@ -20,6 +20,7 @@ plone-settings
 blocked-requests
 false-positives
 deploys
+backend-down
 cache-labels
 matomo-ai-tracker
 csp-reporting

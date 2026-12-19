@@ -127,6 +127,7 @@ The details are in the [documentation](https://zestsoftware.github.io/plone-varn
   [See what is blocked](https://zestsoftware.github.io/plone-varnish/how-to-guides/blocked-requests.html),
   [Allow what is blocked by mistake](https://zestsoftware.github.io/plone-varnish/how-to-guides/false-positives.html),
   [Empty the cache after a deploy](https://zestsoftware.github.io/plone-varnish/how-to-guides/deploys.html),
+  [Keep the site up while Plone or Volto is down](https://zestsoftware.github.io/plone-varnish/how-to-guides/backend-down.html),
   [Expire only the pages a change affects](https://zestsoftware.github.io/plone-varnish/how-to-guides/cache-labels.html),
   [Track AI bots with Matomo AI Tracker](https://zestsoftware.github.io/plone-varnish/how-to-guides/matomo-ai-tracker.html),
   [Collect CSP reports](https://zestsoftware.github.io/plone-varnish/how-to-guides/csp-reporting.html),
@@ -137,8 +138,9 @@ The details are in the [documentation](https://zestsoftware.github.io/plone-varn
 - **Reference:** the includes [`plone/client.vcl`](https://zestsoftware.github.io/plone-varnish/reference/client.html),
   [`plone/protection.vcl`](https://zestsoftware.github.io/plone-varnish/reference/protection.html),
   [`plone/caching.vcl`](https://zestsoftware.github.io/plone-varnish/reference/caching.html),
-  [`plone/volto.vcl`](https://zestsoftware.github.io/plone-varnish/reference/volto.html) and
-  [`plone/cache-groups.vcl`](https://zestsoftware.github.io/plone-varnish/reference/cache-groups.html);
+  [`plone/volto.vcl`](https://zestsoftware.github.io/plone-varnish/reference/volto.html),
+  [`plone/cache-groups.vcl`](https://zestsoftware.github.io/plone-varnish/reference/cache-groups.html) and
+  [`plone/unavailable.vcl`](https://zestsoftware.github.io/plone-varnish/reference/unavailable.html);
   [Security terms](https://zestsoftware.github.io/plone-varnish/reference/security-terms.html) and
   [The image](https://zestsoftware.github.io/plone-varnish/reference/image.html).
 

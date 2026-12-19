@@ -1,0 +1,67 @@
+varnishtest "plone/unavailable.vcl: a JSON error for the REST API and a page while the backend is down"
+
+server s1 {
+    # Nothing reaches the backend: it is down.
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+    include "plone/unavailable.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_unavailable_save_nl", "Niet opgeslagen.");
+        var.global_set("plone_unavailable_language", "nl");
+    }
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call plone_recv;
+    }
+    sub vcl_backend_response { call plone_backend_response; }
+    sub vcl_backend_error { call plone_unavailable_backend_error; }
+    sub vcl_deliver { call plone_deliver; }
+    sub vcl_synth {
+        call plone_unavailable_synth;
+        call plone_synth;
+    }
+} -start
+
+varnish v1 -cliok "backend.set_health s1 sick"
+
+client c1 {
+    # A save in an English folder: no message set for "en", the built in one.
+    txreq -req PATCH -url /++api++/en/page -hdr "Cookie: __ac=x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 503
+    expect resp.http.Content-Type == "application/json"
+    expect resp.http.Retry-After == "30"
+    expect resp.body ~ "ServiceUnavailable.*cannot save right now"
+
+    # A save in a Dutch folder, and at the root (the language of the site).
+    txreq -req PATCH -url /++api++/nl/pagina -hdr "Cookie: __ac=x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.body == {{"type": "ServiceUnavailable", "message": "Niet opgeslagen."}}
+    txreq -req PATCH -url /++api++/pagina -hdr "Cookie: __ac=x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.body == {{"type": "ServiceUnavailable", "message": "Niet opgeslagen."}}
+
+    # Reading: no Dutch message set, the English one.
+    txreq -url /++api++/nl/pagina
+    rxresp
+    expect resp.status == 503
+    expect resp.body == {{"type": "ServiceUnavailable", "message": "The website is being updated. Please try again in a minute."}}
+
+    # A page: the page of /etc/varnish/plone/unavailable.html.
+    txreq -url /nl/pagina
+    rxresp
+    expect resp.status == 503
+    expect resp.http.Content-Type == "text/html; charset=utf-8"
+    expect resp.http.Cache-Control == "no-store"
+    expect resp.body ~ "Please wait, we'll be right back"
+} -run
