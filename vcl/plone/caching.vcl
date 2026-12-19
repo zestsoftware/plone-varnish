@@ -141,6 +141,15 @@ sub plone_backend_response {
         unset beresp.http.Set-Cookie;
     }
 
+    # Text that comes uncompressed (the pages of Volto: about 400 KB of HTML, 100 KB
+    # compressed) is compressed once and stored compressed: four times as many pages
+    # in the cache, and a proxy in front (Traefik) no longer compresses it on each
+    # request.  A client without gzip gets it uncompressed from Varnish.
+    if (!beresp.http.Content-Encoding &&
+        beresp.http.Content-Type ~ "(?i)^(text/|application/(json|javascript|xml|[a-z.+-]*\+(json|xml))|image/svg\+xml)") {
+        set beresp.do_gzip = true;
+    }
+
     if (beresp.http.Set-Cookie) {
         set beresp.http.X-Cacheable = "NO - Set-Cookie";
         set beresp.uncacheable = true;
@@ -225,7 +234,15 @@ sub plone_backend_response {
         set beresp.http.X-Cacheable = "YES - Volto page, " + beresp.ttl;
     } else {
         set beresp.http.X-Cacheable = "YES";
-        set beresp.grace = 10m;
+        # How long an expired page may be served while Plone (or Volto) is down:
+        # stale-if-error of RFC 5861 (plone.app.caching sends a day with cache
+        # labels), otherwise ten minutes.  While it is healthy an expired page is
+        # served for at most a minute (plone_recv), or not at all when a change
+        # expired it (cache-groups.vcl).
+        set beresp.grace = std.duration(
+            regsub(beresp.http.Cache-Control,
+                "^(?:.*[,\s])?stale-if-error=(\d+)(?:[,\s].*)?$", "\1s"),
+            10m);
     }
     return (deliver);
 }

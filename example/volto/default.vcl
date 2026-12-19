@@ -19,13 +19,71 @@ include "plone/client.vcl";
 include "plone/protection.vcl";
 include "plone/caching.vcl";
 include "plone/volto.vcl";
+include "plone/unavailable.vcl";
 
-backend traefik {
+import std;
+
+# Twice the same Traefik, once per probe: is Plone up, is Volto up?  Traefik
+# routes the request; site_backend picks the backend whose health counts for
+# it.  plone/caching.vcl asks std.healthy(req.backend_hint) whether an expired
+# page may be served for longer than a minute: while that backend is down,
+# for the stale-if-error of the page (beresp.grace).
+#
+# The probes ask /ok of Plone and Volto through Traefik, with a host name that
+# only has that route (rt-backend-probe and rt-frontend-probe in
+# docker-compose.yml).  Every 2 seconds; 2 misses in a row make it sick (2 of
+# the last 3 must answer), 2 answers healthy again: 2 to 4 seconds either way.
+backend plone {
     .host = "traefik";
     .port = "8000";
     .connect_timeout = 2s;
     .first_byte_timeout = 300s;
     .between_bytes_timeout = 60s;
+    .probe = {
+        .request =
+            "GET /ok HTTP/1.1"
+            "Host: varnish-probe"
+            "Connection: close";
+        .interval = 2s;
+        .timeout = 2s;
+        .window = 3;
+        .threshold = 2;
+        .initial = 2;
+    }
+}
+
+backend volto {
+    .host = "traefik";
+    .port = "8000";
+    .connect_timeout = 2s;
+    .first_byte_timeout = 300s;
+    .between_bytes_timeout = 60s;
+    .probe = {
+        .request =
+            "GET /ok HTTP/1.1"
+            "Host: varnish-probe-volto"
+            "Connection: close";
+        .interval = 2s;
+        .timeout = 2s;
+        .window = 3;
+        .threshold = 2;
+        .initial = 2;
+    }
+}
+
+# What a request needs: the REST API and the Classic UI Plone; the build of
+# Volto (JavaScript, CSS, icons) Volto; a page both, Volto renders it with
+# the REST API.  For a page the one that is down counts, if one is.
+sub site_backend {
+    if (req.url ~ "^/(\+\+api\+\+|ClassicUI)(/|\?|$)") {
+        set req.backend_hint = plone;
+    } elseif (req.url ~ "^/(static/|favicon\.ico|icon\.svg|site\.webmanifest|apple-touch-icon)") {
+        set req.backend_hint = volto;
+    } elseif (!std.healthy(plone)) {
+        set req.backend_hint = plone;
+    } else {
+        set req.backend_hint = volto;
+    }
 }
 
 # The proxies between the client and Varnish: here only Traefik, at its fixed
@@ -59,7 +117,7 @@ sub vcl_init {
 }
 
 sub vcl_recv {
-    set req.backend_hint = traefik;
+    call site_backend;
     call plone_detect_client_ip;
     # Blocked requests log their rule (VCL_Log waf:<rule>).  For a false
     # positive, add the path to /etc/varnish/allow/plone.rules (mount a
@@ -95,6 +153,11 @@ sub vcl_deliver {
     call plone_deliver;
 }
 
+sub vcl_backend_error {
+    call plone_unavailable_backend_error;
+}
+
 sub vcl_synth {
+    call plone_unavailable_synth;
     call plone_synth;
 }

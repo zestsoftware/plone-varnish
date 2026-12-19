@@ -1,0 +1,65 @@
+varnishtest "plone/caching.vcl: grace from stale-if-error, stored compressed; while the backend is down an expired page is served"
+
+server s1 {
+    rxreq
+    expect req.url == "/page"
+    txresp -hdr "Content-Type: text/html; charset=utf-8" -hdr "Cache-Control: public, max-age=0, s-maxage=1, must-revalidate, stale-if-error=86400" -body "page page page page page page"
+    rxreq
+    expect req.url == "/logo.png"
+    txresp -hdr "Content-Type: image/png" -hdr "Cache-Control: public, max-age=0, s-maxage=600" -body "png"
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call plone_recv;
+    }
+    sub vcl_backend_response { call plone_backend_response; }
+    sub vcl_deliver { call plone_deliver; }
+} -start
+
+# TTL VCL <ttl> <grace> <keep> ...: the page has the stale-if-error of
+# plone.app.caching, the image without one ten minutes.
+logexpect l1 -v v1 -g raw {
+    expect * * TTL "^VCL 1 86400 "
+    expect * * TTL "^VCL 600 600 "
+} -start
+
+client c1 {
+    txreq -url /page -hdr "Accept-Encoding: gzip, deflate, br"
+    rxresp
+    expect resp.http.Content-Encoding == "gzip"
+    gunzip
+    expect resp.body == "page page page page page page"
+    # A client without gzip gets it uncompressed.
+    txreq -url /page
+    rxresp
+    expect resp.http.Content-Encoding == <undef>
+    expect resp.body == "page page page page page page"
+    # Images are compressed already.
+    txreq -url /logo.png -hdr "Accept-Encoding: gzip"
+    rxresp
+    expect resp.http.Content-Encoding == <undef>
+    expect resp.body == "png"
+} -run
+
+logexpect l1 -wait
+
+varnish v1 -cliok "backend.set_health s1 sick"
+delay 2
+
+client c1 {
+    txreq -url /page
+    rxresp
+    expect resp.status == 200
+    expect resp.body == "page page page page page page"
+} -run

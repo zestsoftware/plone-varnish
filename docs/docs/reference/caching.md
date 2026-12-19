@@ -34,10 +34,13 @@ myst:
   language folder) for an hour, for anonymous visitors; they have no
   `Cache-Control` and a PURGE doesn't reach them.  Errors are not cached; a failed background
   refresh keeps serving the stale page.  Stale pages are served for at most a
-  minute while Plone is healthy, ten minutes (a minute for the pages that
-  Volto renders) while it is down.  Down means that a `.probe` of the
+  minute while Plone is healthy.  While it is down, for the
+  `stale-if-error` of the response (RFC 5861), otherwise ten minutes (a minute
+  for the pages that Volto renders without `Cache-Control`).  Down means that a `.probe` of the
   backend marked it sick: without a probe Varnish takes it for healthy, and
-  serves a stale page for a minute at most.  Nothing is piped, also no
+  serves a stale page for a minute at most.  Text without `Content-Encoding`
+  (HTML, JSON, JavaScript, XML, SVG) is stored compressed with gzip; a client
+  without gzip gets it uncompressed.  Nothing is piped, also no
   websockets: a piped request skips the rate limit.
 - `plone_deliver`: `X-Cache` (HIT or MISS) and `X-Cacheable` (why), and
   `s-maxage=0` for caches after this one, so a purge reaches everything.
