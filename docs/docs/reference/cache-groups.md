@@ -16,7 +16,7 @@ branch `magic-wand`):
 - Plone gives each page labels for what it shows, in the `Cache-Groups` header
   of [RFC 9875](https://www.rfc-editor.org/rfc/rfc9875.html).  A change expires
   only the pages with the labels it affects, so pages can be cached longer
-  (ten minutes in Varnish with the `with-cache-labels` profile).
+  (with the `with-cache-labels` profile: ten minutes in Varnish for Classic UI, one minute for the REST API and Volto).
 - `plone_groups_recv`: a PURGE of `/@@purge-labels/<label>,<label>`, only from
   `plone_purge`.
 - `plone_groups_backend_response`: the `Cache-Group-Invalidation` header on the
