@@ -119,9 +119,10 @@ the editor gets the answer.  A `PURGE` request does the same for other Varnish s
 **A visit during a save.**  A page can be rendered with the old content, and reach Varnish after the purge.  So
 the labels are sent again after 7 seconds.  A render that takes longer than that is caught by the maximum age.
 
-**Maximum age.**  Ten minutes in Varnish for a page of Classic UI.  One minute for the REST API, and so for a page of Volto: the
-`with-cache-labels` profile keeps one minute for the rule `plone.content.dynamic`.  Less when a publication, expiry or event date comes
-first.  This is the safety net for everything on the list of exceptions.
+**Maximum age.**  A page of Classic UI expires in Varnish after ten minutes.  The REST API, and so a page of Volto, after one
+minute: the `with-cache-labels` profile gives the rule `plone.content.dynamic` an `s-maxage` of one minute.  Sooner when a publication, expiry or event date comes
+first.  A change does not wait for this: it expires the pages that show it at once.  The maximum age only limits what a change
+can't find: it is the safety net for everything on the list of exceptions.
 
 **Browsers** always ask Varnish.  We can purge Varnish, not a browser.
 
@@ -131,8 +132,8 @@ the complete home page with its teasers ([an accident](https://github.com/plone/
 requested on the home page, but only shows settings.  The same goes for any other service that is called on the home page, except
 `@comments` and `@inherit`.
 
-One API response without labels or without `s-maxage` leaves the whole page without `Cache-Control`.  Varnish then keeps it as a Volto
-page without labels: 30 seconds.  Otherwise the page gets the shortest `s-maxage` and `stale-if-error` of its API responses.  So two
+One API response without labels or without `s-maxage` leaves the whole page without `Cache-Control`.  Varnish then treats it as a Volto
+page without labels: it expires after 30 seconds.  Otherwise the page gets the shortest `s-maxage` and `stale-if-error` of its API responses.  So two
 conditions: Volto asks Plone directly (`RAZZLE_INTERNAL_API_PATH`), because the labels don't leave Varnish, and `querystringSearchGet` is
 `true`, because a listing that is requested with a `POST` has no labels.
 
@@ -177,7 +178,7 @@ With three levels, news items are in the menu in this test.  On a real site they
 | **Settings on the home page** | Every Volto page contains the fields of the home page (`@navroot`), and add-ons may use them for settings.  Only its title, URL and other catalog fields expire the other pages.  Otherwise each edit of the home page would empty the site | Maximum age, or a line of code in the add-on |
 | **Dates** | Publication, expiry and the start of an event are not a change | The maximum age of every page ends at the first of these dates.  For a repeated event, whose next date is not in the catalog, it is one minute |
 | **Views that don't use the catalog** | External feeds, SQL, `objectValues()` | Maximum age, or one line of code in that view |
-| **Page not found** | A 404 only has the `i` of the path that does not exist, not the labels of the menu on it.  Varnish keeps a 404 for five minutes | Maximum age of a 404 |
+| **Page not found** | A 404 only has the `i` of the path that does not exist, not the labels of the menu on it.  A 404 expires in Varnish after five minutes | Maximum age of a 404 |
 | **A very large change** | Moving a folder sends labels for each item in it | Many small requests; not measured yet for thousands of items |
 
 ## Rejected
