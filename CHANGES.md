@@ -7,6 +7,22 @@ are news fragments in `news/`, see
 
 <!-- towncrier release notes start -->
 
+## 2.0.1 (2026-12-19)
+
+### Added
+
+- While Plone or Volto is down, Varnish serves the pages it has for a day, or for as long as their `stale-if-error` says (a minute for the pages that Volto renders without `Cache-Control`), and stores text compressed, so four times as many pages fit in the cache. The new include `plone/unavailable.vcl` answers the rest with a page instead of the error of Varnish, and with a JSON error for the REST API that Volto shows when a save fails. `example/volto` has a probe for Plone and one for Volto, and a backend for each. ([#40](https://github.com/zestsoftware/plone-varnish/issues/40))
+
+### Documentation
+
+- The links to the documentation at the bottom of the README go to the published site, https://zestsoftware.github.io/plone-varnish/.
+- The reference of the image has a section on the versions: 2 is current, 1.4 a support branch (`1.4.x`) with security fixes and rebuilds while sites move to 2, and the advice to update to `:2` or `:2.0`.
+
+### Internal
+
+- The docs build needs Python 3.12 or newer: soupsieve 2.10, which the lock kept for older Python, had security advisories; 4.1.5 is used now.
+
+
 ## 2.0.0 (2026-12-18)
 
 ### Documentation
