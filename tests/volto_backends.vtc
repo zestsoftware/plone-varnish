@@ -1,0 +1,106 @@
+varnishtest "example/volto: a backend per probe; with Plone or Volto down an expired page is served, and what the other one serves still fetched"
+
+# s1 is Plone, s2 Volto; site_backend as in example/volto/default.vcl.
+server s1 {
+    rxreq
+    expect req.url == "/++api++/page"
+    txresp -hdr "Content-Type: application/json" -body "{}"
+} -start
+
+server s2 {
+    rxreq
+    expect req.url == "/page"
+    txresp -hdr "Content-Type: text/html; charset=utf-8" -hdr "Cache-Control: public, max-age=0, s-maxage=1, must-revalidate" -body "page 1"
+    rxreq
+    expect req.url == "/static/js/client.js"
+    txresp -hdr "Content-Type: application/javascript" -hdr "Cache-Control: public, max-age=31536000" -body "js"
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    import std;
+
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+    include "plone/volto.vcl";
+    include "plone/unavailable.vcl";
+
+    backend plone { .host = "${s1_addr}"; .port = "${s1_port}"; }
+    backend volto { .host = "${s2_addr}"; .port = "${s2_port}"; }
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub site_backend {
+        if (req.url ~ "^/(\+\+api\+\+|ClassicUI)(/|\?|$)") {
+            set req.backend_hint = plone;
+        } elseif (req.url ~ "^/(static/|favicon\.ico|icon\.svg|site\.webmanifest|apple-touch-icon)") {
+            set req.backend_hint = volto;
+        } elseif (!std.healthy(plone)) {
+            set req.backend_hint = plone;
+        } else {
+            set req.backend_hint = volto;
+        }
+    }
+
+    sub vcl_recv {
+        call site_backend;
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call plone_volto_recv;
+        call plone_recv;
+    }
+    sub vcl_backend_response {
+        call plone_volto_backend_response;
+        call plone_backend_response;
+    }
+    sub vcl_backend_error { call plone_unavailable_backend_error; }
+    sub vcl_deliver { call plone_deliver; }
+    sub vcl_synth {
+        call plone_unavailable_synth;
+        call plone_synth;
+    }
+} -start
+
+client c1 {
+    txreq -url /page
+    rxresp
+    expect resp.body == "page 1"
+} -run
+
+delay 1.5
+
+# Volto is down: the expired page, and the REST API from Plone.
+varnish v1 -cliok "backend.set_health volto sick"
+
+client c1 {
+    txreq -url /page
+    rxresp
+    expect resp.status == 200
+    expect resp.body == "page 1"
+    txreq -url /++api++/page
+    rxresp
+    expect resp.status == 200
+    expect resp.body == "{}"
+} -run
+
+# Plone is down: the expired page, and the build of Volto; the REST API
+# can't be had.
+varnish v1 -cliok "backend.set_health volto healthy"
+varnish v1 -cliok "backend.set_health plone sick"
+
+client c1 {
+    txreq -url /page
+    rxresp
+    expect resp.status == 200
+    expect resp.body == "page 1"
+    txreq -url /static/js/client.js
+    rxresp
+    expect resp.status == 200
+    expect resp.body == "js"
+    txreq -url /++api++/other
+    rxresp
+    expect resp.status == 503
+    expect resp.http.Content-Type == "application/json"
+} -run
