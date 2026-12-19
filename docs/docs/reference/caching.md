@@ -36,7 +36,10 @@ myst:
   refresh keeps serving the stale page.  Stale pages are served for at most a
   minute while Plone is healthy.  While it is down, for the
   `stale-if-error` of the response (RFC 5861), otherwise a day (a minute
-  for the pages that Volto renders without `Cache-Control`).  Down means that a `.probe` of the
+  for the pages that Volto renders without `Cache-Control`).  The grace is also
+  how long an expired page is kept at all: with a short one, a page that is
+  not visited often is gone when the backend goes down, and gets an error.
+  Down means that a `.probe` of the
   backend marked it sick: without a probe Varnish takes it for healthy, and
   serves a stale page for a minute at most.  Text without `Content-Encoding`
   (HTML, JSON, JavaScript, XML, SVG) is stored compressed with gzip; a client

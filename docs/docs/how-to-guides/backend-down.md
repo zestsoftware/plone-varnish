@@ -13,6 +13,10 @@ This guide shows you how to let Varnish serve the pages it has while Plone or Vo
 `example/volto` is set up this way.
 
 Varnish keeps a cached page after it expired for a day, or for as long as its `stale-if-error` says (`beresp.grace`, {doc}`../reference/caching`).
+Grace is also how long Varnish keeps a page after it expired: a page is gone after its TTL plus its grace.
+With a short grace, a page that is not visited often is no longer in the cache when Plone goes down, and its visitors get an error instead (the page of `plone/unavailable.vcl`).
+With a day, every page that was cached in the last day is still there.
+While Plone is healthy, an expired page is still served for at most a minute.
 A page that Volto renders without `Cache-Control` is kept for a minute.
 It serves that page only while the backend is down, and it only knows that from a probe.
 
