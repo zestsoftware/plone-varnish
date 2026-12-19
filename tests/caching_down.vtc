@@ -1,9 +1,9 @@
-varnishtest "plone/caching.vcl: grace from stale-if-error, stored compressed; while the backend is down an expired page is served"
+varnishtest "plone/caching.vcl: grace from stale-if-error or a day, stored compressed; while the backend is down an expired page is served"
 
 server s1 {
     rxreq
     expect req.url == "/page"
-    txresp -hdr "Content-Type: text/html; charset=utf-8" -hdr "Cache-Control: public, max-age=0, s-maxage=1, must-revalidate, stale-if-error=86400" -body "page page page page page page"
+    txresp -hdr "Content-Type: text/html; charset=utf-8" -hdr "Cache-Control: public, max-age=0, s-maxage=1, must-revalidate, stale-if-error=3600" -body "page page page page page page"
     rxreq
     expect req.url == "/logo.png"
     txresp -hdr "Content-Type: image/png" -hdr "Cache-Control: public, max-age=0, s-maxage=600" -body "png"
@@ -27,11 +27,11 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
     sub vcl_deliver { call plone_deliver; }
 } -start
 
-# TTL VCL <ttl> <grace> <keep> ...: the page has the stale-if-error of
-# plone.app.caching, the image without one ten minutes.
+# TTL VCL <ttl> <grace> <keep> ...: the page has a stale-if-error of an
+# hour, the image none: a day.
 logexpect l1 -v v1 -g raw {
-    expect * * TTL "^VCL 1 86400 "
-    expect * * TTL "^VCL 600 600 "
+    expect * * TTL "^VCL 1 3600 "
+    expect * * TTL "^VCL 600 86400 "
 } -start
 
 client c1 {

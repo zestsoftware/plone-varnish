@@ -235,14 +235,13 @@ sub plone_backend_response {
     } else {
         set beresp.http.X-Cacheable = "YES";
         # How long an expired page may be served while Plone (or Volto) is down:
-        # stale-if-error of RFC 5861 (plone.app.caching sends a day with cache
-        # labels), otherwise ten minutes.  While it is healthy an expired page is
-        # served for at most a minute (plone_recv), or not at all when a change
-        # expired it (cache-groups.vcl).
+        # stale-if-error of RFC 5861, otherwise a day.  While it is healthy an
+        # expired page is served for at most a minute (plone_recv), or not at all
+        # when a change expired it (cache-groups.vcl).
         set beresp.grace = std.duration(
             regsub(beresp.http.Cache-Control,
                 "^(?:.*[,\s])?stale-if-error=(\d+)(?:[,\s].*)?$", "\1s"),
-            10m);
+            1d);
     }
     return (deliver);
 }

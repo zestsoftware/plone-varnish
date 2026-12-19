@@ -35,7 +35,7 @@ myst:
   `Cache-Control` and a PURGE doesn't reach them.  Errors are not cached; a failed background
   refresh keeps serving the stale page.  Stale pages are served for at most a
   minute while Plone is healthy.  While it is down, for the
-  `stale-if-error` of the response (RFC 5861), otherwise ten minutes (a minute
+  `stale-if-error` of the response (RFC 5861), otherwise a day (a minute
   for the pages that Volto renders without `Cache-Control`).  Down means that a `.probe` of the
   backend marked it sick: without a probe Varnish takes it for healthy, and
   serves a stale page for a minute at most.  Text without `Content-Encoding`
