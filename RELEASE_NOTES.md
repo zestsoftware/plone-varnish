@@ -15,6 +15,47 @@ A pre-release, such as `2.0.0b1`, is only published under its own version,
 to try on a test server: `:2` and `:2.0` follow with the final release.
 
 
+## 2.0.1, 2026-12-19
+
+**Summary:** Varnish can keep a Volto site readable while Plone or Volto
+restarts, and answer what it can't serve with a page that says so instead of
+its own error. Pages are stored compressed, so about four times as many fit
+in the cache.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:2.0.1`, also `:2.0` and `:2`
+
+### Before you update
+
+- **Nothing to do.** Without a change to your `default.vcl`, two things are
+  different: text (Volto's HTML) is stored compressed, and an expired page
+  stays in the cache for a day. Varnish serves it only while the backend is
+  down, and it only knows that from a probe: without one, an expired page is
+  still served for at most a minute, as before.
+
+### New
+
+- **Pages while Plone or Volto is down:** give Plone and Volto each a backend
+  with a probe in your `default.vcl`, and include `plone/unavailable.vcl`.
+  Varnish then serves the pages it has for a day, or as long as their
+  `stale-if-error` says, while either is down. A visitor who is logged in, or
+  asks for a page that is not in the cache, gets a page that the site is
+  temporarily unavailable (mount your own, with your language and logo), and
+  an editor who saves gets a message in Volto. A day needs `Cache-Control`
+  on Volto's pages, which only the experimental `cache-labels` branches
+  send; other Volto pages are kept for a minute. See
+  [Keep the site up while Plone or Volto is down](https://zestsoftware.github.io/plone-varnish/how-to-guides/backend-down.html);
+  `example/volto` is set up this way.
+
+### Documentation
+
+- A section on the versions: 2 is current, 1.4 gets security updates and
+  rebuilds while sites move to 2.
+- The purging strategy: a page expires after its maximum age, a change
+  expires it at once.
+
+Details: [#40](https://github.com/zestsoftware/plone-varnish/issues/40).
+
+
 ## 2.0.0, 2026-12-18
 
 **Summary:** 2.0 is final. The REST API is open only for what Volto uses,
