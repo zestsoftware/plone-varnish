@@ -186,6 +186,36 @@ client c11 {
     expect resp.status == 429
 } -run
 
+# The : of a converter URL encoded, which Zope decodes (#75): a password in
+# the query string and in a form, and a full-text search.
+client c16 {
+    loop 11 {
+        txreq -url "/news?__ac_name=x&__ac_password%3Astring=y" -hdr "X-Forwarded-For: 192.0.2.55"
+        rxresp
+    }
+    txreq -url "/news?__ac_name=x&__ac_password%3astring=y" -hdr "X-Forwarded-For: 192.0.2.55"
+    rxresp
+    expect resp.status == 429
+} -run
+client c17 {
+    loop 11 {
+        txreq -req POST -url "/news" -hdr "X-Forwarded-For: 192.0.2.56" -hdr "Content-Type: application/x-www-form-urlencoded" -body "__ac_name=x&__ac_password%3Astring=y"
+        rxresp
+    }
+    txreq -req POST -url "/news" -hdr "X-Forwarded-For: 192.0.2.56" -hdr "Content-Type: application/x-www-form-urlencoded" -body "__ac_name=x&__ac_password%3astring=y"
+    rxresp
+    expect resp.status == 429
+} -run
+client c18 {
+    loop 33 {
+        txreq -url "/++api++/@search?SearchableText%3Astring=zebra" -hdr "X-Forwarded-For: 192.0.2.57"
+        rxresp
+    }
+    txreq -url "/++api++/@search?SearchableText%3autf8%3Austring=zebra" -hdr "X-Forwarded-For: 192.0.2.57"
+    rxresp
+    expect resp.status == 429
+} -run
+
 # Upgrade: websocket on a POST is no websocket: not piped past the limits.
 client c12 {
     loop 11 {

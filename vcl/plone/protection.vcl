@@ -457,12 +457,13 @@ sub plone_block_junk_body {
         }
     }
     # A password in a form on any page: PAS takes __ac_name and
-    # __ac_password from every request (ratelimit-login).
+    # __ac_password from every request (ratelimit-login).  Also with a
+    # converter, its : URL encoded too (Zope decodes the name).
     if (!req.http.x-plone-waf &&
         ((req.http.x-plone-form == "multipart/form-data" &&
           bodyaccess.rematch_req_body("(?im)^content-disposition\s*:(?:[^\r\n]|\r?\n[ \t])*name=\x22?__ac_password") != 0) ||
          (req.http.x-plone-form ~ "^(application/x-www-form-urlencoded|application/x-url-encoded)?$" &&
-          bodyaccess.rematch_req_body("(?:^|&)__ac_password(?:[:.][^=&]*)?=") != 0))) {
+          bodyaccess.rematch_req_body("(?:^|&)__ac_password(?:(?:[:.]|%3[aA]|%2[eE])[^=&]*)?=") != 0))) {
         set req.http.x-plone-login = "1";
     }
     unset req.http.x-plone-form;
@@ -689,10 +690,20 @@ sub plone_block_api_query {
     # "&name=value&name2" for the rules below: a name is each "&" with what
     # follows, up to "=", "&" or the end.
     set req.http.x-plone-query = regsub(req.url, "^[^?]*\?", "&");
+    # A : URL encoded in a name is a : for Zope, and for the rules below
+    # (b_size%3Aint is b_size:int): plone.restapi writes the links of its
+    # batching so (Python's urlencode), metadata_fields%3Alist=x for
+    # metadata_fields:list=x.  The first %3A of each name per pass, as long
+    # as no other encoded character comes before it; what is left gets the
+    # 400 below.
+    set req.http.x-plone-query = regsuball(req.http.x-plone-query, "(?i)(&[^&=%]*)%3a", "\1:");
+    set req.http.x-plone-query = regsuball(req.http.x-plone-query, "(?i)(&[^&=%]*)%3a", "\1:");
+    set req.http.x-plone-query = regsuball(req.http.x-plone-query, "(?i)(&[^&=%]*)%3a", "\1:");
     if (req.http.x-plone-query ~ "(?i)&[^&=]*%(3[0-9a]|[46][1-9a-f]|[57][0-9a]|5f|2[de])") {
         # A letter, digit, _, ., : or - URL encoded in a name, which would
         # hide it from the rules below (b%5Fsize).  Browsers and Volto never
-        # encode them.
+        # encode them; a : that is still encoded is in a name with more than
+        # three, or after another encoded character.
         set req.http.x-plone-waf = "api-query CWE-20";
     } elseif (req.http.x-plone-api ~ " @querystring-search$" &&
               req.http.x-plone-query ~ "(?i)&query=[^&]*%25[0-9a-f]{2}") {
@@ -1254,11 +1265,12 @@ sub plone_ratelimit {
     if ((req.method == "POST" &&
          (req.http.x-plone-rl ~ "^[^?]*/(@|%40)login(\?|$)" ||
           req.http.x-plone-rl ~ "(?i)^[^?]*/((@|%40){2}|(\+|%2b){2}view(\+|%2b){2})?(login|login_form|failsafe_login)(\?|$)")) ||
-        req.url ~ "[?&]__ac_password([:.][^=&]*)?=" || req.http.x-plone-login) {
+        req.url ~ "[?&]__ac_password(([:.]|%3[aA]|%2[eE])[^=&]*)?=" || req.http.x-plone-login) {
         # The REST API, and the login forms of Classic UI (also below
         # ++api++, where Volto sites have them too); a password in the query
-        # string or a form on any page (PAS reads __ac_password everywhere),
-        # and in a JSON body (x-plone-login, plone_block_junk_body).
+        # string or a form on any page (PAS reads __ac_password everywhere,
+        # also with a converter, its : or . URL encoded too), and in a JSON
+        # body (x-plone-login, plone_block_junk_body).
         if (vsthrottle.is_denied("login:" + req.http.x-client-key, 10, 60s)) {
             set req.http.x-plone-waf = "ratelimit-login CWE-307 OAT-008";
         }
@@ -1284,12 +1296,12 @@ sub plone_ratelimit {
             set req.http.x-plone-waf = "ratelimit-comments CWE-799 OAT-017";
         }
     } elseif (req.http.Cookie !~ "(^|;\s*)(__ac|auth_token)=" && !req.http.Authorization &&
-              (req.http.x-plone-rl ~ "^[^?]*/(@|%40)search\?(.*&)?SearchableText([:.][^=&]*)?=[^&]" ||
+              (req.http.x-plone-rl ~ "^[^?]*/(@|%40)search\?(.*&)?SearchableText(([:.]|%3[aA]|%2[eE])[^=&]*)?=[^&]" ||
                req.http.x-plone-rl ~ "^[^?]*/(@|%40)querystring-search\?(.*&)?query=[^&]*SearchableText" ||
                req.http.x-plone-fts)) {
-        # Also with a converter, and in a query of @querystring-search (in
-        # its query string, or in its body: x-plone-fts, set by
-        # plone_block_junk_json).
+        # Also with a converter (its : or . URL encoded too), and in a query
+        # of @querystring-search (in its query string, or in its body:
+        # x-plone-fts, set by plone_block_junk_json).
         if (vsthrottle.is_denied("search:" + req.http.x-client-key, 30, 60s)) {
             set req.http.x-plone-waf = "ratelimit-search CWE-770 OAT-015";
         }

@@ -227,6 +227,26 @@ client c1 {
     txreq -url "/++api++/@search?SearchableText=x&b%5fsize=5000"
     rxresp
     expect resp.status == 400
+    # An encoded : is a : (plone.restapi encodes it in the links of its
+    # batching), so the rules see the converter.
+    txreq -url "/@search?b_start=24&SearchableText=x&b_size=24&metadata_fields%3Alist=getIcon&metadata_fields%3alist=Title&portal_type%3Alist=Document&effective.range=min%3Amax" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?created.query%3Arecord%3Alist%3Adate=2024-01-01"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?b_size%3Aint=5000"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?metadata_fields%3Alist=a,b"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?x%3Aa%3Ab%3Ac%3Ad=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?b%5Fsize%3Aint=5000"
+    rxresp
+    expect resp.status == 400
     # A UID for @linkintegrity: anything else gives a server error.
     txreq -url "/++api++/page/@linkintegrity?uids=45e00a1f43b5470e82da6c5fb09269bd&uids=0123456789abcdef0123456789abcdef" -hdr "Authorization: Bearer x"
     rxresp
