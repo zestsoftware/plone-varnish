@@ -447,3 +447,58 @@ client c2 {
 } -run
 
 logexpect l2 -wait
+
+# allow-token: only with a token or login cookie, OPTIONS without; the
+# methods are checked first.
+logexpect l3 -v v1 -g request {
+    expect * * ReqURL {^/\+\+api\+\+/@my-token$}
+    expect * = VCL_Log {^waf:api-anonymous$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-306$}
+    expect 0 = VCL_Log {^waf-oat:OAT-014$}
+    expect * * ReqURL {^/\+\+api\+\+/@my-token$}
+    expect * = VCL_Log {^waf:allowed$}
+    expect * * ReqMethod {^DELETE$}
+    expect 0 = ReqURL {^/\+\+api\+\+/@my-token-methods$}
+    expect * = VCL_Log {^waf:api-method$}
+} -start
+
+client c3 {
+    txreq -url "/++api++/@my-token"
+    rxresp
+    expect resp.status == 401
+    txreq -url "/++api++/@my-token" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@my-token" -hdr "Cookie: I18N_LANGUAGE=nl"
+    rxresp
+    expect resp.status == 401
+    txreq -url "/++api++/@my-token" -hdr "Cookie: I18N_LANGUAGE=nl; auth_token=x"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@my-token/x" -hdr "Cookie: __ac=x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -req OPTIONS -url "/++api++/@my-token"
+    rxresp
+    expect resp.status == 200
+    txreq -req DELETE -url "/++api++/@my-token-methods"
+    rxresp
+    expect resp.status == 405
+    txreq -req POST -url "/++api++/@my-token-methods" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@my-token-methods" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -req HEAD -url "/++api++/@my-token-methods" -hdr "Authorization: Bearer x"
+    rxresp -no_obj
+    expect resp.status == 200
+    txreq -url "/++api++/@my-token-methods" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 405
+    txreq -req OPTIONS -url "/++api++/@my-token-methods"
+    rxresp
+    expect resp.status == 200
+} -run
+
+logexpect l3 -wait

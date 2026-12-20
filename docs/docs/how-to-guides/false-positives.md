@@ -70,6 +70,16 @@ preflight of CORS, is always open, and HEAD with GET:
 ^api:@tus-upload$ -> allow:POST,PATCH,HEAD
 ```
 
+An endpoint that only editors use takes `allow-token` instead of `allow`,
+also with methods.  A request without a token or login cookie then gets a
+401 (`waf:api-anonymous`), as for Volto's endpoints; OPTIONS is still open.
+Keep `allow` for an endpoint that visitors call, such as a login endpoint:
+
+```
+^api:@tus-upload$ -> allow-token:POST,PATCH,HEAD
+^api:@my-editor-endpoint$ -> allow-token
+```
+
 The form block (volto-form-block with collective.volto.formsupport) and
 single sign-on in Volto (volto-authomatic, with pas.plugins.authomatic or
 pas.plugins.oidc) need no line: their endpoints are open by default.  Remove

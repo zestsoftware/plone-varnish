@@ -92,7 +92,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `api-body-json` | A body of the REST API that is no JSON object or array, or a PATCH or PUT without one | | CWE-20 | |
 | `api-body-keys` | Mass assignment: other keys in what a visitor sends (also at the top of a form of the form block) | | CWE-915 | |
 | `api-csrf` | Cross-site request forgery: a change through the REST API (also JSON in `Accept` without `++api++`) with the login cookie of Classic UI, from another site or subdomain | | CWE-352 | CAPEC-62 |
-| `api-anonymous` | Attack surface reduction: the REST API without a token or login cookie, except what a visitor uses | | CWE-306 | OAT-014 Vulnerability Scanning |
+| `api-anonymous` | Attack surface reduction: the REST API without a token or login cookie, except what a visitor uses (also an endpoint in the allow list with `allow-token`) | | CWE-306 | OAT-014 Vulnerability Scanning |
 | `ratelimit` | Rate limiting per client IP address | | CWE-770 | OAT-015 Denial of Service |
 | `ratelimit-login` | Rate limiting of logging in: the REST API, the login forms, failed HTTP Basic authentication | | CWE-307 | OAT-008 Credential Stuffing |
 | `ratelimit-mail` | Rate limiting of the contact form, password resets (not a password change) and the form block | | CWE-799 | OAT-017 Spamming |
