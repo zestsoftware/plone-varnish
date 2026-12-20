@@ -409,3 +409,41 @@ client c1 {
 } -run
 
 logexpect l1 -wait
+
+# The allow list with methods: only those, and OPTIONS; HEAD also with GET.
+logexpect l2 -v v1 -g request {
+    expect * * ReqMethod {^PATCH$}
+    expect 0 = ReqURL {^/\+\+api\+\+/@my-methods$}
+    expect * = VCL_Log {^waf:api-method$}
+    expect 0 = VCL_Log {^waf-attack:attack-generic$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-749$}
+} -start
+
+client c2 {
+    txreq -url "/++api++/@my-methods"
+    rxresp
+    expect resp.status == 200
+    txreq -req HEAD -url "/++api++/@my-methods"
+    rxresp -no_obj
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@my-methods" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -req OPTIONS -url "/++api++/@my-methods"
+    rxresp
+    expect resp.status == 200
+    txreq -req PATCH -url "/++api++/@my-methods" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req DELETE -url "/++api++/@my-methods/x" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 405
+    txreq -req HEAD -url "/++api++/@my-head"
+    rxresp -no_obj
+    expect resp.status == 200
+    txreq -url "/++api++/@my-head"
+    rxresp
+    expect resp.status == 405
+} -run
+
+logexpect l2 -wait

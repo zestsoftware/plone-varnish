@@ -1,0 +1,1 @@
+An endpoint of the REST API in the allow list can be limited to the methods it needs: `^api:@tus-upload$ -> allow:POST,PATCH,HEAD`.  Another method gets a 405 (`waf:api-method`); OPTIONS is always open, and HEAD with GET.  A plain `allow` still lets every method in.

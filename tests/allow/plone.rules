@@ -8,3 +8,5 @@
 ^/allowed/ -> allow
 ^api:@my-addon$ -> allow
 ^api:@tus-upload$ -> allow
+^api:@my-methods$ -> allow:GET,POST
+^api:@my-head$ -> allow:HEAD
