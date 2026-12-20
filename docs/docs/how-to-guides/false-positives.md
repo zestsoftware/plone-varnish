@@ -62,6 +62,14 @@ method, also without a token:
 ^api:@tus-upload$ -> allow
 ```
 
+Better, name the methods it needs after `allow:`, in capitals, without
+spaces.  Another method gets a 405 (`waf:api-method`).  OPTIONS, the
+preflight of CORS, is always open, and HEAD with GET:
+
+```
+^api:@tus-upload$ -> allow:POST,PATCH,HEAD
+```
+
 The form block (volto-form-block with collective.volto.formsupport) needs
 no line: its endpoints are open by default.
 

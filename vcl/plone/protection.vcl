@@ -34,7 +34,7 @@ sub vcl_init {
     #
     #     (?i)^/downloads/backup\.zip$ -> allow
     #
-    # No comments: a line that is not "<regexp> -> allow" makes vmod_cfg
+    # No comments: a line that is not "<regexp> -> <value>" makes vmod_cfg
     # ignore the whole file and keep the rules it had (a VCL_Error in
     # varnishlog).  Changes are picked up within 10 seconds, without a reload.
     # The image has an empty file; a site mounts a directory over
@@ -596,6 +596,11 @@ sub plone_block_junk_json {
 #
 #     ^api:@tus-upload$ -> allow
 #
+# That allows every method; with methods after "allow:" only those (and
+# OPTIONS, and HEAD with GET), others get a 405:
+#
+#     ^api:@tus-upload$ -> allow:POST,PATCH,HEAD
+#
 # This keeps requests from Plone that it would refuse; its permissions still
 # decide.  The token is not checked, only that there is one: a forged one
 # gets past the anonymous rule, and Plone refuses it.
@@ -651,12 +656,29 @@ sub plone_block_api {
     } else {
         return;
     }
-    if (plone_allow.get("api:" + req.http.x-plone-api) == "allow") {
+    # In the allow list: every method, or those after "allow:"
+    # (allow:POST,PATCH,HEAD).  OPTIONS is always open, HEAD also with GET.
+    # "METHOD ,list," for a regular expression with a backreference, as a
+    # regular expression in VCL is a constant.
+    set req.http.x-plone-allow = plone_allow.get("api:" + req.http.x-plone-api);
+    if (req.http.x-plone-allow ~ "^allow(:|$)") {
+        if (req.http.x-plone-allow != "allow") {
+            set req.http.x-plone-allow = req.method + " ," + regsub(req.http.x-plone-allow, "^allow:", "") + ",";
+            if (req.http.x-plone-allow !~ "^(?:OPTIONS |HEAD .*,GET,|([A-Z]+) .*,\1,)") {
+                set req.http.x-plone-waf = "api-method attack-generic CWE-749";
+                unset req.http.x-plone-allow;
+                unset req.http.x-plone-api;
+                call plone_waf_log;
+                return (synth(405, "Method Not Allowed"));
+            }
+        }
         set req.http.x-plone-waf = "allowed";
+        unset req.http.x-plone-allow;
         call plone_waf_log;
         unset req.http.x-plone-api;
         return;
     }
+    unset req.http.x-plone-allow;
     # Forced browsing (CWE-425): an endpoint that Volto doesn't use.  Those
     # of the ZMI and Plone's tools in the API (@system, @database,
     # @transactions) are used by Volto's control panels.  The form block:
