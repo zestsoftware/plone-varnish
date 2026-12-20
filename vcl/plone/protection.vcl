@@ -710,7 +710,11 @@ sub plone_block_api {
     # panel in Volto (volto-taxonomy), with a token only.
     # collective.glossary: @glossary_terms and @tooltip_terms, the terms
     # that volto-slate-glossary shows as tooltips, GET, also for a visitor.
-    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|email-notification|form-data|form-data-clear|form-data-export|glossary_terms|groups|hcaptcha|history|inherit|linkintegrity|lock|login|login-authomatic|login-oidc|login-renew|logout|logout-oidc|move|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|submit-form|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|vocabularies|workflow|workingcopy))$") {
+    # RedTurtle's site settings that Volto shows on every page (also
+    # design-comuni-plone-theme): @dropdown-menu, @secondary-menu,
+    # @social-links and @subfooter of collective.volto.*, GET, also for a
+    # visitor.
+    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|dropdown-menu|email-notification|form-data|form-data-clear|form-data-export|glossary_terms|groups|hcaptcha|history|inherit|linkintegrity|lock|login|login-authomatic|login-oidc|login-renew|logout|logout-oidc|move|navigation|navroot|querystring|querystring-search|relations|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|submit-form|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|vocabularies|workflow|workingcopy))$") {
         set req.http.x-plone-waf = "api-endpoint CWE-425 CAPEC-87 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -719,7 +723,7 @@ sub plone_block_api {
     # Method enforcement (allowlist of methods per endpoint, CWE-749).
     # HEAD is a GET; OPTIONS is the preflight of CORS, for every endpoint.
     set req.http.x-plone-api = regsub(req.method, "^HEAD$", "GET") + " " + req.http.x-plone-api;
-    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|form-data|form-data-export|glossary_terms|groups|hcaptcha|history|inherit|linkintegrity|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-authomatic|login-oidc|login-renew|logout|move|querystring-search|relations|sharing|submit-form|taxonomy|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|taxonomy|transactions|types|users|workingcopy))|PUT @types|DELETE (content|@(aliases|comments|content-rules|controlpanels|form-data-clear|groups|lock|relations|taxonomy|translations|users|workingcopy)))$") {
+    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|dropdown-menu|form-data|form-data-export|glossary_terms|groups|hcaptcha|history|inherit|linkintegrity|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|relations|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-authomatic|login-oidc|login-renew|logout|move|querystring-search|relations|sharing|submit-form|taxonomy|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|taxonomy|transactions|types|users|workingcopy))|PUT @types|DELETE (content|@(aliases|comments|content-rules|controlpanels|form-data-clear|groups|lock|relations|taxonomy|translations|users|workingcopy)))$") {
         set req.http.x-plone-waf = "api-method attack-generic CWE-749";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -735,7 +739,7 @@ sub plone_block_api {
         set req.http.x-plone-anonymous = "1";
     }
     if (req.http.x-plone-anonymous &&
-        req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|breadcrumbs|comments|contextnavigation|glossary_terms|hcaptcha|inherit|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|search|site|tooltip_terms|userschema|vocabularies))|POST @(comments|email-notification|login|login-authomatic|login-oidc|querystring-search|submit-form|users|validate-email-address))$") {
+        req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|breadcrumbs|comments|contextnavigation|dropdown-menu|glossary_terms|hcaptcha|inherit|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|search|secondary-menu|site|social-links|subfooter|tooltip_terms|userschema|vocabularies))|POST @(comments|email-notification|login|login-authomatic|login-oidc|querystring-search|submit-form|users|validate-email-address))$") {
         set req.http.x-plone-waf = "api-anonymous CWE-306 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;

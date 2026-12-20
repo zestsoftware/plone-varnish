@@ -1,0 +1,52 @@
+varnishtest "plone_block_api: RedTurtle's menu, social and subfooter settings, as Volto calls them"
+
+# volto-dropdownmenu 4.1.6, volto-secondarymenu 4.1.6,
+# volto-social-settings 3.1.2 and volto-subfooter 3.1.5 (all four in
+# design-comuni-plone-theme) ask their collective.volto.* add-on on the
+# site root for its settings, on every page, also for a visitor.
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+client c1 {
+    txreq -url "/++api++/@dropdown-menu"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@secondary-menu"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@social-links"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@subfooter"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@subfooter" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+
+    # GET only, without a query; the settings are saved through
+    # @controlpanels.
+    txreq -req PATCH -url "/++api++/@dropdown-menu" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req POST -url "/++api++/@social-links" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -url "/++api++/@secondary-menu?lang=en"
+    rxresp
+    expect resp.status == 400
+} -run

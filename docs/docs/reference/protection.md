@@ -274,6 +274,10 @@ unless listed.  A body: JSON, at most 64 KB, unless listed.
 |---|---|---|---|
 | collective.glossary (volto-slate-glossary) | `GET @glossary_terms`, `GET @tooltip_terms` | visitors too | |
 | collective.taxonomy (volto-taxonomy) | `GET @taxonomy`, `GET @taxonomySchema`; `POST`, `PATCH` and `DELETE @taxonomy` | token | a taxonomy with all its terms: up to the body limit (10 MB) |
+| collective.volto.dropdownmenu (volto-dropdownmenu) | `GET @dropdown-menu` | visitors too | |
+| collective.volto.secondarymenu (volto-secondarymenu) | `GET @secondary-menu` | visitors too | |
+| collective.volto.socialsettings (volto-social-settings) | `GET @social-links` | visitors too | |
+| collective.volto.subfooter (volto-subfooter) | `GET @subfooter` | visitors too | |
 
 (protection-software)=
 
