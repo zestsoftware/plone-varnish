@@ -32,7 +32,14 @@ For Volto sites, on top of `plone/caching.vcl`:
   in the browser.  The same for the root.  Other cookies are kept, and then
   the page is not cached.  The redirect of the root is cached like a page,
   once for each language and once for visitors without the cookie; a PURGE of
-  `/` bans all of them.
+  `/` bans all of them.  With the cookie, only the redirect to the folder of
+  that language is kept: for a value that is not a language of the site, or
+  the page of a site that is not multilingual, each request goes to Volto
+  (`X-Cacheable: NO - not the language of the cookie`), so `/` has no more
+  cached copies than the site has languages.  That response returns from
+  `vcl_backend_response` here: `plone_backend_response`, and what comes
+  after it in your `default.vcl`, don't run for it.  Browsers and caches
+  after Varnish see `Vary: Cookie` (`plone_deliver`).
   Volto itself should stop setting the cookie on the response:
   [plone/volto#8561](https://github.com/plone/volto/issues/8561).
 

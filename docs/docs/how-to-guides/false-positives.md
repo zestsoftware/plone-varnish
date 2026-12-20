@@ -80,11 +80,16 @@ Keep `allow` for an endpoint that visitors call, such as a login endpoint:
 ^api:@my-editor-endpoint$ -> allow-token
 ```
 
-The form block (volto-form-block with collective.volto.formsupport) and
-single sign-on in Volto (volto-authomatic, with pas.plugins.authomatic or
-pas.plugins.oidc) need no line: their endpoints are open by default.  Remove
-a line for them from before (`^api:@login-oidc$ -> allow`): it turns off the
-checks on those endpoints.
+Methods and `allow-token` are for `api:` lines only.  A path, `software:`
+or `query:` line takes `allow` and nothing else: with `allow:GET` or
+`allow-token` it allows nothing.
+
+The endpoints of the add-ons in {ref}`protection-addons` (the form block,
+single sign-on in Volto, collective.taxonomy, the add-ons of the EEA and
+others) need no line: they are open by default, with checks on their
+methods, query and body.  Remove a line for them from before
+(`^api:@login-oidc$ -> allow`): a line in the allow list turns off those
+checks, also the token that an endpoint for editors needs.
 
 A site where users log in with their email address puts that address in the
 path of some calls, such as a password reset.  An address in a domain whose
@@ -103,7 +108,8 @@ requests get a 429 until the minute is over.  Give it a token instead
 The allow list does not help for the rules on a body: a page with a text that
 starts with `allowedRolesAndUsers` (a title, or the word formatted as code)
 can't be saved through the REST API.  Write it another way.  Nor for the rate
-limits.
+limits: set a limit that is too low for your site in `vcl_init` instead
+(`plone_ratelimit_form`, see {doc}`set-up`).
 
 - No comments: a line that is not `<regexp> -> <value>`, or a regular
   expression that does not compile, makes Varnish ignore the whole file
@@ -116,3 +122,31 @@ limits.
   each version of the file (it can't change), as for the VCL.
 - A file that is removed leaves the last list in place: empty it instead.
 - An allowed request logs `waf:allowed`.
+
+## Get your add-on supported without a line
+
+If you develop an add-on whose endpoints or views get blocked, it can be
+supported by default, as the add-ons in {ref}`protection-addons`: sites
+then need no line in the allow list, and still get the checks on methods,
+query and body.  Open an issue at
+[zestsoftware/plone-varnish](https://github.com/zestsoftware/plone-varnish/issues/new)
+with:
+
+- The add-on and its client (the Volto add-on, or the JavaScript in Classic
+  UI), with their versions and links to their source.
+- Each endpoint (`@my-endpoint`) and its methods, or each view outside the
+  REST API, such as one on a plugin in `acl_users`.
+- Who calls each one: visitors, or only users who are logged in (a token or
+  login cookie).
+- The query parameters of each endpoint: their names, whether one may come
+  more than once, and the values of those that are a number, a flag or a
+  fixed choice.
+- The body of each call: its `Content-Type` (JSON, or a file in
+  `multipart/form-data`), the keys at the top of the JSON and what their
+  values are (text, or any JSON), and how big it can get (an upload, an
+  image in base64).
+- Which calls send mail, log in, or cost a lot (a call to another service
+  or an AI model), for the rate limits.
+- If you can, the calls as the client sends them: from the network tab of
+  the browser, or the `waf:` lines of the blocked requests in `varnishlog`.
+  Remove tokens, cookies and personal data first.

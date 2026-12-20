@@ -196,3 +196,25 @@ sub vcl_init {
     var.global_set("plone_body_limit", "100MB");
 }
 ```
+
+## If a rate limit is too low for your site
+
+Many people behind one address, such as a school that sends a registration
+form, can use up a limit.  They get a 429, and Varnish logs the limit
+(`waf:ratelimit-form`):
+
+```
+varnishlog -g request -q 'VCL_Log ~ "^waf:ratelimit" and RespStatus == 429'
+```
+
+Set that limit higher in `vcl_init`, as a number and a period, with the
+name of the limit after `plone_ratelimit_`:
+
+```vcl
+sub vcl_init {
+    var.global_set("plone_ratelimit_form", "200/1h");
+}
+```
+
+The names and their defaults are in the reference of
+{doc}`/reference/protection`.  Reload Varnish to apply it.

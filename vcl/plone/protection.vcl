@@ -34,6 +34,9 @@ sub vcl_init {
     #
     #     (?i)^/downloads/backup\.zip$ -> allow
     #
+    # Only exactly "allow" allows a path, software: or query: line; methods
+    # (allow:GET) and allow-token are for api: lines (plone_block_api).
+    #
     # No comments: a line that is not "<regexp> -> <value>" makes vmod_cfg
     # ignore the whole file and keep the rules it had (a VCL_Error in
     # varnishlog).  Changes are picked up within 10 seconds, without a reload.
@@ -1340,15 +1343,17 @@ sub plone_block_junk_system {
     # require_login.  Only these names, right below a plugin, with the
     # method they are called with (POST for acs and backchannel-logout, GET
     # for the others), and not with another system object as the plugin
-    # (acquisition finds /acl_users/MailHost/login): the ZMI of the plugin
-    # and idp_metadata of wcs.samlauth (ManagePortal) stay blocked.
+    # (acquisition finds /acl_users/MailHost/login), nor with Plone's own
+    # plugins for logging in (credentials_cookie_auth/login logs in with the
+    # password in the query string): the ZMI of the plugin and idp_metadata
+    # of wcs.samlauth (ManagePortal) stay blocked.
     if (req.http.x-plone-path ~ "/(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|$)" &&
         req.http.x-plone-path !~ "^(/ClassicUI)?/(acl_users/credentials_cookie_auth/require_login|portal_actions/[^/]+/[^/]+/@@action-form|portal_registry(/(@@)?(configuration_registry|configuration_registry_export_xml|delete-record)|/edit/[^/]+)?)$" &&
         req.url !~ "^(/ClassicUI)?/error_log/getLogEntryAsText\?id=[0-9.]+$" &&
         !(req.method ~ "^(GET|HEAD)$" &&
-          req.http.x-plone-path ~ "^(/ClassicUI)?/acl_users/(?!(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)/)[A-Za-z0-9_.-]+/(login|require_login|callback|logout|sls|slo|metadata)$") &&
+          req.http.x-plone-path ~ "^(/ClassicUI)?/acl_users/(?!(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?|credentials_[A-Za-z0-9_]+|session)/)[A-Za-z0-9_.-]+/(login|require_login|callback|logout|sls|slo|metadata)$") &&
         !(req.method == "POST" &&
-          req.http.x-plone-path ~ "^(/ClassicUI)?/acl_users/(?!(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)/)[A-Za-z0-9_.-]+/(acs|backchannel-logout)$")) {
+          req.http.x-plone-path ~ "^(/ClassicUI)?/acl_users/(?!(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?|credentials_[A-Za-z0-9_]+|session)/)[A-Za-z0-9_.-]+/(acs|backchannel-logout)$")) {
         set req.http.x-plone-waf = "system CWE-749 CAPEC-1";
         call plone_waf_log;
         return (synth(404, "Not Found"));
@@ -1463,17 +1468,20 @@ sub plone_block_junk_path {
 # token as a visitor, so a cookie can't buy more.  Far above what Volto
 # sends for one person (tests/record):
 #
-#     ratelimit-login     POST @login (also @login-oidc and
-#                         @login-authomatic of single sign-on), the
-#                         login forms of Classic UI, and the return from
-#                         single sign-on in Classic UI (GET callback,
-#                         POST acs below acl_users):
+#     ratelimit-login     POST @login and the login forms of Classic UI:
 #                         10 a minute; HTTP Basic authentication once the
 #                         failed ones used that up (credential stuffing and
-#                         cracking, OAT-008, OAT-007)
-#     ratelimit-mail      POST @email-notification and a password reset
-#                         (not a password change): 20 an hour (mail to
-#                         anyone, spamming, OAT-017)
+#                         cracking, OAT-008, OAT-007).  Not the return from
+#                         single sign-on: the provider checks the password,
+#                         and the colleagues behind one address log in
+#                         there in the morning.
+#     ratelimit-mail      POST @email-notification, a password reset (not a
+#                         password change) and @validate-email-address of
+#                         the form block: 20 an hour (mail to anyone,
+#                         spamming, OAT-017)
+#     ratelimit-form      POST @submit-form, a form of the form block: 60 an
+#                         hour, for a registration from one office or
+#                         school (spamming, OAT-017)
 #     ratelimit-users     POST @users, registering: 20 an hour (account
 #                         creation, OAT-019)
 #     ratelimit-comments  POST @comments: 60 an hour (spamming, OAT-017)
@@ -1485,6 +1493,16 @@ sub plone_block_junk_path {
 # The path as Zope reads it (@login/ is @login).  An IPv6 client counts per
 # /64.
 #
+# Each limit is a setting in the site's own vcl_init, "<number>/<period>",
+# with the name of the limit (client, auth, login, mail, form, users,
+# comments, search) after plone_ratelimit_:
+#
+#     sub vcl_init {
+#         var.global_set("plone_ratelimit_form", "200/1h");
+#     }
+#
+# The defaults are in plone_ratelimit_setting (client.vcl).
+#
 # Rejected requests are logged, see them with:
 #   varnishlog -g request -q 'VCL_Log ~ "^waf:" and RespStatus == 429'
 sub plone_ratelimit {
@@ -1492,45 +1510,54 @@ sub plone_ratelimit {
     # @login/. are @login.
     set req.http.x-plone-rl = regsuball(regsub(req.url, "\?.*$", ""),
         "(?i)/(\.|%2e)?(?=/|$)", "") + regsub(req.url, "^[^?]*", "");
+    # The login limit, for the first two branches (plone_ratelimit_setting,
+    # client.vcl).
+    var.set("plone_ratelimit", "login");
+    call plone_ratelimit_setting;
     if ((req.method == "POST" &&
-         (req.http.x-plone-rl ~ "^[^?]*/(@|%40)login(-(oidc|authomatic)(/[^?]*)?)?(\?|$)" ||
-          req.http.x-plone-rl ~ "(?i)^[^?]*/((@|%40){2}|(\+|%2b){2}view(\+|%2b){2})?(login|login_form|failsafe_login)(\?|$)" ||
-          req.http.x-plone-rl ~ "^(/ClassicUI)?/acl_users/[^/?]+/acs(\?|$)")) ||
-        (req.method == "GET" &&
-         req.http.x-plone-rl ~ "^(/ClassicUI)?/acl_users/[^/?]+/callback(\?|$)") ||
+         (req.http.x-plone-rl ~ "^[^?]*/(@|%40)login(\?|$)" ||
+          req.http.x-plone-rl ~ "(?i)^[^?]*/((@|%40){2}|(\+|%2b){2}view(\+|%2b){2})?(login|login_form|failsafe_login)(\?|$)")) ||
         req.url ~ "[?&]__ac_password(([:.]|%3[aA]|%2[eE])[^=&]*)?=" || req.http.x-plone-login) {
         # The REST API, and the login forms of Classic UI (also below
-        # ++api++, where Volto sites have them too), and the return of the
-        # provider of single sign-on in Classic UI (callback of
-        # pas.plugins.oidc, acs of wcs.samlauth).  Not backchannel-logout:
-        # the provider posts it from one address for all users.  A password in the query
+        # ++api++, where Volto sites have them too).  A password in the query
         # string or a form on any page (PAS reads __ac_password everywhere,
         # also with a converter, its : or . URL encoded too), and in a JSON
         # body (x-plone-login, plone_block_junk_body).
-        if (vsthrottle.is_denied("login:" + req.http.x-client-key, 10, 60s)) {
+        if (vsthrottle.is_denied("login:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
             set req.http.x-plone-waf = "ratelimit-login CWE-307 OAT-008";
         }
     } elseif (req.http.Authorization ~ "(?i)^\s*basic\s" &&
-              vsthrottle.remaining("login:" + req.http.x-client-key, 10, 60s) < 1) {
+              vsthrottle.remaining("login:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period")) < 1) {
         # HTTP Basic authentication checks a password on any URL: refused
         # once the failed ones (plone_deliver counts a 401) or the logins
         # above used up the limit.  A script with the right password isn't
         # counted.
         set req.http.x-plone-waf = "ratelimit-login CWE-307 OAT-008";
     } elseif (req.method == "POST" && !req.http.x-plone-nomail &&
-              req.http.x-plone-rl ~ "^[^?]*/(@|%40)(email-notification|submit-form|validate-email-address|users/[^/?]+/reset-password)(\?|$)") {
+              req.http.x-plone-rl ~ "^[^?]*/(@|%40)(email-notification|validate-email-address|users/[^/?]+/reset-password)(\?|$)") {
         # A password change has a body, and sends no mail.  The form block
-        # mails a form, and a code to any address typed in
-        # (@validate-email-address).
-        if (vsthrottle.is_denied("mail:" + req.http.x-client-key, 20, 1h)) {
+        # mails a code to any address typed in (@validate-email-address).
+        var.set("plone_ratelimit", "mail");
+        call plone_ratelimit_setting;
+        if (vsthrottle.is_denied("mail:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
             set req.http.x-plone-waf = "ratelimit-mail CWE-799 OAT-017";
         }
+    } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)submit-form(\?|$)") {
+        var.set("plone_ratelimit", "form");
+        call plone_ratelimit_setting;
+        if (vsthrottle.is_denied("form:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
+            set req.http.x-plone-waf = "ratelimit-form CWE-799 OAT-017";
+        }
     } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)users(\?|$)") {
-        if (vsthrottle.is_denied("users:" + req.http.x-client-key, 20, 1h)) {
+        var.set("plone_ratelimit", "users");
+        call plone_ratelimit_setting;
+        if (vsthrottle.is_denied("users:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
             set req.http.x-plone-waf = "ratelimit-users CWE-799 OAT-019";
         }
     } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)comments(/[^/?]*)?(\?|$)") {
-        if (vsthrottle.is_denied("comments:" + req.http.x-client-key, 60, 1h)) {
+        var.set("plone_ratelimit", "comments");
+        call plone_ratelimit_setting;
+        if (vsthrottle.is_denied("comments:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
             set req.http.x-plone-waf = "ratelimit-comments CWE-799 OAT-017";
         }
     } elseif (req.http.Cookie !~ "(^|;\s*)(__ac|auth_token)=" && !req.http.Authorization &&
@@ -1540,7 +1567,9 @@ sub plone_ratelimit {
         # Also with a converter (its : or . URL encoded too), and in a query
         # of @querystring-search (in its query string, or in its body:
         # x-plone-fts, set by plone_block_junk_json).
-        if (vsthrottle.is_denied("search:" + req.http.x-client-key, 30, 60s)) {
+        var.set("plone_ratelimit", "search");
+        call plone_ratelimit_setting;
+        if (vsthrottle.is_denied("search:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
             set req.http.x-plone-waf = "ratelimit-search CWE-770 OAT-015";
         }
     }
@@ -1553,11 +1582,12 @@ sub plone_ratelimit {
         return (synth(429, "Too Many Requests"));
     }
     if (req.http.Cookie ~ "(^|;\s*)(__ac|auth_token)=" || req.http.Authorization) {
-        if (vsthrottle.is_denied("auth:" + req.http.x-client-key, 300, 10s)) {
-            call plone_ratelimit_log;
-            return (synth(429, "Too Many Requests"));
-        }
-    } elseif (vsthrottle.is_denied("client:" + req.http.x-client-key, 100, 10s)) {
+        var.set("plone_ratelimit", "auth");
+    } else {
+        var.set("plone_ratelimit", "client");
+    }
+    call plone_ratelimit_setting;
+    if (vsthrottle.is_denied(var.get("plone_ratelimit") + ":" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
         call plone_ratelimit_log;
         return (synth(429, "Too Many Requests"));
     }

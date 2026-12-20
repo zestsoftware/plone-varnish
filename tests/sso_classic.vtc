@@ -24,14 +24,6 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
     }
 } -start
 
-logexpect l1 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.41' and RespStatus == 429" {
-    expect * * VCL_Log {^waf:ratelimit-login$}
-} -start
-
-logexpect l2 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.42' and RespStatus == 429" {
-    expect * * VCL_Log {^waf:ratelimit-login$}
-} -start
-
 client c1 {
     # pas.plugins.oidc: the challenge sends the browser to require_login,
     # which sends it to login, then to the provider; the provider sends it
@@ -114,6 +106,19 @@ client c1 {
     txreq -url "/acl_users/manage_main/metadata"
     rxresp
     expect resp.status == 404
+    # Plone's own plugins for logging in.
+    txreq -url "/acl_users/credentials_cookie_auth/login?__ac_name=a&__ac_password=b"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/credentials_cookie_auth/logout"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ClassicUI/acl_users/credentials_basic_auth/login"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/session/logout"
+    rxresp
+    expect resp.status == 404
 
     # Only with the method they are called with.
     txreq -req POST -url "/acl_users/oidc/callback" -hdr "Content-Type: application/x-www-form-urlencoded" -body "code=x&state=y"
@@ -127,35 +132,31 @@ client c1 {
     expect resp.status == 404
 } -run
 
-# The return from the provider logs in: 10 a minute, as other logins.
+# The return from the provider doesn't count for the login limit: the
+# provider checks the password, and colleagues behind one address log in
+# there in the morning.
 client c2 {
-    loop 5 {
+    loop 6 {
         txreq -url "/acl_users/oidc/callback?code=x&state=y" -hdr "X-Forwarded-For: 192.0.2.41"
         rxresp
         expect resp.status == 200
     }
-    loop 5 {
+    loop 6 {
         txreq -url "/ClassicUI/acl_users/oidc/callback?code=x&state=y" -hdr "X-Forwarded-For: 192.0.2.41"
         rxresp
+        expect resp.status == 200
     }
-    txreq -url "/acl_users/oidc/callback?code=x&state=y" -hdr "X-Forwarded-For: 192.0.2.41"
-    rxresp
-    expect resp.status == 429
 } -run
 
 client c3 {
-    loop 10 {
+    loop 12 {
         txreq -req POST -url "/acl_users/saml/acs" -hdr "X-Forwarded-For: 192.0.2.42" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SAMLResponse=PHg%2B&RelayState=x"
         rxresp
         expect resp.status == 200
     }
-    txreq -req POST -url "/acl_users/saml/acs" -hdr "X-Forwarded-For: 192.0.2.42" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SAMLResponse=PHg%2B&RelayState=x"
-    rxresp
-    expect resp.status == 429
 } -run
 
-# The logout of the provider comes from one address for all users: not
-# counted as a login.
+# The logout of the provider comes from one address for all users.
 client c4 {
     loop 12 {
         txreq -req POST -url "/acl_users/oidc/backchannel-logout" -hdr "X-Forwarded-For: 192.0.2.43" -hdr "Content-Type: application/x-www-form-urlencoded" -body "logout_token=x.y.z"
@@ -164,5 +165,3 @@ client c4 {
     }
 } -run
 
-logexpect l1 -wait
-logexpect l2 -wait

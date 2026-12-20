@@ -56,6 +56,26 @@ server s1 {
     expect req.url == "/"
     expect req.http.Cookie == <undef>
     txresp -status 302 -hdr "Location: /nl"
+
+    # Only the redirect to the language of the cookie is kept, also as a
+    # full URL.  Not for a value that is not a language of the site, nor the
+    # page of a site that is not multilingual: each request goes to Volto,
+    # with its Set-Cookie.
+    rxreq
+    expect req.http.Cookie == "I18N_LANGUAGE=xx"
+    txresp -status 302 -hdr "Location: /nl" -hdr "Set-Cookie: I18N_LANGUAGE=nl; Path=/"
+    rxreq
+    expect req.http.Cookie == "I18N_LANGUAGE=xx"
+    txresp -status 302 -hdr "Location: /nl" -hdr "Set-Cookie: I18N_LANGUAGE=nl; Path=/"
+    rxreq
+    expect req.http.Cookie == "I18N_LANGUAGE=de"
+    txresp -hdr "Content-Type: text/html; charset=utf-8" -body "<html>home</html>"
+    rxreq
+    expect req.http.Cookie == "I18N_LANGUAGE=de"
+    txresp -hdr "Content-Type: text/html; charset=utf-8" -body "<html>home</html>"
+    rxreq
+    expect req.http.Cookie == "I18N_LANGUAGE=pt-br"
+    txresp -status 302 -hdr "Location: https://www.example.org/pt-br"
 } -start
 
 varnish v1 -vcl+backend {
@@ -91,7 +111,7 @@ client c1 {
     expect resp.status == 302
     expect resp.http.Location == "/en"
     expect resp.http.Set-Cookie == <undef>
-    expect resp.http.Vary == "Accept, X-Plone-Language"
+    expect resp.http.Vary == "Accept, Cookie"
     expect resp.http.X-Cacheable == "YES - Volto page, 30.000"
     # Other cookies (statistics) are removed before.
     txreq -url "/" -hdr "Host: www.example.org" -hdr "Cookie: _ga=1; I18N_LANGUAGE=en"
@@ -149,4 +169,26 @@ client c1 {
     rxresp
     expect resp.http.X-Cache == "MISS"
     expect resp.http.Location == "/nl"
+
+    loop 2 {
+        txreq -url "/" -hdr "Host: www.example.org" -hdr "Cookie: I18N_LANGUAGE=xx"
+        rxresp
+        expect resp.http.X-Cache == "MISS"
+        expect resp.http.X-Cacheable == "NO - not the language of the cookie"
+        expect resp.http.Set-Cookie == "I18N_LANGUAGE=nl; Path=/"
+    }
+    loop 2 {
+        txreq -url "/" -hdr "Host: www.example.org" -hdr "Cookie: I18N_LANGUAGE=de"
+        rxresp
+        expect resp.http.X-Cache == "MISS"
+        expect resp.body == "<html>home</html>"
+    }
+    txreq -url "/" -hdr "Host: www.example.org" -hdr "Cookie: I18N_LANGUAGE=pt-br"
+    rxresp
+    expect resp.http.X-Cache == "MISS"
+    expect resp.http.Vary == "Cookie"
+    txreq -url "/" -hdr "Host: www.example.org" -hdr "Cookie: I18N_LANGUAGE=pt-br"
+    rxresp
+    expect resp.http.X-Cache == "HIT"
+    expect resp.http.Location == "https://www.example.org/pt-br"
 } -run
