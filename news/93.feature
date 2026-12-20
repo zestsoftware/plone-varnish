@@ -1,1 +1,0 @@
-`GET @bbcodesnippets_enabled` of collective.bbcodesnippets is open, with a token or login cookie, without a query, so its menu of snippets in TinyMCE (Classic UI) is filled again. Before, it got a 404 (`waf:api-endpoint`).

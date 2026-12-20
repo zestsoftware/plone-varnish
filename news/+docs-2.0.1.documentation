@@ -1,1 +1,0 @@
-The reference of `plone/protection.vcl` lists the other software that is blocked in a table, with the name for the allow list and its paths. The image reference names 2.0.1 as the current release, the README and the set-up guide point to keeping the site up while Plone or Volto is down.
