@@ -582,7 +582,9 @@ sub plone_block_junk_json {
 # The REST API of Plone (plone.restapi), a positive security model: only
 # the endpoints and methods that Volto uses, and without a token or login
 # cookie only those that a visitor uses.  Recorded from Volto 19 and
-# Plone 6.2: tests/record/volto_calls.md.  Also those of the form block
+# Plone 6.2: tests/record/volto_calls.md.  Also @inherit of plone.restapi,
+# which Volto only uses as an expander (?expand=inherit) but add-ons call
+# (volto-eea-website-theme, volto-footer), and those of the form block
 # (volto-form-block with collective.volto.formsupport): on a site without
 # it, Plone answers them with a 404.
 #
@@ -687,7 +689,9 @@ sub plone_block_api {
     # @hcaptcha: a site's own service with the public key of hCaptcha (from
     # the settings of plone.formwidget.hcaptcha), for a contact form with a
     # captcha, which sends its token along to @email-notification (captcha).
-    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|email-notification|form-data|form-data-clear|form-data-export|groups|hcaptcha|history|linkintegrity|lock|login|login-renew|logout|move|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|submit-form|system|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|vocabularies|workflow|workingcopy))$") {
+    # @inherit: plone.restapi, the behaviors that a page inherits from the
+    # nearest page above it that has them (GET, also for a visitor).
+    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|email-notification|form-data|form-data-clear|form-data-export|groups|hcaptcha|history|inherit|linkintegrity|lock|login|login-renew|logout|move|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|submit-form|system|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|vocabularies|workflow|workingcopy))$") {
         set req.http.x-plone-waf = "api-endpoint CWE-425 CAPEC-87 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -696,7 +700,7 @@ sub plone_block_api {
     # Method enforcement (allowlist of methods per endpoint, CWE-749).
     # HEAD is a GET; OPTIONS is the preflight of CORS, for every endpoint.
     set req.http.x-plone-api = regsub(req.method, "^HEAD$", "GET") + " " + req.http.x-plone-api;
-    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|form-data|form-data-export|groups|hcaptcha|history|linkintegrity|login|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|system|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-renew|logout|move|querystring-search|relations|sharing|submit-form|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|transactions|types|users|workingcopy))|PUT @types|DELETE (content|@(aliases|comments|content-rules|controlpanels|form-data-clear|groups|lock|relations|translations|users|workingcopy)))$") {
+    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|form-data|form-data-export|groups|hcaptcha|history|inherit|linkintegrity|login|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|system|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-renew|logout|move|querystring-search|relations|sharing|submit-form|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|transactions|types|users|workingcopy))|PUT @types|DELETE (content|@(aliases|comments|content-rules|controlpanels|form-data-clear|groups|lock|relations|translations|users|workingcopy)))$") {
         set req.http.x-plone-waf = "api-method attack-generic CWE-749";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -712,7 +716,7 @@ sub plone_block_api {
         set req.http.x-plone-anonymous = "1";
     }
     if (req.http.x-plone-anonymous &&
-        req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|breadcrumbs|comments|contextnavigation|hcaptcha|login|navigation|navroot|querystring|querystring-search|search|site|userschema|vocabularies))|POST @(comments|email-notification|login|querystring-search|submit-form|users|validate-email-address))$") {
+        req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|breadcrumbs|comments|contextnavigation|hcaptcha|inherit|login|navigation|navroot|querystring|querystring-search|search|site|userschema|vocabularies))|POST @(comments|email-notification|login|querystring-search|submit-form|users|validate-email-address))$") {
         set req.http.x-plone-waf = "api-anonymous CWE-306 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -802,6 +806,15 @@ sub plone_block_api_query {
         }
     } elseif (req.http.x-plone-api ~ "^GET @form-data(-export)?$") {
         if (req.http.x-plone-query ~ "&(?!block_id(=|&|$))[^&]") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-api ~ "^GET @inherit$") {
+        # Only the names of the behaviors, separated by commas, once:
+        # plone.restapi splits the value at the commas, and the parameter
+        # twice is a list for Zope, a server error.
+        if (req.http.x-plone-query ~ "&(?!expand\.inherit\.behaviors(=|&|$))[^&]" ||
+            req.http.x-plone-query ~ "&expand\.inherit\.behaviors(=|&|$).*&expand\.inherit\.behaviors(=|&|$)" ||
+            req.http.x-plone-query ~ "&expand\.inherit\.behaviors=(?!([A-Za-z0-9_.-]+((,|%2[cC])[A-Za-z0-9_.-]+)*)?(&|$))") {
             set req.http.x-plone-waf = "api-query CWE-20";
         }
     } elseif (req.http.x-plone-query ~ "&[^&]") {

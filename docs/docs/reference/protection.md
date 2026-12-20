@@ -99,14 +99,18 @@ myst:
     from Volto 19 (`tests/record/volto_calls.md`).  404 for an endpoint that
     Volto doesn't use (`@principals`, `@tus-upload`, `@unknown`), 405 for a
     method it doesn't use on that endpoint (`DELETE @search`, `PUT` on a
-    page).  Also open: the endpoints of the form block (volto-form-block
+    page).  Also open: `GET @inherit` of plone.restapi, the behaviors a
+    page inherits from above it, which Volto only asks for as an expander
+    of the content (`?expand=inherit`) but add-ons call
+    (volto-eea-website-theme, volto-footer), also for visitors.  And the endpoints of the form block (volto-form-block
     with collective.volto.formsupport), as volto-form-block calls them:
     `POST @submit-form` and `POST @validate-email-address` (of
     collective.volto.otp) for visitors too, and with a token `GET
     @form-data`, `GET @form-data-export` and `DELETE @form-data-clear`.  A
     site without it gets a 404 from Plone.  Without a token or login cookie, 401 for everything but what a
     visitor uses: reading pages, navigation, search, listings, vocabularies
-    and comments, `@site` and the registration form; and posting a comment,
+    and comments, `@site`, the registration form and inherited behaviors
+    (`@inherit`); and posting a comment,
     the contact form, registering, a password reset and logging in, sending
     a form of the form block and asking a code for it by mail, the public
     key of hCaptcha (`GET @hcaptcha`, for a contact form with a captcha),
@@ -125,7 +129,9 @@ myst:
     it, so `tom & jerry` turns `jerry` into a name; an encoded letter, digit
     or `_.:-` in a name is blocked everywhere), and none on a POST, PUT, PATCH or DELETE; integers for
     `b_size`, `b_start`, `limit` and depths, only `block_id` for `@form-data`
-    and `@form-data-export`, `ascending`, `descending` or
+    and `@form-data-export`, only `expand.inherit.behaviors` for `@inherit`,
+    once (plone.restapi gives a server error on a list), with names of
+    behaviors separated by commas, `ascending`, `descending` or
     `reverse` for `sort_order`, a flag for `fullobjects` and the like, names
     for `metadata_fields` and `expand`, UIDs for `uids`: 400.  So do a
     converter on `b_size` or `fullobjects` (`b_size:int`), `b_size` twice,
