@@ -225,7 +225,9 @@ final release, not this beta.
   ```
 
   In a `varnishncsa` format, `%{VCL_Log:block_junk}x` becomes
-  `%{VCL_Log:waf}x`.
+  `%{VCL_Log:waf}x`. For the rate limit, a query on `VCL_Log:ratelimit`
+  becomes `VCL_Log:waf ~ "^ratelimit"`, and `%{VCL_Log:ratelimit}x` (the
+  address) becomes `%{VCL_Log:waf-client}x`.
 
 - **Volto sites: does the Volto server reach Plone through Varnish?** It
   has to reach Plone directly, with `RAZZLE_INTERNAL_API_PATH`, as in the
