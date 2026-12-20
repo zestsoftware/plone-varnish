@@ -1,0 +1,41 @@
+varnishtest "plone_block_api: collective.bbcodesnippets, as its TinyMCE plugin calls it"
+
+# collective.bbcodesnippets 2.0.0: the TinyMCE plugin in Classic UI asks
+# the site root for the snippets of its menu, with JSON in Accept and the
+# login cookie of the editor.
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+client c1 {
+    txreq -url "/@bbcodesnippets_enabled" -hdr "Accept: application/json" -hdr "Cookie: __ac=x" -hdr "Sec-Fetch-Site: same-origin"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/ClassicUI/@bbcodesnippets_enabled" -hdr "Accept: application/json" -hdr "Cookie: __ac=x"
+    rxresp
+    expect resp.status == 200
+
+    # Not for a visitor (no TinyMCE), GET only, no query.
+    txreq -url "/@bbcodesnippets_enabled" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/@bbcodesnippets_enabled" -hdr "Accept: application/json" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -url "/@bbcodesnippets_enabled?name=x" -hdr "Accept: application/json" -hdr "Cookie: __ac=x"
+    rxresp
+    expect resp.status == 400
+} -run

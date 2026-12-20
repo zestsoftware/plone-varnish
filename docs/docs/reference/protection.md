@@ -273,6 +273,7 @@ unless listed.  A body: JSON, at most 64 KB, unless listed.
 
 | Add-on | Endpoints | Who | Query and body |
 |---|---|---|---|
+| collective.bbcodesnippets (TinyMCE in Classic UI) | `GET @bbcodesnippets_enabled` | token or login cookie | |
 | collective.bookmarks (its Classic UI, volto-bookmarks) | `GET @bookmarks`; `GET`, `PUT`, `POST` and `DELETE @bookmark` | token or login cookie | `GET @bookmarks` only `group`, `GET @bookmark` only `uid` and `group`, each once; a body only `uid`, `group`, `queryparams` and `created` (text) and `payload` (any JSON). Not `owner`: collective.bookmarks takes it from anyone, so a user would read and fill the bookmarks of someone else |
 | collective.glossary (volto-slate-glossary) | `GET @glossary_terms`, `GET @tooltip_terms` | visitors too | |
 | collective.taxonomy (volto-taxonomy) | `GET @taxonomy`, `GET @taxonomySchema`; `POST`, `PATCH` and `DELETE @taxonomy` | token | a taxonomy with all its terms: up to the body limit (10 MB) |
