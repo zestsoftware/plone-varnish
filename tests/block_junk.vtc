@@ -428,6 +428,46 @@ client c1 {
     txreq -url "/help/vpn/index.html"
     rxresp
     expect resp.status == 200
+    txreq -url "/vpn/js/menu.js"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/vpn/pluginlist.xml-notes"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/help/vpn/pluginlist.xml"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/sslvpn/login/help"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/sslvpn/login/login-help"
+    rxresp
+    expect resp.status == 200
+    # Pages called ecp or druid without the files of Exchange or Druid.
+    txreq -url "/ecp"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/ecp/current"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/ecp/currently"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/ecp/default.flt-notes"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/ecp/current/report"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/druid/login"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/druid/login-help.html"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/history/druid/login.html"
+    rxresp
+    expect resp.status == 200
     # Addresses that only look like the cloud metadata address.
     txreq -url "/network/169.254.169.25"
     rxresp
@@ -461,6 +501,9 @@ client c1 {
     rxresp
     expect resp.status == 200
     txreq -url "/" -hdr "User-Agent: SleepMonitor/1.0 (sleep mode; +https://example.org/union-select)"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; zgrabber/2.0)"
     rxresp
     expect resp.status == 200
     # A pipe or semicolon in a parameter without a command after it, and
@@ -596,6 +639,9 @@ client c2 {
     rxresp
     expect resp.status == 403
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; Nmap Scripting Engine; https://nmap.org/book/nse.html)"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 zgrab/0.x"
     rxresp
     expect resp.status == 403
 
@@ -938,6 +984,9 @@ client c2 {
     txreq -url "/druid/submitLogin"
     rxresp
     expect resp.status == 404
+    txreq -url "/druid/login.html"
+    rxresp
+    expect resp.status == 404
     txreq -url "/v2/api-docs"
     rxresp
     expect resp.status == 404
@@ -954,6 +1003,15 @@ client c2 {
     rxresp
     expect resp.status == 404
     txreq -url "/owa/auth/x.js"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ecp/Current/exporttool/microsoft.exchange.ediscovery.exporttool.application"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ecp/default.flt"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ecp/DDI/DDIService.svc/GetList"
     rxresp
     expect resp.status == 404
     txreq -url "/+CSCOE+/files/file_list.json"
@@ -1086,6 +1144,15 @@ client c2 {
     rxresp
     expect resp.status == 404
     txreq -url "/sslvpn/login.html"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/vpn/js/rdx/core/lang/rdx_en.json.gz"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/vpn/pluginlist.xml"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/sslvpn/Login/Login"
     rxresp
     expect resp.status == 404
     txreq -url "/gitlab/api/v4/application/settings"
