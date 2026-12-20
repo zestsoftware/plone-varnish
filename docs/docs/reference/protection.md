@@ -102,7 +102,11 @@ myst:
     page).  Also open: `GET @inherit` of plone.restapi, the behaviors a
     page inherits from above it, which Volto only asks for as an expander
     of the content (`?expand=inherit`) but add-ons call
-    (volto-eea-website-theme, volto-footer), also for visitors.  And the endpoints of the form block (volto-form-block
+    (volto-eea-website-theme, volto-footer), also for visitors.  Single
+    sign-on in Volto (volto-authomatic): `GET` and `POST @login-oidc` and
+    `GET @logout-oidc` of pas.plugins.oidc, `GET` and `POST
+    @login-authomatic` of pas.plugins.authomatic, with the provider after
+    them (`@login-oidc/keycloak`), for visitors too.  And the endpoints of the form block (volto-form-block
     with collective.volto.formsupport), as volto-form-block calls them:
     `POST @submit-form` and `POST @validate-email-address` (of
     collective.volto.otp) for visitors too, and with a token `GET
@@ -114,7 +118,8 @@ myst:
     the contact form, registering, a password reset and logging in, sending
     a form of the form block and asking a code for it by mail, the public
     key of hCaptcha (`GET @hcaptcha`, for a contact form with a captcha),
-    and the list of login providers (`GET @login`, for SSO).  Plone's permissions
+    and the list of login providers (`GET @login`, for SSO) and logging in
+    with one.  Plone's permissions
     still decide: the token is only checked to be there, so a forged one also
     lifts the limits for visitors below (1000 items, the search limit).
     Views (`@@images`) are no endpoints, and Classic UI asking JSON of its
@@ -129,7 +134,8 @@ myst:
     it, so `tom & jerry` turns `jerry` into a name; an encoded letter, digit
     or `_.:-` in a name is blocked everywhere), and none on a POST, PUT, PATCH or DELETE; integers for
     `b_size`, `b_start`, `limit` and depths, only `block_id` for `@form-data`
-    and `@form-data-export`, only `expand.inherit.behaviors` for `@inherit`,
+    and `@form-data-export`, only `publicUrl` for `GET @login-authomatic`,
+    once, only `expand.inherit.behaviors` for `@inherit`,
     once (plone.restapi gives a server error on a list), with names of
     behaviors separated by commas, `ascending`, `descending` or
     `reverse` for `sort_order`, a flag for `fullobjects` and the like, names
@@ -151,7 +157,9 @@ myst:
     A form of the form block only `block_id`, `data`, `attachments` and
     `captcha` at the top, with any value (collective.volto.formsupport
     also takes `from` and `subject` from there for its mail), and
-    `@validate-email-address` only `email` and `uid`, as text: 400.  Also
+    `@validate-email-address` only `email` and `uid`, as text, and a login
+    with single sign-on only `qs`, `session` and (`@login-authomatic`)
+    `publicUrl`, as text: 400.  Also
     with a token, as Plone takes a forged one for a visitor.
     JSON for the API is an object or an array, and a PATCH or PUT has a
     body (except PATCH `@workingcopy`), as plone.restapi gives a server
@@ -205,7 +213,8 @@ myst:
   for every client, logged in or not (Plone treats a forged token as a
   visitor, so a cookie can't buy more; only the search limit is for clients
   without one), logged as `waf:ratelimit-<name>`:
-  - `login`: a password, 10 a minute: logging in through the REST API or a
+  - `login`: a password, 10 a minute: logging in through the REST API (also
+    with single sign-on, the POST of `@login-oidc` and `@login-authomatic`) or a
     login form of Classic UI (also as `++view++login`), `__ac_password` in
     the query string or a form of any page, and a JSON body with a login and
     a password anywhere (the JWT login of plone.restapi reads it; a JSON body

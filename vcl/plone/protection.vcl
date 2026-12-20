@@ -541,6 +541,16 @@ sub plone_block_junk_json {
         if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:captcha|from|message|name|subject)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:captcha|from|message|name|subject)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
             set req.http.x-plone-waf = "api-body-keys CWE-915";
         }
+    } elseif (req.http.x-plone-api-keys == "login-oidc") {
+        # Single sign-on (volto-authomatic): the query string the provider
+        # sent back (qs), and the id of the session.
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:qs|session)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:qs|session)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
+    } elseif (req.http.x-plone-api-keys == "login-authomatic") {
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:publicUrl|qs|session)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:publicUrl|qs|session)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
     } elseif (req.http.x-plone-api-keys == "comments") {
         if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:text)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:text)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
             set req.http.x-plone-waf = "api-body-keys CWE-915";
@@ -691,7 +701,12 @@ sub plone_block_api {
     # captcha, which sends its token along to @email-notification (captcha).
     # @inherit: plone.restapi, the behaviors that a page inherits from the
     # nearest page above it that has them (GET, also for a visitor).
-    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|email-notification|form-data|form-data-clear|form-data-export|groups|hcaptcha|history|inherit|linkintegrity|lock|login|login-renew|logout|move|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|submit-form|system|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|vocabularies|workflow|workingcopy))$") {
+    # Single sign-on in Volto (volto-authomatic): @login-oidc and
+    # @logout-oidc of pas.plugins.oidc, @login-authomatic of
+    # pas.plugins.authomatic, with the provider after them
+    # (@login-oidc/keycloak).  A visitor gets the URL of the provider with a
+    # GET, and logs in with a POST of what the provider sent back.
+    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|email-notification|form-data|form-data-clear|form-data-export|groups|hcaptcha|history|inherit|linkintegrity|lock|login|login-authomatic|login-oidc|login-renew|logout|logout-oidc|move|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|submit-form|system|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|vocabularies|workflow|workingcopy))$") {
         set req.http.x-plone-waf = "api-endpoint CWE-425 CAPEC-87 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -700,7 +715,7 @@ sub plone_block_api {
     # Method enforcement (allowlist of methods per endpoint, CWE-749).
     # HEAD is a GET; OPTIONS is the preflight of CORS, for every endpoint.
     set req.http.x-plone-api = regsub(req.method, "^HEAD$", "GET") + " " + req.http.x-plone-api;
-    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|form-data|form-data-export|groups|hcaptcha|history|inherit|linkintegrity|login|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|system|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-renew|logout|move|querystring-search|relations|sharing|submit-form|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|transactions|types|users|workingcopy))|PUT @types|DELETE (content|@(aliases|comments|content-rules|controlpanels|form-data-clear|groups|lock|relations|translations|users|workingcopy)))$") {
+    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|form-data|form-data-export|groups|hcaptcha|history|inherit|linkintegrity|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|system|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-authomatic|login-oidc|login-renew|logout|move|querystring-search|relations|sharing|submit-form|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|transactions|types|users|workingcopy))|PUT @types|DELETE (content|@(aliases|comments|content-rules|controlpanels|form-data-clear|groups|lock|relations|translations|users|workingcopy)))$") {
         set req.http.x-plone-waf = "api-method attack-generic CWE-749";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -716,7 +731,7 @@ sub plone_block_api {
         set req.http.x-plone-anonymous = "1";
     }
     if (req.http.x-plone-anonymous &&
-        req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|breadcrumbs|comments|contextnavigation|hcaptcha|inherit|login|navigation|navroot|querystring|querystring-search|search|site|userschema|vocabularies))|POST @(comments|email-notification|login|querystring-search|submit-form|users|validate-email-address))$") {
+        req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|breadcrumbs|comments|contextnavigation|hcaptcha|inherit|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|search|site|userschema|vocabularies))|POST @(comments|email-notification|login|login-authomatic|login-oidc|querystring-search|submit-form|users|validate-email-address))$") {
         set req.http.x-plone-waf = "api-anonymous CWE-306 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -806,6 +821,13 @@ sub plone_block_api_query {
         }
     } elseif (req.http.x-plone-api ~ "^GET @form-data(-export)?$") {
         if (req.http.x-plone-query ~ "&(?!block_id(=|&|$))[^&]") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-api ~ "^GET @login-authomatic$") {
+        # The public URL of the site, which pas.plugins.authomatic sends the
+        # provider back to; once, as for b_size.
+        if (req.http.x-plone-query ~ "&(?!publicUrl(=|&|$))[^&]" ||
+            req.http.x-plone-query ~ "&publicUrl(=|&|$).*&publicUrl(=|&|$)") {
             set req.http.x-plone-waf = "api-query CWE-20";
         }
     } elseif (req.http.x-plone-api ~ "^GET @inherit$") {
@@ -916,6 +938,10 @@ sub plone_block_api_body {
         set req.http.x-plone-api-keys = "reset-password";
     } elseif (req.http.x-plone-api ~ "^POST @email-notification$") {
         set req.http.x-plone-api-keys = "email-notification";
+    } elseif (req.http.x-plone-api ~ "^POST @login-oidc$") {
+        set req.http.x-plone-api-keys = "login-oidc";
+    } elseif (req.http.x-plone-api ~ "^POST @login-authomatic$") {
+        set req.http.x-plone-api-keys = "login-authomatic";
     } elseif (req.http.x-plone-api ~ "^(POST|PATCH) @comments$") {
         set req.http.x-plone-api-keys = "comments";
     } elseif (req.http.x-plone-api ~ "^POST @submit-form$") {
@@ -1312,7 +1338,9 @@ sub plone_block_junk_path {
 # token as a visitor, so a cookie can't buy more.  Far above what Volto
 # sends for one person (tests/record):
 #
-#     ratelimit-login     POST @login, and the login forms of Classic UI:
+#     ratelimit-login     POST @login (also @login-oidc and
+#                         @login-authomatic of single sign-on), and the
+#                         login forms of Classic UI:
 #                         10 a minute; HTTP Basic authentication once the
 #                         failed ones used that up (credential stuffing and
 #                         cracking, OAT-008, OAT-007)
@@ -1338,7 +1366,7 @@ sub plone_ratelimit {
     set req.http.x-plone-rl = regsuball(regsub(req.url, "\?.*$", ""),
         "(?i)/(\.|%2e)?(?=/|$)", "") + regsub(req.url, "^[^?]*", "");
     if ((req.method == "POST" &&
-         (req.http.x-plone-rl ~ "^[^?]*/(@|%40)login(\?|$)" ||
+         (req.http.x-plone-rl ~ "^[^?]*/(@|%40)login(-(oidc|authomatic)(/[^?]*)?)?(\?|$)" ||
           req.http.x-plone-rl ~ "(?i)^[^?]*/((@|%40){2}|(\+|%2b){2}view(\+|%2b){2})?(login|login_form|failsafe_login)(\?|$)")) ||
         req.url ~ "[?&]__ac_password(([:.]|%3[aA]|%2[eE])[^=&]*)?=" || req.http.x-plone-login) {
         # The REST API, and the login forms of Classic UI (also below
