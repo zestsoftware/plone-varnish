@@ -161,9 +161,10 @@ myst:
     query of GET `@querystring-search` may not be encoded twice: plone.restapi
     decodes it once more (400; also a `%` that a visitor types before two hex
     digits in a search there, 50%50, which Plone would change anyway).  A body must be
-    JSON (`@aliases` also takes its CSV file): 415.  At most 64 KB, except
+    JSON (`@aliases` and `@redirects-import` also take a CSV file): 415.  At most 64 KB, except
     where editors upload (content, users, control panels, types, aliases,
-    taxonomies, an image for background removal)
+    taxonomies, images for the image editor and the EEA's image metadata,
+    redirects)
     and copy or move many items, and from a visitor always, but for a form
     of the form block (its attachments come in base64): 413.  What a visitor sends to log in, comment,
     reset a password and the contact form may only have the keys Volto
@@ -282,6 +283,18 @@ unless listed.  A body: JSON, at most 64 KB, unless listed.
 | collective.volto.secondarymenu (volto-secondarymenu) | `GET @secondary-menu` | visitors too | |
 | collective.volto.socialsettings (volto-social-settings) | `GET @social-links` | visitors too | |
 | collective.volto.subfooter (volto-subfooter) | `GET @subfooter` | visitors too | |
+| eea.api.dataconnector (volto-datablocks) | `POST @connector-data` | visitors too | a body only `form` and `data_query`, with any JSON. Not `GET`, which volto-datablocks doesn't use |
+| eea.api.redirector (volto-redirector) | `GET`, `POST` and `DELETE @redirects`, `POST @redirects-import`, `GET @redirects-statistics` | token | `@redirects` only `q`, `b_size`, `b_start` and `search_scope` (`old_url`, `new_url` or `both`), `@redirects-statistics` only `q`; `@redirects-import` a CSV file (`multipart/form-data`), up to the body limit (10 MB) |
+| eea.api.versions (volto-eea-versions) | `GET @eea.versions` | visitors too | |
+| eea.banner (volto-banner) | `GET @banner` | visitors too | only `development`, a flag, once |
+| eea.genai.core (volto-eea-website-theme) | `GET @genai-settings` | visitors too | |
+| eea.genai.summary (volto-eea-website-theme) | `POST @image-metadata`, `@image-metadata-regenerate` and `@image-alt` | token | `@image-metadata` and `@image-metadata-regenerate` up to the body limit (10 MB): they may send the image |
+| eea.geolocation (volto-widget-geolocation) | `GET @geolocation`, `GET @geodata` | token | |
+| eea.kitkat (volto-redmine-helpdesk) | `GET @captchakey`, `POST @captchaverify` | visitors too | `@captchaverify` a body only `solution`, as text |
+| eea.plotly (volto-plotlycharts) | `GET @visualization`; `GET @plotly_settings` | `@visualization` visitors too, `@plotly_settings` token | |
+| eea.progress.workflow (volto-workflow-progress) | `GET @workflow.progress` | token | |
+| eea.volto.policy (volto-eea-website-theme) | `GET @header-settings` | visitors too | |
+| eea.zotero (volto-slate-zotero) | `GET @zotero` | token | |
 
 (protection-software)=
 

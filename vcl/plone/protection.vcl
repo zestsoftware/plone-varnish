@@ -570,6 +570,19 @@ sub plone_block_junk_json {
         if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:email|uid)\x22\s*+:\s*+\x22(?:[^\x22\\]++|\\.)*+\x22(?:\s*+,\s*+\x22(?:email|uid)\x22\s*+:\s*+\x22(?:[^\x22\\]++|\\.)*+\x22)*+)?\s*+\}\s*+\z") != 1) {
             set req.http.x-plone-waf = "api-body-keys CWE-915";
         }
+    } elseif (req.http.x-plone-api-keys == "captchaverify") {
+        # eea.kitkat: the solution of the captcha.  It puts every key of
+        # the body in the form of the request.
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22solution\x22\s*+:\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+)?\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
+    } elseif (req.http.x-plone-api-keys == "connector-data") {
+        # eea.api.dataconnector: the filters of a chart or table (form,
+        # data_query), as volto-datablocks sends them; any JSON as their
+        # value, read with a subroutine (v).
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:form|data_query)\x22\s*+:(?&v)(?:,\s*+\x22(?:form|data_query)\x22\s*+:(?&v))*+)?\}\s*+\z(?(DEFINE)(?<v>\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+|\[\s*+(?:(?&v)(?:,(?&v))*+)?\]|\{\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v)(?:,\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v))*+)?\})\s*+))") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
     } elseif (req.http.x-plone-api-keys == "remove-background") {
         # collective.imageeditor: the image as a data URL, nothing else.
         if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22image\x22\s*+:\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+)?\}\s*+\z") != 1) {
@@ -733,7 +746,19 @@ sub plone_block_api {
     # its menu in TinyMCE in Classic UI, GET, not for a visitor.
     # collective.imageeditor (volto-image-editor): @image-editor-settings
     # (GET) and @remove-background (POST of an image), not for a visitor.
-    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|bbcodesnippets_enabled|blocks-schema|blocktypes|bookmark|bookmarks|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|dropdown-menu|email-notification|form-data|form-data-clear|form-data-export|glossary_terms|groups|hcaptcha|history|image-editor-settings|inherit|linkintegrity|lock|login|login-authomatic|login-oidc|login-renew|logout|logout-oidc|move|navigation|navroot|querystring|querystring-search|relations|remove-background|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|submit-form|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|vocabularies|workflow|workingcopy))$") {
+    # The add-ons of the EEA, as their Volto add-ons call them.  For a
+    # visitor too: @connector-data (POST, the data of charts and tables,
+    # eea.api.dataconnector), @visualization (eea.plotly), @banner
+    # (eea.banner), @captchakey and @captchaverify (POST, the captcha of
+    # the helpdesk form, eea.kitkat), @header-settings and @genai-settings
+    # (public settings, on every page), and @eea.versions (newer versions
+    # of a page).  For editors: @image-metadata,
+    # @image-metadata-regenerate and @image-alt (POST, eea.genai.summary),
+    # @plotly_settings, @zotero, @geolocation and @geodata, and
+    # @workflow.progress.  For the Manager: @redirects (GET, POST,
+    # DELETE), @redirects-import (POST of a CSV file) and
+    # @redirects-statistics of eea.api.redirector.
+    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|banner|bbcodesnippets_enabled|blocks-schema|blocktypes|bookmark|bookmarks|breadcrumbs|captchakey|captchaverify|comments|connector-data|content-rules|contextnavigation|controlpanels|copy|database|dropdown-menu|eea\.versions|email-notification|form-data|form-data-clear|form-data-export|genai-settings|geodata|geolocation|glossary_terms|groups|hcaptcha|header-settings|history|image-alt|image-editor-settings|image-metadata|image-metadata-regenerate|inherit|linkintegrity|lock|login|login-authomatic|login-oidc|login-renew|logout|logout-oidc|move|navigation|navroot|plotly_settings|querystring|querystring-search|redirects|redirects-import|redirects-statistics|relations|remove-background|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|submit-form|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|visualization|vocabularies|workflow|workflow\.progress|workingcopy|zotero))$") {
         set req.http.x-plone-waf = "api-endpoint CWE-425 CAPEC-87 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -742,7 +767,7 @@ sub plone_block_api {
     # Method enforcement (allowlist of methods per endpoint, CWE-749).
     # HEAD is a GET; OPTIONS is the preflight of CORS, for every endpoint.
     set req.http.x-plone-api = regsub(req.method, "^HEAD$", "GET") + " " + req.http.x-plone-api;
-    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|bbcodesnippets_enabled|blocks-schema|blocktypes|bookmark|bookmarks|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|dropdown-menu|form-data|form-data-export|glossary_terms|groups|hcaptcha|history|image-editor-settings|inherit|linkintegrity|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|relations|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|bookmark|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-authomatic|login-oidc|login-renew|logout|move|querystring-search|relations|remove-background|sharing|submit-form|taxonomy|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|taxonomy|transactions|types|users|workingcopy))|PUT @(bookmark|types)|DELETE (content|@(aliases|bookmark|comments|content-rules|controlpanels|form-data-clear|groups|lock|relations|taxonomy|translations|users|workingcopy)))$") {
+    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|banner|bbcodesnippets_enabled|blocks-schema|blocktypes|bookmark|bookmarks|breadcrumbs|captchakey|comments|content-rules|contextnavigation|controlpanels|database|dropdown-menu|eea\.versions|form-data|form-data-export|genai-settings|geodata|geolocation|glossary_terms|groups|hcaptcha|header-settings|history|image-editor-settings|inherit|linkintegrity|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|plotly_settings|querystring|querystring-search|redirects|redirects-statistics|relations|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|types|upgrade|users|userschema|visualization|vocabularies|workflow|workflow\.progress|zotero))|POST (content|@(addons|aliases|bookmark|captchaverify|comments|connector-data|content-rules|controlpanels|copy|email-notification|groups|image-alt|image-metadata|image-metadata-regenerate|lock|login|login-authomatic|login-oidc|login-renew|logout|move|querystring-search|redirects|redirects-import|relations|remove-background|sharing|submit-form|taxonomy|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|taxonomy|transactions|types|users|workingcopy))|PUT @(bookmark|types)|DELETE (content|@(aliases|bookmark|comments|content-rules|controlpanels|form-data-clear|groups|lock|redirects|relations|taxonomy|translations|users|workingcopy)))$") {
         set req.http.x-plone-waf = "api-method attack-generic CWE-749";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -758,7 +783,7 @@ sub plone_block_api {
         set req.http.x-plone-anonymous = "1";
     }
     if (req.http.x-plone-anonymous &&
-        req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|breadcrumbs|comments|contextnavigation|dropdown-menu|glossary_terms|hcaptcha|inherit|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|search|secondary-menu|site|social-links|subfooter|tooltip_terms|userschema|vocabularies))|POST @(comments|email-notification|login|login-authomatic|login-oidc|querystring-search|submit-form|users|validate-email-address))$") {
+        req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|banner|breadcrumbs|captchakey|comments|contextnavigation|dropdown-menu|eea\.versions|genai-settings|glossary_terms|hcaptcha|header-settings|inherit|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|search|secondary-menu|site|social-links|subfooter|tooltip_terms|userschema|visualization|vocabularies))|POST @(captchaverify|comments|connector-data|email-notification|login|login-authomatic|login-oidc|querystring-search|submit-form|users|validate-email-address))$") {
         set req.http.x-plone-waf = "api-anonymous CWE-306 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -857,6 +882,23 @@ sub plone_block_api_query {
             req.http.x-plone-query ~ "&publicUrl(=|&|$).*&publicUrl(=|&|$)") {
             set req.http.x-plone-waf = "api-query CWE-20";
         }
+    } elseif (req.http.x-plone-api ~ "^GET @banner$") {
+        # eea.banner: development, from a development build of Volto.
+        if (req.http.x-plone-query ~ "&(?!development(=|&|$))[^&]" ||
+            req.http.x-plone-query ~ "&development(=|&|$).*&development(=|&|$)" ||
+            req.http.x-plone-query ~ "&development=(?!(true|false|1|0)?(&|$))") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-api ~ "^GET @redirects(-statistics)?$") {
+        # eea.api.redirector: what is typed in the search box (q, not
+        # encoded, as for @aliases), the batch, and where to search.
+        if ((req.http.x-plone-api ~ " @redirects$" &&
+             req.http.x-plone-query ~ "&(?!(q|b_size|b_start|search_scope)(=|&|$))[^&]") ||
+            (req.http.x-plone-api ~ " @redirects-statistics$" &&
+             req.http.x-plone-query ~ "&(?!q(=|&|$))[^&]") ||
+            req.http.x-plone-query ~ "&search_scope=(?!(old_url|new_url|both)(&|$))") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
     } elseif (req.http.x-plone-api ~ "^GET @bookmarks?$") {
         # collective.bookmarks: the group, and the page (uid) of one
         # bookmark; each once, as a list is a server error.  Not owner:
@@ -923,12 +965,13 @@ sub plone_block_api_query {
 }
 
 # The body of a call of plone_block_api, from its headers: JSON, or a CSV
-# file for @aliases (protocol enforcement: Zope reads a form, plone.restapi
-# reads JSON, CWE-436), and its size (CWE-770).  Editors upload in content,
-# users (portrait), the control panels (site logo), types and aliases, and a
-# taxonomy comes with all its terms and translations (@taxonomy), and an
-# image to remove its background from (@remove-background): there
-# the body limit of plone_block_junk_body, and so in a copy or move of many
+# file for @aliases and @redirects-import (protocol enforcement: Zope reads
+# a form, plone.restapi reads JSON, CWE-436), and its size (CWE-770).
+# Editors upload in content, users (portrait), the control panels (site
+# logo), types, aliases and redirects; a taxonomy comes with all its terms
+# and translations (@taxonomy), and an image with its background to remove
+# (@remove-background) or to describe (@image-metadata): there the body
+# limit of plone_block_junk_body, and so in a copy or move of many
 # items (a path each).  A form of the form block too, also from a visitor:
 # its attachments come as base64.  Everything else, and anything else a
 # visitor sends, is at most 64 KB.
@@ -952,7 +995,7 @@ sub plone_block_api_body {
         return;
     }
     if (req.http.Content-Type !~ "(?i)^\s*application/json\s*(;|$)" &&
-        !(req.http.x-plone-api ~ " @aliases$" &&
+        !(req.http.x-plone-api ~ " @(aliases|redirects-import)$" &&
           req.http.Content-Type ~ "(?i)^\s*multipart/form-data\s*(;|$)")) {
         set req.http.x-plone-waf = "api-content-type attack-protocol CWE-436";
         unset req.http.x-plone-api;
@@ -962,7 +1005,7 @@ sub plone_block_api_body {
     }
     if (req.http.x-plone-api !~ "^POST @submit-form$" &&
         (req.http.x-plone-anonymous ||
-         req.http.x-plone-api !~ "^(POST|PATCH) (content|@(users|controlpanels|aliases|taxonomy))$|^POST @(copy|move|remove-background)$|^(PUT|PATCH) @types$") &&
+         req.http.x-plone-api !~ "^(POST|PATCH) (content|@(users|controlpanels|aliases|taxonomy))$|^POST @(copy|move|remove-background|image-metadata|image-metadata-regenerate|redirects-import)$|^(PUT|PATCH) @types$") &&
         (std.integer(req.http.Content-Length, 0) > 65536 ||
          (req.http.Transfer-Encoding && !std.cache_req_body(64KB)))) {
         set req.http.x-plone-waf = "api-body-size attack-protocol CWE-770";
@@ -988,6 +1031,10 @@ sub plone_block_api_body {
         set req.http.x-plone-api-keys = "submit-form";
     } elseif (req.http.x-plone-api ~ "^POST @validate-email-address$") {
         set req.http.x-plone-api-keys = "validate-email-address";
+    } elseif (req.http.x-plone-api ~ "^POST @captchaverify$") {
+        set req.http.x-plone-api-keys = "captchaverify";
+    } elseif (req.http.x-plone-api ~ "^POST @connector-data$") {
+        set req.http.x-plone-api-keys = "connector-data";
     } elseif (req.http.x-plone-api ~ "^POST @remove-background$") {
         set req.http.x-plone-api-keys = "remove-background";
     } elseif (req.http.x-plone-api ~ "^(PUT|POST|DELETE) @bookmark$") {
