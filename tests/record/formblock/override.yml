@@ -1,0 +1,13 @@
+# Added by `make record-formblock` after ../override.yml: Volto with
+# volto-form-block (Dockerfile here), Plone with collective.volto.formsupport.
+# Paths are relative to example/volto.
+services:
+  frontend:
+    image: plone-varnish-record-formblock-frontend
+    build: ../../tests/record/formblock
+
+  backend:
+    environment:
+      ADDONS: collective.volto.formsupport==3.3.3 collective.volto.otp==1.1.0
+      # Installed when the site is made, at the first start.
+      PROFILES: collective.volto.formsupport:default

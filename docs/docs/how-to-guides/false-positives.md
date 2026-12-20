@@ -59,9 +59,11 @@ another client, by its name with `api:` before it.  It then takes every
 method, also without a token:
 
 ```
-^api:@submit-form$ -> allow
 ^api:@tus-upload$ -> allow
 ```
+
+The form block (volto-form-block with collective.volto.formsupport) needs
+no line: its endpoints are open by default.
 
 A site that logs in with SSO (volto-authomatic, with pas.plugins.authomatic or
 pas.plugins.oidc) allows the endpoints of its plugin:

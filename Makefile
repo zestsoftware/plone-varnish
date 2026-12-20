@@ -9,7 +9,7 @@ matomoaitracker_vcl = curl -fsSL https://files.pythonhosted.org/packages/source/
 CSP_REPORTING_VERSION := $(shell sed -n 's/^ARG CSP_REPORTING_VERSION=//p' Dockerfile)
 csp_reporting_vcl = curl -fsSL https://raw.githubusercontent.com/zestsoftware/plone-csp-reporting/$(1)/vcl/csp-reporting.vcl
 
-.PHONY: build test record drive-classic release update-matomoaitracker check-matomoaitracker update-csp-reporting check-csp-reporting
+.PHONY: build test record record-formblock drive-classic release update-matomoaitracker check-matomoaitracker update-csp-reporting check-csp-reporting
 
 build:
 	docker build -t $(IMAGE) .
@@ -43,6 +43,25 @@ record:
 	node tests/record/drive.js && \
 	python3 tests/record/gen_vtc.py tests/record/out/requests.jsonl tests/record/out/steps.jsonl tests/volto_traffic.vtc || status=$$?; \
 	$(RECORD_COMPOSE) down -v; \
+	exit $$status
+
+# tests/formblock_traffic.vtc: the same, for volto-form-block with
+# collective.volto.formsupport (tests/record/formblock).
+RECORD_FORMBLOCK_COMPOSE = $(RECORD_COMPOSE) -f tests/record/formblock/override.yml
+record-formblock:
+	cd tests/record && npm install --no-audit --no-fund --silent && npx playwright install chromium
+	python3 tests/record/prepare.py
+	$(RECORD_FORMBLOCK_COMPOSE) up -d --build
+	status=0; \
+	for i in $$(seq 1 60); do \
+		curl -fs -o /dev/null http://plone.localhost:8090/ && \
+		curl -fs -o /dev/null -H 'Accept: application/json' http://plone.localhost:8090/++api++/ && break; \
+		sleep 5; \
+	done; \
+	sleep 10; \
+	node tests/record/drive_formblock.js && \
+	python3 tests/record/gen_vtc.py tests/record/out/requests.jsonl tests/record/out/steps.jsonl tests/formblock_traffic.vtc formblock_calls || status=$$?; \
+	$(RECORD_FORMBLOCK_COMPOSE) down -v; \
 	exit $$status
 
 # Classic UI in Chromium through the rules of example/classic: every step of

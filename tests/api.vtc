@@ -335,6 +335,23 @@ client c1 {
     txreq -req POST -url "/++api++/@email-notification" -hdr "Content-Type: application/json" -body {{"from": "a@example.org", "message": "b", "to": "c@example.org"}}
     rxresp
     expect resp.status == 400
+    # A contact form with hCaptcha: its public key, and the token along with
+    # the form.
+    txreq -url "/++api++/@hcaptcha"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@hcaptcha?x=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@hcaptcha" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req POST -url "/++api++/@email-notification" -hdr "Content-Type: application/json" -body {{"from": "a@example.org", "message": "b", "name": "c", "subject": "d", "captcha": "P1_eyJ0eXAiOiJKV1Qi.x-y_z"}}
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@email-notification" -hdr "Content-Type: application/json" -body {{"from": "a@example.org", "message": "b", "captcha": {"token": "x"}}}
+    rxresp
+    expect resp.status == 400
     txreq -req POST -url "/++api++/@users/x/reset-password" -hdr "Content-Type: application/json" -body {{"reset_token": "x", "new_password": "y"}}
     rxresp
     expect resp.status == 200

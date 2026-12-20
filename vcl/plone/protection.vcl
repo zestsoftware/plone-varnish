@@ -517,7 +517,8 @@ sub plone_block_junk_json {
     }
     # Mass assignment (CWE-915): the calls that a visitor makes and whose
     # body Volto fixes (plone_block_api_body) take an object with only its
-    # keys, and only text, numbers, true, false or null as values.
+    # keys, and only text, numbers, true, false or null as values (the form
+    # block: any value).
     elseif (req.http.x-plone-api-keys == "login") {
         if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:login|password)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:login|password)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
             set req.http.x-plone-waf = "api-body-keys CWE-915";
@@ -532,11 +533,28 @@ sub plone_block_junk_json {
             set req.http.x-plone-waf = "api-body-keys CWE-915";
         }
     } elseif (req.http.x-plone-api-keys == "email-notification") {
-        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:from|message|name|subject)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:from|message|name|subject)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
+        # The contact form; captcha is the token of a contact form with
+        # hCaptcha (@hcaptcha), which a site checks in Plone.
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:captcha|from|message|name|subject)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:captcha|from|message|name|subject)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
             set req.http.x-plone-waf = "api-body-keys CWE-915";
         }
     } elseif (req.http.x-plone-api-keys == "comments") {
         if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:text)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:text)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
+    } elseif (req.http.x-plone-api-keys == "submit-form") {
+        # The form block: only the keys of volto-form-block at the top, as
+        # collective.volto.formsupport also reads "from" and "subject" from
+        # there for its mail.  Their values are arrays and objects (the
+        # fields, the attachments, the captcha): any JSON, read with a
+        # subroutine (v) for a value.  Not only for a visitor: Plone takes
+        # a forged token for one, and lets it send the form.
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:block_id|data|attachments|captcha)\x22\s*+:(?&v)(?:,\s*+\x22(?:block_id|data|attachments|captcha)\x22\s*+:(?&v))*+)?\}\s*+\z(?(DEFINE)(?<v>\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+|\[\s*+(?:(?&v)(?:,(?&v))*+)?\]|\{\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v)(?:,\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v))*+)?\})\s*+))") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
+    } elseif (req.http.x-plone-api-keys == "validate-email-address") {
+        # Mails a code to the address in "email" (collective.volto.otp).
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:email|uid)\x22\s*+:\s*+\x22(?:[^\x22\\]++|\\.)*+\x22(?:\s*+,\s*+\x22(?:email|uid)\x22\s*+:\s*+\x22(?:[^\x22\\]++|\\.)*+\x22)*+)?\s*+\}\s*+\z") != 1) {
             set req.http.x-plone-waf = "api-body-keys CWE-915";
         }
     } elseif (req.http.x-plone-api-keys == "querystring-search-visitor" &&
@@ -561,7 +579,9 @@ sub plone_block_junk_json {
 # The REST API of Plone (plone.restapi), a positive security model: only
 # the endpoints and methods that Volto uses, and without a token or login
 # cookie only those that a visitor uses.  Recorded from Volto 19 and
-# Plone 6.2: tests/record/volto_calls.md.
+# Plone 6.2: tests/record/volto_calls.md.  Also those of the form block
+# (volto-form-block with collective.volto.formsupport): on a site without
+# it, Plone answers them with a 404.
 #
 # An API request, as plone.rest sees it: /++api++ in the path, or JSON in
 # Accept.  Its endpoint is the first name in the path with one @ (@search,
@@ -571,7 +591,7 @@ sub plone_block_junk_json {
 # A site with an add-on that has endpoints of its own, or with another
 # client of the API, allows them by name in the allow list:
 #
-#     ^api:@submit-form$ -> allow
+#     ^api:@tus-upload$ -> allow
 #
 # This keeps requests from Plone that it would refuse; its permissions still
 # decide.  The token is not checked, only that there is one: a forged one
@@ -636,8 +656,13 @@ sub plone_block_api {
     }
     # Forced browsing (CWE-425): an endpoint that Volto doesn't use.  Those
     # of the ZMI and Plone's tools in the API (@system, @database,
-    # @transactions) are used by Volto's control panels.
-    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|email-notification|groups|history|linkintegrity|lock|login|login-renew|logout|move|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|system|transactions|translation-locator|translations|types|upgrade|users|userschema|vocabularies|workflow|workingcopy))$") {
+    # @transactions) are used by Volto's control panels.  The form block:
+    # @submit-form, @validate-email-address (collective.volto.otp) and the
+    # stored data (@form-data, @form-data-export, @form-data-clear).
+    # @hcaptcha: a site's own service with the public key of hCaptcha (from
+    # the settings of plone.formwidget.hcaptcha), for a contact form with a
+    # captcha, which sends its token along to @email-notification (captcha).
+    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|email-notification|form-data|form-data-clear|form-data-export|groups|hcaptcha|history|linkintegrity|lock|login|login-renew|logout|move|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|submit-form|system|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|vocabularies|workflow|workingcopy))$") {
         set req.http.x-plone-waf = "api-endpoint CWE-425 CAPEC-87 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -646,7 +671,7 @@ sub plone_block_api {
     # Method enforcement (allowlist of methods per endpoint, CWE-749).
     # HEAD is a GET; OPTIONS is the preflight of CORS, for every endpoint.
     set req.http.x-plone-api = regsub(req.method, "^HEAD$", "GET") + " " + req.http.x-plone-api;
-    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|groups|history|linkintegrity|login|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|system|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-renew|logout|move|querystring-search|relations|sharing|translations|upgrade|users|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|transactions|types|users|workingcopy))|PUT @types|DELETE (content|@(aliases|comments|content-rules|controlpanels|groups|lock|relations|translations|users|workingcopy)))$") {
+    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|form-data|form-data-export|groups|hcaptcha|history|linkintegrity|login|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|system|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-renew|logout|move|querystring-search|relations|sharing|submit-form|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|transactions|types|users|workingcopy))|PUT @types|DELETE (content|@(aliases|comments|content-rules|controlpanels|form-data-clear|groups|lock|relations|translations|users|workingcopy)))$") {
         set req.http.x-plone-waf = "api-method attack-generic CWE-749";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -662,7 +687,7 @@ sub plone_block_api {
         set req.http.x-plone-anonymous = "1";
     }
     if (req.http.x-plone-anonymous &&
-        req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|breadcrumbs|comments|contextnavigation|login|navigation|navroot|querystring|querystring-search|search|site|userschema|vocabularies))|POST @(comments|email-notification|login|querystring-search|users))$") {
+        req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|breadcrumbs|comments|contextnavigation|hcaptcha|login|navigation|navroot|querystring|querystring-search|search|site|userschema|vocabularies))|POST @(comments|email-notification|login|querystring-search|submit-form|users|validate-email-address))$") {
         set req.http.x-plone-waf = "api-anonymous CWE-306 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -740,6 +765,10 @@ sub plone_block_api_query {
         if (req.http.x-plone-query ~ "&(?!(target_language|uids|path|query)(=|&|$))[^&]") {
             set req.http.x-plone-waf = "api-query CWE-20";
         }
+    } elseif (req.http.x-plone-api ~ "^GET @form-data(-export)?$") {
+        if (req.http.x-plone-query ~ "&(?!block_id(=|&|$))[^&]") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
     } elseif (req.http.x-plone-query ~ "&[^&]") {
         # The others have no parameters, and so has every POST, PUT, PATCH
         # and DELETE.
@@ -790,8 +819,9 @@ sub plone_block_api_query {
 # reads JSON, CWE-436), and its size (CWE-770).  Editors upload in content,
 # users (portrait), the control panels (site logo), types and aliases: there
 # the body limit of plone_block_junk_body, and so in a copy or move of many
-# items (a path each).  Everything else, and anything a visitor sends, is at
-# most 64 KB.
+# items (a path each).  A form of the form block too, also from a visitor:
+# its attachments come as base64.  Everything else, and anything else a
+# visitor sends, is at most 64 KB.
 # The JSON keys of the calls that a visitor makes and whose body Volto fixes
 # are checked in plone_block_junk_json (x-plone-api-keys).
 sub plone_block_api_body {
@@ -820,7 +850,8 @@ sub plone_block_api_body {
         call plone_waf_log;
         return (synth(415, "Unsupported Media Type"));
     }
-    if ((req.http.x-plone-anonymous ||
+    if (req.http.x-plone-api !~ "^POST @submit-form$" &&
+        (req.http.x-plone-anonymous ||
          req.http.x-plone-api !~ "^(POST|PATCH) (content|@(users|controlpanels|aliases))$|^POST @(copy|move)$|^(PUT|PATCH) @types$") &&
         (std.integer(req.http.Content-Length, 0) > 65536 ||
          (req.http.Transfer-Encoding && !std.cache_req_body(64KB)))) {
@@ -839,6 +870,10 @@ sub plone_block_api_body {
         set req.http.x-plone-api-keys = "email-notification";
     } elseif (req.http.x-plone-api ~ "^(POST|PATCH) @comments$") {
         set req.http.x-plone-api-keys = "comments";
+    } elseif (req.http.x-plone-api ~ "^POST @submit-form$") {
+        set req.http.x-plone-api-keys = "submit-form";
+    } elseif (req.http.x-plone-api ~ "^POST @validate-email-address$") {
+        set req.http.x-plone-api-keys = "validate-email-address";
     } elseif (req.http.x-plone-api ~ "^POST @querystring-search$") {
         set req.http.x-plone-api-keys = "querystring-search";
         if (req.http.x-plone-anonymous) {
@@ -1270,8 +1305,10 @@ sub plone_ratelimit {
         # counted.
         set req.http.x-plone-waf = "ratelimit-login CWE-307 OAT-008";
     } elseif (req.method == "POST" && !req.http.x-plone-nomail &&
-              req.http.x-plone-rl ~ "^[^?]*/(@|%40)(email-notification|users/[^/?]+/reset-password)(\?|$)") {
-        # A password change has a body, and sends no mail.
+              req.http.x-plone-rl ~ "^[^?]*/(@|%40)(email-notification|submit-form|validate-email-address|users/[^/?]+/reset-password)(\?|$)") {
+        # A password change has a body, and sends no mail.  The form block
+        # mails a form, and a code to any address typed in
+        # (@validate-email-address).
         if (vsthrottle.is_denied("mail:" + req.http.x-client-key, 20, 1h)) {
             set req.http.x-plone-waf = "ratelimit-mail CWE-799 OAT-017";
         }

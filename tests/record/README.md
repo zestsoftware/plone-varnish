@@ -32,6 +32,7 @@ somewhere else.
 | `gen_vtc.py` | Writes the test: each call once for each form (content type, JSON keys, query parameters, anonymous or logged in), then of the other requests the first one for each Referer and every Range request.  Cookies, tokens and passwords are replaced, file data over 4 KB is shortened.  Fails when a call is missing or the recording has an API request that is not in `volto_calls.py`. |
 | `volto_calls.md` | Written by `gen_vtc.py`: the forms per call, what the rules may allow. |
 | `drive_classic.js` | Classic UI through the rules: see below. |
+| `formblock/`, `formblock_calls.py`, `drive_formblock.js`, `formblock_calls.md` | The same for the form block: see below. |
 
 The steps upload in every place Volto has: the add form of Image and File,
 Upload and a drop in Contents, the Image block, an image pasted in text, the
@@ -58,6 +59,30 @@ Some calls need care:
   links, as `page.goto` would hide its calls.  Default Volto has no link to
   `/register`; `anonymous` opens it and the password reset.
 - Multilingual goes last: after it, Volto moves everything under `/en`.
+
+## The form block
+
+```sh
+make record-formblock
+```
+
+That records volto-form-block with collective.volto.formsupport, which
+`plone_block_api` allows by default, into `tests/formblock_traffic.vtc` and
+`formblock_calls.md`: the same stack as `make record`, with a Volto built
+with volto-form-block (`formblock/Dockerfile`, takes a few minutes) and
+the add-ons installed in Plone (`formblock/override.yml`).
+`drive_formblock.js` makes a page with two forms through the REST API,
+sends them as a visitor (one with a list of choices and a file, one with
+a code by mail), and as the editor gets the stored data, exports and
+clears it: every call of `formblock_calls.py`.  The editor's calls are
+volto-form-block's actions, dispatched to Volto's store: the edit form of
+the block fails on Volto 19, as volto-subblocks 2.1.1 asks for the lazy
+lib `reactDnd`, which Volto 19 no longer has.  The test has only those
+calls; those of Volto itself are in `volto_traffic.vtc`.  Without a mail
+server Plone answers the code and the form with it with an error, and the
+made-up code is wrong: only the form of the request matters.  The
+versions are in `formblock_calls.py`, `formblock/Dockerfile` and
+`formblock/override.yml`: record again after an upgrade.
 
 ## Classic UI
 

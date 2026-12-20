@@ -1,0 +1,1 @@
+`GET @hcaptcha` is open for visitors, and the contact form (`@email-notification`) may send a `captcha` key: a contact form with hCaptcha asks Plone for the public key there and sends the token along, for Plone to check. Before, these got a 404 (`waf:api-endpoint`) and a 400 (`waf:api-body-keys`).

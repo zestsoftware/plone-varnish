@@ -1015,7 +1015,8 @@ const steps = {
   },
 };
 
-(async () => {
+// Runs the steps (those named in argv, or all), logged in as admin.
+async function run(steps) {
   const want = process.argv.slice(2);
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
@@ -1036,4 +1037,9 @@ const steps = {
     console.log(`${ok ? 'ok  ' : 'fail'} ${name}`);
   }
   await browser.close();
-})();
+}
+
+// drive_formblock.js uses the helpers.
+module.exports = { BASE, OUT, F, login, save, addPage, typeText, dispatch, run };
+
+if (require.main === module) run(steps);
