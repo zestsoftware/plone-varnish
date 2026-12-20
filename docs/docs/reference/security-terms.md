@@ -95,7 +95,8 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `api-anonymous` | Attack surface reduction: the REST API without a token or login cookie, except what a visitor uses (also an endpoint in the allow list with `allow-token`) | | CWE-306 | OAT-014 Vulnerability Scanning |
 | `ratelimit` | Rate limiting per client IP address | | CWE-770 | OAT-015 Denial of Service |
 | `ratelimit-login` | Rate limiting of logging in: the REST API, the login forms, failed HTTP Basic authentication | | CWE-307 | OAT-008 Credential Stuffing |
-| `ratelimit-mail` | Rate limiting of the contact form, password resets (not a password change) and the form block | | CWE-799 | OAT-017 Spamming |
+| `ratelimit-mail` | Rate limiting of the contact form, password resets (not a password change) and the codes by mail of the form block | | CWE-799 | OAT-017 Spamming |
+| `ratelimit-form` | Rate limiting of the forms of the form block | | CWE-799 | OAT-017 Spamming |
 | `ratelimit-users` | Rate limiting of registering | | CWE-799 | OAT-019 Account Creation |
 | `ratelimit-comments` | Rate limiting of comments | | CWE-799 | OAT-017 Spamming |
 | `ratelimit-search` | Rate limiting of full-text search by visitors, in `@search` and `@querystring-search` | | CWE-770 | OAT-015 Denial of Service |

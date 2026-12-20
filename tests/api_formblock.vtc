@@ -178,7 +178,9 @@ client c2 {
 
 logexpect l1 -wait
 
-# Both send mail: the limit of the contact form and password resets.
+# A code by mail counts for the limit of the contact form and password
+# resets, 20 an hour; a form has its own, 60 an hour, for a registration
+# from one office or school.
 varnish v2 -arg "-p vcc_feature=-err_unref" -vcl {
     backend default none;
     include "plone/client.vcl";
@@ -200,24 +202,28 @@ varnish v2 -arg "-p vcc_feature=-err_unref" -vcl {
 
 logexpect l2 -v v2 -g request -q "RespStatus == 429" {
     expect * * VCL_Log {^waf:ratelimit-mail$}
-    expect * * VCL_Log {^waf:ratelimit-mail$}
+    expect * * VCL_Log {^waf:ratelimit-form$}
 } -start
 
 client c3 -connect ${v2_sock} {
-    loop 20 {
+    loop 19 {
+        txreq -req POST -url "/++api++/form/@validate-email-address" -hdr "X-Forwarded-For: 192.0.2.40"
+        rxresp
+        expect resp.status == 204
+    }
+    txreq -req POST -url "/++api++/@email-notification" -hdr "X-Forwarded-For: 192.0.2.40"
+    rxresp
+    expect resp.status == 204
+    txreq -req POST -url "/++api++/form/@validate-email-address" -hdr "X-Forwarded-For: 192.0.2.40"
+    rxresp
+    expect resp.status == 429
+    # The mail limit used up: forms still go.
+    loop 60 {
         txreq -req POST -url "/++api++/form/@submit-form" -hdr "X-Forwarded-For: 192.0.2.40"
         rxresp
         expect resp.status == 204
     }
-    txreq -req POST -url "/++api++/form/@validate-email-address" -hdr "X-Forwarded-For: 192.0.2.40"
-    rxresp
-    expect resp.status == 429
-    loop 20 {
-        txreq -req POST -url "/++api++/form/@validate-email-address" -hdr "X-Forwarded-For: 192.0.2.41"
-        rxresp
-        expect resp.status == 204
-    }
-    txreq -req POST -url "/++api++/form/@submit-form" -hdr "X-Forwarded-For: 192.0.2.41"
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "X-Forwarded-For: 192.0.2.40"
     rxresp
     expect resp.status == 429
 } -run

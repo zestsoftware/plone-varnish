@@ -276,6 +276,14 @@ sub plone_deliver {
     unset resp.http.x-plone-host;
     unset resp.http.x-plone-volto;
     unset resp.http.X-Powered-By;
+    # The root of Volto varies on the language cookie, in this cache by
+    # x-plone-language (volto.vcl), which a browser or a cache after this one
+    # never sends: for them it varies on Cookie.
+    if (resp.http.Vary ~ "(?i)(^|,)\s*cookie\s*(,|$)") {
+        set resp.http.Vary = regsub(resp.http.Vary, "(?i)\s*,\s*x-plone-language\b|\bx-plone-language\s*(,\s*)?", "");
+    } elseif (resp.http.Vary ~ "(?i)\bx-plone-language\b") {
+        set resp.http.Vary = regsub(resp.http.Vary, "(?i)\bx-plone-language\b", "Cookie");
+    }
     # s-maxage is for this cache: proxies and CDNs after it must not keep the
     # page that long, or a purge would not reach them.
     if (resp.http.Cache-Control ~ "s-maxage") {

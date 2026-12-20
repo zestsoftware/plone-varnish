@@ -47,11 +47,12 @@ sub plone_volto_recv {
 
     # Multilingual sites: the root redirects to a language folder, chosen by
     # the I18N_LANGUAGE cookie only (Volto ignores Accept-Language).  The
-    # redirect is cached once for each value of the cookie: x-plone-language
-    # holds the value, the cached response varies on it
-    # (plone_volto_backend_response), and plone_recv does not pass the
-    # request for this cookie.  Volto still gets the cookie.  Any other value
-    # (twice, not a language) is passed, as before.
+    # redirect is cached once for each language of the site: x-plone-language
+    # holds the value of the cookie, the cached response varies on it, only
+    # the redirect to that language is kept (plone_volto_backend_response),
+    # and plone_recv does not pass the request for this cookie.  Volto still
+    # gets the cookie.  Any other value (twice, not a language) is passed, as
+    # before.
     unset req.http.x-plone-language;
     if (req.url == "/" && req.http.Cookie ~ "(^|;\s*)I18N_LANGUAGE=" &&
         req.http.Cookie !~ "I18N_LANGUAGE=.*I18N_LANGUAGE=") {
@@ -81,6 +82,40 @@ sub plone_volto_recv {
 }
 
 sub plone_volto_backend_response {
+    # The root depends on the language cookie (plone_volto_recv), also when it
+    # was fetched without one: a visitor without the cookie gets its own
+    # cached response.  plone_deliver shows it as Vary: Cookie.
+    if (bereq.url == "/") {
+        if (beresp.http.Vary) {
+            set beresp.http.Vary = beresp.http.Vary + ", X-Plone-Language";
+        } else {
+            set beresp.http.Vary = "X-Plone-Language";
+        }
+    }
+
+    # The root with a language cookie is only cached as the redirect to the
+    # folder of that language (/nl for I18N_LANGUAGE=nl).  Anything else,
+    # such as the redirect for a cookie that is not a language of the site,
+    # or the page of a site that is not multilingual, is not kept, as before
+    # the cookie got a cached copy: one for each value (any xx or xx-yy)
+    # would make a long list of variants of /, which Varnish walks for every
+    # visitor of the home page.  Returns: plone_backend_response doesn't run
+    # for it.  An error goes on to plone_backend_response, which may serve
+    # the stale page.
+    if (bereq.url == "/" && bereq.http.x-plone-language &&
+        !bereq.uncacheable && beresp.status < 500) {
+        set beresp.http.x-plone-language = bereq.http.x-plone-language + " " + beresp.http.Location;
+        if (beresp.status != 302 ||
+            beresp.http.x-plone-language !~ "^([a-z-]+) (https?://[^/]+)?/\1/?$") {
+            unset beresp.http.x-plone-language;
+            set beresp.http.X-Cacheable = "NO - not the language of the cookie";
+            set beresp.uncacheable = true;
+            set beresp.ttl = 0s;
+            return (deliver);
+        }
+        unset beresp.http.x-plone-language;
+    }
+
     # Multilingual sites: Volto sets I18N_LANGUAGE on a page in a language
     # folder to the language of that page.  For anonymous visitors that cookie
     # is removed, so the page can be cached; Volto sets it again in the
@@ -94,17 +129,6 @@ sub plone_volto_backend_response {
         !bereq.http.Authorization &&
         bereq.http.Cookie !~ "(^|;\s*)(__ac(_[a-z]+)?|_ZopeId|auth_token)=") {
         header.remove(beresp.http.Set-Cookie, "^I18N_LANGUAGE=");
-    }
-
-    # The root depends on the language cookie (plone_volto_recv), also when it
-    # was fetched without one: a visitor without the cookie gets its own
-    # cached response.
-    if (bereq.url == "/") {
-        if (beresp.http.Vary) {
-            set beresp.http.Vary = beresp.http.Vary + ", X-Plone-Language";
-        } else {
-            set beresp.http.Vary = "X-Plone-Language";
-        }
     }
 
     # The pages that Volto renders on the server have no Cache-Control.  For

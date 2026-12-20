@@ -15,6 +15,93 @@ A pre-release, such as `2.0.0b1`, is only published under its own version,
 to try on a test server: `:2` and `:2.0` follow with the final release.
 
 
+## 2.0.2, 2026-12-20
+
+**Summary:** add-ons that call endpoints of their own in the REST API work
+without lines in the allow list: the form block, single sign-on in Volto and
+Classic UI, and add-ons such as collective.taxonomy, collective.glossary,
+collective.bookmarks and those of the EEA. The allow list can limit an
+endpoint to its methods, and to editors. On a multilingual Volto site, the
+redirect of the home page to a language comes from the cache.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:2.0.2`, also `:2.0` and `:2`
+
+### Before you update
+
+- **Does your allow list have a line for an endpoint that is now open by
+  default?** Remove it. Such a line turns off every check on the endpoint,
+  also that only editors may call it. This is the case for the lines for
+  single sign-on that 2.0.0b2 asked for (`^api:@login-authomatic$`,
+  `^api:@login-oidc$`, `^api:@logout-oidc$`), for the form block
+  (`^api:@submit-form$`), and for the endpoints of the add-ons in the
+  [list of add-ons](https://zestsoftware.github.io/plone-varnish/reference/protection.html#protection-addons).
+- **Does your Volto site have the form block?** If you opened
+  `@submit-form` in the allow list before, forms had no limit. Now one
+  address can send 60 forms an hour, and ask 20 codes by mail an hour
+  (`@validate-email-address`, counted with the contact form and password
+  resets).
+- **Does your allow list open an endpoint that only editors use?** Nothing
+  changes, but you can now require a token for it, and name its methods:
+  `^api:@my-endpoint$ -> allow-token:GET,POST`. See
+  [Allow what is blocked by mistake](https://zestsoftware.github.io/plone-varnish/how-to-guides/false-positives.html).
+
+### New
+
+- **The endpoints of add-ons are open by default,** as their Volto add-on or
+  their JavaScript calls them, with checks on their methods, their query and
+  their body: the form block (volto-form-block with
+  collective.volto.formsupport), single sign-on in Volto (volto-authomatic),
+  `@inherit` of plone.restapi, collective.taxonomy, collective.glossary,
+  RedTurtle's menus, social links and subfooter, collective.bookmarks,
+  collective.bbcodesnippets, collective.imageeditor, the add-ons of the EEA,
+  and `@hcaptcha` for a contact form with a captcha. Before, they got a 404.
+- **Single sign-on in Classic UI works** (pas.plugins.oidc, wcs.samlauth):
+  the views on its plugin in `acl_users`, with the method they are called
+  with. The rest of `acl_users` stays blocked.
+- **The allow list can limit an endpoint** to the methods it needs
+  (`allow:POST,PATCH`), and to editors (`allow-token`).
+- **Multilingual Volto sites:** the redirect of the home page to a language
+  folder comes from the cache, once for each language of the site.
+- **More scans of other software get a 404:** Citrix NetScaler, SonicWall,
+  the Exchange Control Panel and Druid.
+
+### Fixed
+
+- **Loading more results** with the address of the next page that Plone
+  gives (`batching.next`) got an error: Plone writes it in a form that was
+  refused.
+- **The limits on logging in and on searching** also count a password or a
+  search whose name is written with an encoded `:`.
+- **A page for when the site is unavailable** that is bigger than 96 KB,
+  such as one with its CSS, fonts and images in the page, gave an empty
+  error instead.
+
+### Documentation
+
+- The release notes of 1.2.3 and 2.0.0b1 say what a varnishncsa of your own
+  has to change, for the Matomo AI Tracker and for the log of the rate
+  limit.
+
+Details: [#52](https://github.com/zestsoftware/plone-varnish/issues/52),
+[#74](https://github.com/zestsoftware/plone-varnish/issues/74),
+[#75](https://github.com/zestsoftware/plone-varnish/issues/75),
+[#77](https://github.com/zestsoftware/plone-varnish/issues/77),
+[#81](https://github.com/zestsoftware/plone-varnish/issues/81),
+[#83](https://github.com/zestsoftware/plone-varnish/issues/83),
+[#84](https://github.com/zestsoftware/plone-varnish/issues/84),
+[#86](https://github.com/zestsoftware/plone-varnish/issues/86),
+[#87](https://github.com/zestsoftware/plone-varnish/issues/87),
+[#88](https://github.com/zestsoftware/plone-varnish/issues/88),
+[#89](https://github.com/zestsoftware/plone-varnish/issues/89),
+[#90](https://github.com/zestsoftware/plone-varnish/issues/90),
+[#91](https://github.com/zestsoftware/plone-varnish/issues/91),
+[#92](https://github.com/zestsoftware/plone-varnish/issues/92),
+[#93](https://github.com/zestsoftware/plone-varnish/issues/93),
+[#94](https://github.com/zestsoftware/plone-varnish/issues/94),
+[#95](https://github.com/zestsoftware/plone-varnish/issues/95),
+[#98](https://github.com/zestsoftware/plone-varnish/issues/98).
+
+
 ## 2.0.1, 2026-12-19
 
 **Summary:** Varnish can keep a Volto site readable while Plone or Volto

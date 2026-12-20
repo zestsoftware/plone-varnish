@@ -32,10 +32,6 @@ logexpect l1 -v v1 -g request {
     expect 0 = VCL_Log {^waf-cwe:CWE-915$}
 } -start
 
-logexpect l2 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.40' and RespStatus == 429" {
-    expect * * VCL_Log {^waf:ratelimit-login$}
-} -start
-
 client c1 {
     # pas.plugins.oidc: the URL of the provider, the login with what it sent
     # back, the logout (without a provider, Plone takes "oidc").
@@ -116,19 +112,20 @@ client c1 {
     expect resp.status == 405
 } -run
 
-# Logging in with single sign-on counts for the login limit, 10 a minute,
-# also with the provider and a slash after it.
+# Logging in with single sign-on doesn't count for the login limit: the
+# provider checks the password, and colleagues behind one address log in
+# there in the morning.
 client c2 {
-    loop 9 {
+    loop 12 {
         txreq -req POST -url "/++api++/@login-oidc/oidc/" -hdr "X-Forwarded-For: 192.0.2.40" -hdr "Content-Type: application/json" -body {{"qs":"?code=x"}}
         rxresp
         expect resp.status == 200
     }
-    loop 10 {
+    loop 12 {
         txreq -req POST -url "/++api++/@login-authomatic/github" -hdr "X-Forwarded-For: 192.0.2.40" -hdr "Content-Type: application/json" -body {{"qs":"?code=x"}}
         rxresp
+        expect resp.status == 200
     }
 } -run
 
 logexpect l1 -wait
-logexpect l2 -wait

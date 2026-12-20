@@ -68,6 +68,9 @@ myst:
     pas.plugins.oidc, and `sls`, `acs`, `slo`, `logout`, `metadata` and
     `require_login` of wcs.samlauth, each only with the method it is called
     with (`POST` for `acs` and `backchannel-logout`, `GET` for the others).
+    Not below Plone's own plugins for logging in (`credentials_*`,
+    `session`): `credentials_cookie_auth/login` logs in with the password in
+    the query string.
   - 405 for CONNECT, TRACE and TRACK, and for WebDAV: every method but GET,
     HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT and DELETE outside the
     REST API (`/++api++`, or a request with `Accept: application/json`).
@@ -228,12 +231,8 @@ myst:
   for every client, logged in or not (Plone treats a forged token as a
   visitor, so a cookie can't buy more; only the search limit is for clients
   without one), logged as `waf:ratelimit-<name>`:
-  - `login`: a password, 10 a minute: logging in through the REST API (also
-    with single sign-on, the POST of `@login-oidc` and `@login-authomatic`), a
-    login form of Classic UI (also as `++view++login`), the return from
-    single sign-on in Classic UI (`GET` of `callback` and `POST` of `acs`
-    below `acl_users`; not `backchannel-logout`, which the provider sends
-    from one address for all users), `__ac_password` in
+  - `login`: a password, 10 a minute: logging in through the REST API, a
+    login form of Classic UI (also as `++view++login`), `__ac_password` in
     the query string or a form of any page, and a JSON body with a login and
     a password anywhere (the JWT login of plone.restapi reads it; a JSON body
     on any path is read for that, up to the limit of the body, also of a
@@ -242,11 +241,15 @@ myst:
     answers 401.  On a public page Plone answers a wrong Basic password with
     the page, as to a visitor, so those guesses only count for the general
     limit; and a script with the right password that gets ten 401s (pages it
-    may not see) counts as failing too;
+    may not see) counts as failing too.  Not single sign-on (the POST of
+    `@login-oidc` and `@login-authomatic`, the return to `callback` or `acs`
+    below `acl_users`): the provider checks the password, and colleagues
+    behind one address log in there at the start of the day;
   - `mail`: the contact form, password resets (not a password change),
-    and forms of the form block and their codes by mail
-    (`@validate-email-address` mails one to any address typed in), 20 an
-    hour together;
+    and the codes by mail of the form block (`@validate-email-address`
+    mails one to any address typed in), 20 an hour together;
+  - `form`: forms of the form block (`@submit-form`), 60 an hour, for a
+    registration from one office or school;
   - `users`: registering and adding users, 20 an hour;
   - `comments`: posting comments, 60 an hour;
   - `search`: a full-text search (`@search`, also with a converter, or a
