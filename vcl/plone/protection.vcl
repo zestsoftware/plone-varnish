@@ -92,7 +92,9 @@ sub plone_block_junk {
     }
     # Set by the rules only: for plone_waf_log, for plone_ratelimit
     # (x-plone-fts, x-plone-login, x-plone-nomail), and by plone_groups_hit before a restart
-    # (x-plone-fresh, cache-groups.vcl).
+    # (x-plone-fresh, cache-groups.vcl), and by plone_volto_recv
+    # (x-plone-language, volto.vcl).
+    unset req.http.x-plone-language;
     unset req.http.x-plone-waf;
     unset req.http.x-plone-fts;
     unset req.http.x-plone-login;
