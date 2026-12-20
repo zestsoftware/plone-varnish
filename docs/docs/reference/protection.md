@@ -56,6 +56,18 @@ myst:
     path (see {doc}`/how-to-guides/false-positives`).  Ordinary words and
     names (`/manager`, `/vpn`, `/debug`, `/hudson`, `/telescope`, `/sdk`) are
     blocked only with the paths of that software below them.
+  - 404 for the ZMI (`manage_main` and the other `manage` methods) and the
+    tools of Plone and Zope (`portal_*`, `acl_users`, `MailHost`, ...),
+    anywhere in the path, logged as `waf:system`.  In the root of the site
+    (or of `/ClassicUI`) a few views on them stay open: the redirect to the
+    login form (`acl_users/credentials_cookie_auth/require_login`), the
+    control panels Actions and Configuration Registry, the traceback of an
+    entry in the Errors control panel, and single sign-on in Classic UI,
+    right below its plugin (`/acl_users/oidc/callback`): `login`,
+    `require_login`, `callback`, `logout` and `backchannel-logout` of
+    pas.plugins.oidc, and `sls`, `acs`, `slo`, `logout`, `metadata` and
+    `require_login` of wcs.samlauth, each only with the method it is called
+    with (`POST` for `acs` and `backchannel-logout`, `GET` for the others).
   - 405 for CONNECT, TRACE and TRACK, and for WebDAV: every method but GET,
     HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT and DELETE outside the
     REST API (`/++api++`, or a request with `Accept: application/json`).
@@ -214,8 +226,11 @@ myst:
   visitor, so a cookie can't buy more; only the search limit is for clients
   without one), logged as `waf:ratelimit-<name>`:
   - `login`: a password, 10 a minute: logging in through the REST API (also
-    with single sign-on, the POST of `@login-oidc` and `@login-authomatic`) or a
-    login form of Classic UI (also as `++view++login`), `__ac_password` in
+    with single sign-on, the POST of `@login-oidc` and `@login-authomatic`), a
+    login form of Classic UI (also as `++view++login`), the return from
+    single sign-on in Classic UI (`GET` of `callback` and `POST` of `acs`
+    below `acl_users`; not `backchannel-logout`, which the provider sends
+    from one address for all users), `__ac_password` in
     the query string or a form of any page, and a JSON body with a login and
     a password anywhere (the JWT login of plone.restapi reads it; a JSON body
     on any path is read for that, up to the limit of the body, also of a

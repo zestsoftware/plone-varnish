@@ -1221,9 +1221,24 @@ sub plone_block_junk_system {
     # (@@action-form) and Configuration Registry (portal_registry), which need
     # the Manager role.  And the traceback as text in the Errors control panel:
     # that one URL, with only the id of an entry (digits and dots).
+    #
+    # Single sign-on in Classic UI has its views on its plugin in acl_users,
+    # for everyone (zope2.View): pas.plugins.oidc login, require_login,
+    # callback (the provider sends the browser back there), logout and
+    # backchannel-logout (a POST of the provider itself); wcs.samlauth sls,
+    # acs (the POST of the SAML response), slo, logout, metadata and
+    # require_login.  Only these names, right below a plugin, with the
+    # method they are called with (POST for acs and backchannel-logout, GET
+    # for the others), and not with another system object as the plugin
+    # (acquisition finds /acl_users/MailHost/login): the ZMI of the plugin
+    # and idp_metadata of wcs.samlauth (ManagePortal) stay blocked.
     if (req.http.x-plone-path ~ "/(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|$)" &&
         req.http.x-plone-path !~ "^(/ClassicUI)?/(acl_users/credentials_cookie_auth/require_login|portal_actions/[^/]+/[^/]+/@@action-form|portal_registry(/(@@)?(configuration_registry|configuration_registry_export_xml|delete-record)|/edit/[^/]+)?)$" &&
-        req.url !~ "^(/ClassicUI)?/error_log/getLogEntryAsText\?id=[0-9.]+$") {
+        req.url !~ "^(/ClassicUI)?/error_log/getLogEntryAsText\?id=[0-9.]+$" &&
+        !(req.method ~ "^(GET|HEAD)$" &&
+          req.http.x-plone-path ~ "^(/ClassicUI)?/acl_users/(?!(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)/)[A-Za-z0-9_.-]+/(login|require_login|callback|logout|sls|slo|metadata)$") &&
+        !(req.method == "POST" &&
+          req.http.x-plone-path ~ "^(/ClassicUI)?/acl_users/(?!(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)/)[A-Za-z0-9_.-]+/(acs|backchannel-logout)$")) {
         set req.http.x-plone-waf = "system CWE-749 CAPEC-1";
         call plone_waf_log;
         return (synth(404, "Not Found"));
@@ -1339,8 +1354,10 @@ sub plone_block_junk_path {
 # sends for one person (tests/record):
 #
 #     ratelimit-login     POST @login (also @login-oidc and
-#                         @login-authomatic of single sign-on), and the
-#                         login forms of Classic UI:
+#                         @login-authomatic of single sign-on), the
+#                         login forms of Classic UI, and the return from
+#                         single sign-on in Classic UI (GET callback,
+#                         POST acs below acl_users):
 #                         10 a minute; HTTP Basic authentication once the
 #                         failed ones used that up (credential stuffing and
 #                         cracking, OAT-008, OAT-007)
@@ -1367,10 +1384,16 @@ sub plone_ratelimit {
         "(?i)/(\.|%2e)?(?=/|$)", "") + regsub(req.url, "^[^?]*", "");
     if ((req.method == "POST" &&
          (req.http.x-plone-rl ~ "^[^?]*/(@|%40)login(-(oidc|authomatic)(/[^?]*)?)?(\?|$)" ||
-          req.http.x-plone-rl ~ "(?i)^[^?]*/((@|%40){2}|(\+|%2b){2}view(\+|%2b){2})?(login|login_form|failsafe_login)(\?|$)")) ||
+          req.http.x-plone-rl ~ "(?i)^[^?]*/((@|%40){2}|(\+|%2b){2}view(\+|%2b){2})?(login|login_form|failsafe_login)(\?|$)" ||
+          req.http.x-plone-rl ~ "^(/ClassicUI)?/acl_users/[^/?]+/acs(\?|$)")) ||
+        (req.method == "GET" &&
+         req.http.x-plone-rl ~ "^(/ClassicUI)?/acl_users/[^/?]+/callback(\?|$)") ||
         req.url ~ "[?&]__ac_password(([:.]|%3[aA]|%2[eE])[^=&]*)?=" || req.http.x-plone-login) {
         # The REST API, and the login forms of Classic UI (also below
-        # ++api++, where Volto sites have them too); a password in the query
+        # ++api++, where Volto sites have them too), and the return of the
+        # provider of single sign-on in Classic UI (callback of
+        # pas.plugins.oidc, acs of wcs.samlauth).  Not backchannel-logout:
+        # the provider posts it from one address for all users.  A password in the query
         # string or a form on any page (PAS reads __ac_password everywhere,
         # also with a converter, its : or . URL encoded too), and in a JSON
         # body (x-plone-login, plone_block_junk_body).
