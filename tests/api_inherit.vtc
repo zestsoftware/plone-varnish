@@ -1,0 +1,104 @@
+varnishtest "plone_block_api: @inherit of plone.restapi, as add-ons call it"
+
+# volto-eea-website-theme 6.0.0 (navigation settings in the header) and
+# @plone-collective/volto-footer 1.0.0 call it on every page, also for a
+# visitor; cs_flickrgallery 1.5 documents it for Volto.  Volto itself only
+# asks for it as an expander of the content (?expand=inherit).
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+logexpect l1 -v v1 -g request {
+    expect * * ReqURL {^/\+\+api\+\+/page/@inherit\?expand\.inherit\.behaviors=a&b_size=10$}
+    expect * = VCL_Log {^waf:api-query$}
+    expect * * VCL_Log {^waf:api-method$}
+} -start
+
+client c1 {
+    # As the add-ons send it, from a visitor.  volto-footer asks the site
+    # root on pages that are no content (/++api++ itself).
+    txreq -url "/++api++/page/@inherit?expand.inherit.behaviors=eea.enhanced_navigation"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@inherit?expand.inherit.behaviors=collective.volto.footer.editable"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/folder/page/@inherit?expand.inherit.behaviors=cs.flickrgallery.flickr_gallery"
+    rxresp
+    expect resp.status == 200
+    # More than one behavior, the comma also encoded; none.
+    txreq -url "/++api++/page/@inherit?expand.inherit.behaviors=voltolighttheme.header,voltolighttheme.footer"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page/@inherit?expand.inherit.behaviors=plone.leadimage%2Cplone-app.my_behavior"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page/@inherit?expand.inherit.behaviors="
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/page/@inherit"
+    rxresp
+    expect resp.status == 200
+    txreq -req HEAD -url "/++api++/page/@inherit?expand.inherit.behaviors=a"
+    rxresp -no_obj
+    expect resp.status == 200
+    txreq -req OPTIONS -url "/++api++/page/@inherit"
+    rxresp
+    expect resp.status == 200
+    # An editor, with JSON in Accept on the page itself.
+    txreq -url "/page/@inherit?expand.inherit.behaviors=a" -hdr "Accept: application/json" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+
+    # Volto's expander on the content stays as it was.
+    txreq -url "/++api++/page?expand=breadcrumbs,navigation,inherit&expand.inherit.behaviors=voltolighttheme.header,voltolighttheme.footer"
+    rxresp
+    expect resp.status == 200
+
+    # Other parameters, the name twice (a list for Zope, a server error in
+    # plone.restapi), with a converter, other characters in the value.
+    txreq -url "/++api++/page/@inherit?expand.inherit.behaviors=a&b_size=10"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/page/@inherit?expand=inherit&expand.inherit.behaviors=a"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/page/@inherit?expand.inherit.behaviors=a&expand.inherit.behaviors=b"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/page/@inherit?expand.inherit.behaviors:list=a"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/page/@inherit?expand.inherit.behaviors=a%20b"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/page/@inherit?expand.inherit.behaviors=a,,b"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/page/@inherit?expand.inherit.behaviors=a;b"
+    rxresp
+    expect resp.status == 400
+
+    # GET only.
+    txreq -req POST -url "/++api++/page/@inherit" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req PATCH -url "/++api++/page/@inherit" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+} -run
+
+logexpect l1 -wait

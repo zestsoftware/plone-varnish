@@ -541,6 +541,16 @@ sub plone_block_junk_json {
         if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:captcha|from|message|name|subject)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:captcha|from|message|name|subject)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
             set req.http.x-plone-waf = "api-body-keys CWE-915";
         }
+    } elseif (req.http.x-plone-api-keys == "login-oidc") {
+        # Single sign-on (volto-authomatic): the query string the provider
+        # sent back (qs), and the id of the session.
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:qs|session)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:qs|session)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
+    } elseif (req.http.x-plone-api-keys == "login-authomatic") {
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:publicUrl|qs|session)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:publicUrl|qs|session)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
     } elseif (req.http.x-plone-api-keys == "comments") {
         if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:text)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+)(?:\s*+,\s*+\x22(?:text)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+))*+)?\s*+\}\s*+\z") != 1) {
             set req.http.x-plone-waf = "api-body-keys CWE-915";
@@ -558,6 +568,32 @@ sub plone_block_junk_json {
     } elseif (req.http.x-plone-api-keys == "validate-email-address") {
         # Mails a code to the address in "email" (collective.volto.otp).
         if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:email|uid)\x22\s*+:\s*+\x22(?:[^\x22\\]++|\\.)*+\x22(?:\s*+,\s*+\x22(?:email|uid)\x22\s*+:\s*+\x22(?:[^\x22\\]++|\\.)*+\x22)*+)?\s*+\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
+    } elseif (req.http.x-plone-api-keys == "captchaverify") {
+        # eea.kitkat: the solution of the captcha.  It puts every key of
+        # the body in the form of the request.
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22solution\x22\s*+:\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+)?\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
+    } elseif (req.http.x-plone-api-keys == "connector-data") {
+        # eea.api.dataconnector: the filters of a chart or table (form,
+        # data_query), as volto-datablocks sends them; any JSON as their
+        # value, read with a subroutine (v).
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:form|data_query)\x22\s*+:(?&v)(?:,\s*+\x22(?:form|data_query)\x22\s*+:(?&v))*+)?\}\s*+\z(?(DEFINE)(?<v>\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+|\[\s*+(?:(?&v)(?:,(?&v))*+)?\]|\{\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v)(?:,\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v))*+)?\})\s*+))") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
+    } elseif (req.http.x-plone-api-keys == "remove-background") {
+        # collective.imageeditor: the image as a data URL, nothing else.
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22image\x22\s*+:\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+)?\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
+    } elseif (req.http.x-plone-api-keys == "bookmark") {
+        # collective.bookmarks: what Classic UI (with created) and
+        # volto-bookmarks (with queryparams) send; payload is any JSON.  Not
+        # owner, which it takes from anyone: a bookmark in the list of
+        # someone else, whose payload Classic UI shows as HTML.
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:(?&k)(?:,\s*+(?&k))*+)?\}\s*+\z(?(DEFINE)(?<k>\x22(?:uid|group|queryparams)\x22\s*+:\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null)\s*+|\x22created\x22\s*+:\s*+(?:-?[0-9][0-9.eE+-]*+|\x22(?:[^\x22\\]++|\\.)*+\x22|null)\s*+|\x22payload\x22\s*+:(?&v))(?<v>\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+|\[\s*+(?:(?&v)(?:,(?&v))*+)?\]|\{\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v)(?:,\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v))*+)?\})\s*+))") != 1) {
             set req.http.x-plone-waf = "api-body-keys CWE-915";
         }
     } elseif (req.http.x-plone-api-keys == "querystring-search-visitor" &&
@@ -582,7 +618,9 @@ sub plone_block_junk_json {
 # The REST API of Plone (plone.restapi), a positive security model: only
 # the endpoints and methods that Volto uses, and without a token or login
 # cookie only those that a visitor uses.  Recorded from Volto 19 and
-# Plone 6.2: tests/record/volto_calls.md.  Also those of the form block
+# Plone 6.2: tests/record/volto_calls.md.  Also @inherit of plone.restapi,
+# which Volto only uses as an expander (?expand=inherit) but add-ons call
+# (volto-eea-website-theme, volto-footer), and those of the form block
 # (volto-form-block with collective.volto.formsupport): on a site without
 # it, Plone answers them with a 404.
 #
@@ -687,7 +725,40 @@ sub plone_block_api {
     # @hcaptcha: a site's own service with the public key of hCaptcha (from
     # the settings of plone.formwidget.hcaptcha), for a contact form with a
     # captcha, which sends its token along to @email-notification (captcha).
-    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|email-notification|form-data|form-data-clear|form-data-export|groups|hcaptcha|history|linkintegrity|lock|login|login-renew|logout|move|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|submit-form|system|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|vocabularies|workflow|workingcopy))$") {
+    # @inherit: plone.restapi, the behaviors that a page inherits from the
+    # nearest page above it that has them (GET, also for a visitor).
+    # Single sign-on in Volto (volto-authomatic): @login-oidc and
+    # @logout-oidc of pas.plugins.oidc, @login-authomatic of
+    # pas.plugins.authomatic, with the provider after them
+    # (@login-oidc/keycloak).  A visitor gets the URL of the provider with a
+    # GET, and logs in with a POST of what the provider sent back.
+    # collective.taxonomy: @taxonomy and @taxonomySchema, for its control
+    # panel in Volto (volto-taxonomy), with a token only.
+    # collective.glossary: @glossary_terms and @tooltip_terms, the terms
+    # that volto-slate-glossary shows as tooltips, GET, also for a visitor.
+    # RedTurtle's site settings that Volto shows on every page (also
+    # design-comuni-plone-theme): @dropdown-menu, @secondary-menu,
+    # @social-links and @subfooter of collective.volto.*, GET, also for a
+    # visitor.  collective.bookmarks: @bookmarks (the list) and @bookmark
+    # (GET, create with PUT or POST, DELETE), from Classic UI (login
+    # cookie) and volto-bookmarks (token); not for a visitor.
+    # collective.bbcodesnippets: @bbcodesnippets_enabled, the snippets for
+    # its menu in TinyMCE in Classic UI, GET, not for a visitor.
+    # collective.imageeditor (volto-image-editor): @image-editor-settings
+    # (GET) and @remove-background (POST of an image), not for a visitor.
+    # The add-ons of the EEA, as their Volto add-ons call them.  For a
+    # visitor too: @connector-data (POST, the data of charts and tables,
+    # eea.api.dataconnector), @visualization (eea.plotly), @banner
+    # (eea.banner), @captchakey and @captchaverify (POST, the captcha of
+    # the helpdesk form, eea.kitkat), @header-settings and @genai-settings
+    # (public settings, on every page), and @eea.versions (newer versions
+    # of a page).  For editors: @image-metadata,
+    # @image-metadata-regenerate and @image-alt (POST, eea.genai.summary),
+    # @plotly_settings, @zotero, @geolocation and @geodata, and
+    # @workflow.progress.  For the Manager: @redirects (GET, POST,
+    # DELETE), @redirects-import (POST of a CSV file) and
+    # @redirects-statistics of eea.api.redirector.
+    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|banner|bbcodesnippets_enabled|blocks-schema|blocktypes|bookmark|bookmarks|breadcrumbs|captchakey|captchaverify|comments|connector-data|content-rules|contextnavigation|controlpanels|copy|database|dropdown-menu|eea\.versions|email-notification|form-data|form-data-clear|form-data-export|genai-settings|geodata|geolocation|glossary_terms|groups|hcaptcha|header-settings|history|image-alt|image-editor-settings|image-metadata|image-metadata-regenerate|inherit|linkintegrity|lock|login|login-authomatic|login-oidc|login-renew|logout|logout-oidc|move|navigation|navroot|plotly_settings|querystring|querystring-search|redirects|redirects-import|redirects-statistics|relations|remove-background|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|submit-form|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|visualization|vocabularies|workflow|workflow\.progress|workingcopy|zotero))$") {
         set req.http.x-plone-waf = "api-endpoint CWE-425 CAPEC-87 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -696,7 +767,7 @@ sub plone_block_api {
     # Method enforcement (allowlist of methods per endpoint, CWE-749).
     # HEAD is a GET; OPTIONS is the preflight of CORS, for every endpoint.
     set req.http.x-plone-api = regsub(req.method, "^HEAD$", "GET") + " " + req.http.x-plone-api;
-    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|form-data|form-data-export|groups|hcaptcha|history|linkintegrity|login|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|system|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-renew|logout|move|querystring-search|relations|sharing|submit-form|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|transactions|types|users|workingcopy))|PUT @types|DELETE (content|@(aliases|comments|content-rules|controlpanels|form-data-clear|groups|lock|relations|translations|users|workingcopy)))$") {
+    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|banner|bbcodesnippets_enabled|blocks-schema|blocktypes|bookmark|bookmarks|breadcrumbs|captchakey|comments|content-rules|contextnavigation|controlpanels|database|dropdown-menu|eea\.versions|form-data|form-data-export|genai-settings|geodata|geolocation|glossary_terms|groups|hcaptcha|header-settings|history|image-editor-settings|inherit|linkintegrity|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|plotly_settings|querystring|querystring-search|redirects|redirects-statistics|relations|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|types|upgrade|users|userschema|visualization|vocabularies|workflow|workflow\.progress|zotero))|POST (content|@(addons|aliases|bookmark|captchaverify|comments|connector-data|content-rules|controlpanels|copy|email-notification|groups|image-alt|image-metadata|image-metadata-regenerate|lock|login|login-authomatic|login-oidc|login-renew|logout|move|querystring-search|redirects|redirects-import|relations|remove-background|sharing|submit-form|taxonomy|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|taxonomy|transactions|types|users|workingcopy))|PUT @(bookmark|types)|DELETE (content|@(aliases|bookmark|comments|content-rules|controlpanels|form-data-clear|groups|lock|redirects|relations|taxonomy|translations|users|workingcopy)))$") {
         set req.http.x-plone-waf = "api-method attack-generic CWE-749";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -712,7 +783,7 @@ sub plone_block_api {
         set req.http.x-plone-anonymous = "1";
     }
     if (req.http.x-plone-anonymous &&
-        req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|breadcrumbs|comments|contextnavigation|hcaptcha|login|navigation|navroot|querystring|querystring-search|search|site|userschema|vocabularies))|POST @(comments|email-notification|login|querystring-search|submit-form|users|validate-email-address))$") {
+        req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|banner|breadcrumbs|captchakey|comments|contextnavigation|dropdown-menu|eea\.versions|genai-settings|glossary_terms|hcaptcha|header-settings|inherit|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|search|secondary-menu|site|social-links|subfooter|tooltip_terms|userschema|visualization|vocabularies))|POST @(captchaverify|comments|connector-data|email-notification|login|login-authomatic|login-oidc|querystring-search|submit-form|users|validate-email-address))$") {
         set req.http.x-plone-waf = "api-anonymous CWE-306 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -804,6 +875,50 @@ sub plone_block_api_query {
         if (req.http.x-plone-query ~ "&(?!block_id(=|&|$))[^&]") {
             set req.http.x-plone-waf = "api-query CWE-20";
         }
+    } elseif (req.http.x-plone-api ~ "^GET @login-authomatic$") {
+        # The public URL of the site, which pas.plugins.authomatic sends the
+        # provider back to; once, as for b_size.
+        if (req.http.x-plone-query ~ "&(?!publicUrl(=|&|$))[^&]" ||
+            req.http.x-plone-query ~ "&publicUrl(=|&|$).*&publicUrl(=|&|$)") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-api ~ "^GET @banner$") {
+        # eea.banner: development, from a development build of Volto.
+        if (req.http.x-plone-query ~ "&(?!development(=|&|$))[^&]" ||
+            req.http.x-plone-query ~ "&development(=|&|$).*&development(=|&|$)" ||
+            req.http.x-plone-query ~ "&development=(?!(true|false|1|0)?(&|$))") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-api ~ "^GET @redirects(-statistics)?$") {
+        # eea.api.redirector: what is typed in the search box (q, not
+        # encoded, as for @aliases), the batch, and where to search.
+        if ((req.http.x-plone-api ~ " @redirects$" &&
+             req.http.x-plone-query ~ "&(?!(q|b_size|b_start|search_scope)(=|&|$))[^&]") ||
+            (req.http.x-plone-api ~ " @redirects-statistics$" &&
+             req.http.x-plone-query ~ "&(?!q(=|&|$))[^&]") ||
+            req.http.x-plone-query ~ "&search_scope=(?!(old_url|new_url|both)(&|$))") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-api ~ "^GET @bookmarks?$") {
+        # collective.bookmarks: the group, and the page (uid) of one
+        # bookmark; each once, as a list is a server error.  Not owner:
+        # collective.bookmarks takes it from anyone, also from a user who
+        # is logged in, and so shows the bookmarks of someone else.
+        if (req.http.x-plone-query ~ "&(?!(group|uid)(=|&|$))[^&]" ||
+            (req.http.x-plone-api ~ " @bookmarks$" && req.http.x-plone-query ~ "&uid(=|&|$)") ||
+            req.http.x-plone-query ~ "&group(=|&|$).*&group(=|&|$)" ||
+            req.http.x-plone-query ~ "&uid(=|&|$).*&uid(=|&|$)") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
+    } elseif (req.http.x-plone-api ~ "^GET @inherit$") {
+        # Only the names of the behaviors, separated by commas, once:
+        # plone.restapi splits the value at the commas, and the parameter
+        # twice is a list for Zope, a server error.
+        if (req.http.x-plone-query ~ "&(?!expand\.inherit\.behaviors(=|&|$))[^&]" ||
+            req.http.x-plone-query ~ "&expand\.inherit\.behaviors(=|&|$).*&expand\.inherit\.behaviors(=|&|$)" ||
+            req.http.x-plone-query ~ "&expand\.inherit\.behaviors=(?!([A-Za-z0-9_.-]+((,|%2[cC])[A-Za-z0-9_.-]+)*)?(&|$))") {
+            set req.http.x-plone-waf = "api-query CWE-20";
+        }
     } elseif (req.http.x-plone-query ~ "&[^&]") {
         # The others have no parameters, and so has every POST, PUT, PATCH
         # and DELETE.
@@ -850,10 +965,13 @@ sub plone_block_api_query {
 }
 
 # The body of a call of plone_block_api, from its headers: JSON, or a CSV
-# file for @aliases (protocol enforcement: Zope reads a form, plone.restapi
-# reads JSON, CWE-436), and its size (CWE-770).  Editors upload in content,
-# users (portrait), the control panels (site logo), types and aliases: there
-# the body limit of plone_block_junk_body, and so in a copy or move of many
+# file for @aliases and @redirects-import (protocol enforcement: Zope reads
+# a form, plone.restapi reads JSON, CWE-436), and its size (CWE-770).
+# Editors upload in content, users (portrait), the control panels (site
+# logo), types, aliases and redirects; a taxonomy comes with all its terms
+# and translations (@taxonomy), and an image with its background to remove
+# (@remove-background) or to describe (@image-metadata): there the body
+# limit of plone_block_junk_body, and so in a copy or move of many
 # items (a path each).  A form of the form block too, also from a visitor:
 # its attachments come as base64.  Everything else, and anything else a
 # visitor sends, is at most 64 KB.
@@ -877,7 +995,7 @@ sub plone_block_api_body {
         return;
     }
     if (req.http.Content-Type !~ "(?i)^\s*application/json\s*(;|$)" &&
-        !(req.http.x-plone-api ~ " @aliases$" &&
+        !(req.http.x-plone-api ~ " @(aliases|redirects-import)$" &&
           req.http.Content-Type ~ "(?i)^\s*multipart/form-data\s*(;|$)")) {
         set req.http.x-plone-waf = "api-content-type attack-protocol CWE-436";
         unset req.http.x-plone-api;
@@ -887,7 +1005,7 @@ sub plone_block_api_body {
     }
     if (req.http.x-plone-api !~ "^POST @submit-form$" &&
         (req.http.x-plone-anonymous ||
-         req.http.x-plone-api !~ "^(POST|PATCH) (content|@(users|controlpanels|aliases))$|^POST @(copy|move)$|^(PUT|PATCH) @types$") &&
+         req.http.x-plone-api !~ "^(POST|PATCH) (content|@(users|controlpanels|aliases|taxonomy))$|^POST @(copy|move|remove-background|image-metadata|image-metadata-regenerate|redirects-import)$|^(PUT|PATCH) @types$") &&
         (std.integer(req.http.Content-Length, 0) > 65536 ||
          (req.http.Transfer-Encoding && !std.cache_req_body(64KB)))) {
         set req.http.x-plone-waf = "api-body-size attack-protocol CWE-770";
@@ -903,12 +1021,24 @@ sub plone_block_api_body {
         set req.http.x-plone-api-keys = "reset-password";
     } elseif (req.http.x-plone-api ~ "^POST @email-notification$") {
         set req.http.x-plone-api-keys = "email-notification";
+    } elseif (req.http.x-plone-api ~ "^POST @login-oidc$") {
+        set req.http.x-plone-api-keys = "login-oidc";
+    } elseif (req.http.x-plone-api ~ "^POST @login-authomatic$") {
+        set req.http.x-plone-api-keys = "login-authomatic";
     } elseif (req.http.x-plone-api ~ "^(POST|PATCH) @comments$") {
         set req.http.x-plone-api-keys = "comments";
     } elseif (req.http.x-plone-api ~ "^POST @submit-form$") {
         set req.http.x-plone-api-keys = "submit-form";
     } elseif (req.http.x-plone-api ~ "^POST @validate-email-address$") {
         set req.http.x-plone-api-keys = "validate-email-address";
+    } elseif (req.http.x-plone-api ~ "^POST @captchaverify$") {
+        set req.http.x-plone-api-keys = "captchaverify";
+    } elseif (req.http.x-plone-api ~ "^POST @connector-data$") {
+        set req.http.x-plone-api-keys = "connector-data";
+    } elseif (req.http.x-plone-api ~ "^POST @remove-background$") {
+        set req.http.x-plone-api-keys = "remove-background";
+    } elseif (req.http.x-plone-api ~ "^(PUT|POST|DELETE) @bookmark$") {
+        set req.http.x-plone-api-keys = "bookmark";
     } elseif (req.http.x-plone-api ~ "^POST @querystring-search$") {
         set req.http.x-plone-api-keys = "querystring-search";
         if (req.http.x-plone-anonymous) {
@@ -1182,9 +1312,24 @@ sub plone_block_junk_system {
     # (@@action-form) and Configuration Registry (portal_registry), which need
     # the Manager role.  And the traceback as text in the Errors control panel:
     # that one URL, with only the id of an entry (digits and dots).
+    #
+    # Single sign-on in Classic UI has its views on its plugin in acl_users,
+    # for everyone (zope2.View): pas.plugins.oidc login, require_login,
+    # callback (the provider sends the browser back there), logout and
+    # backchannel-logout (a POST of the provider itself); wcs.samlauth sls,
+    # acs (the POST of the SAML response), slo, logout, metadata and
+    # require_login.  Only these names, right below a plugin, with the
+    # method they are called with (POST for acs and backchannel-logout, GET
+    # for the others), and not with another system object as the plugin
+    # (acquisition finds /acl_users/MailHost/login): the ZMI of the plugin
+    # and idp_metadata of wcs.samlauth (ManagePortal) stay blocked.
     if (req.http.x-plone-path ~ "/(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|$)" &&
         req.http.x-plone-path !~ "^(/ClassicUI)?/(acl_users/credentials_cookie_auth/require_login|portal_actions/[^/]+/[^/]+/@@action-form|portal_registry(/(@@)?(configuration_registry|configuration_registry_export_xml|delete-record)|/edit/[^/]+)?)$" &&
-        req.url !~ "^(/ClassicUI)?/error_log/getLogEntryAsText\?id=[0-9.]+$") {
+        req.url !~ "^(/ClassicUI)?/error_log/getLogEntryAsText\?id=[0-9.]+$" &&
+        !(req.method ~ "^(GET|HEAD)$" &&
+          req.http.x-plone-path ~ "^(/ClassicUI)?/acl_users/(?!(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)/)[A-Za-z0-9_.-]+/(login|require_login|callback|logout|sls|slo|metadata)$") &&
+        !(req.method == "POST" &&
+          req.http.x-plone-path ~ "^(/ClassicUI)?/acl_users/(?!(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)/)[A-Za-z0-9_.-]+/(acs|backchannel-logout)$")) {
         set req.http.x-plone-waf = "system CWE-749 CAPEC-1";
         call plone_waf_log;
         return (synth(404, "Not Found"));
@@ -1299,7 +1444,11 @@ sub plone_block_junk_path {
 # token as a visitor, so a cookie can't buy more.  Far above what Volto
 # sends for one person (tests/record):
 #
-#     ratelimit-login     POST @login, and the login forms of Classic UI:
+#     ratelimit-login     POST @login (also @login-oidc and
+#                         @login-authomatic of single sign-on), the
+#                         login forms of Classic UI, and the return from
+#                         single sign-on in Classic UI (GET callback,
+#                         POST acs below acl_users):
 #                         10 a minute; HTTP Basic authentication once the
 #                         failed ones used that up (credential stuffing and
 #                         cracking, OAT-008, OAT-007)
@@ -1325,11 +1474,17 @@ sub plone_ratelimit {
     set req.http.x-plone-rl = regsuball(regsub(req.url, "\?.*$", ""),
         "(?i)/(\.|%2e)?(?=/|$)", "") + regsub(req.url, "^[^?]*", "");
     if ((req.method == "POST" &&
-         (req.http.x-plone-rl ~ "^[^?]*/(@|%40)login(\?|$)" ||
-          req.http.x-plone-rl ~ "(?i)^[^?]*/((@|%40){2}|(\+|%2b){2}view(\+|%2b){2})?(login|login_form|failsafe_login)(\?|$)")) ||
+         (req.http.x-plone-rl ~ "^[^?]*/(@|%40)login(-(oidc|authomatic)(/[^?]*)?)?(\?|$)" ||
+          req.http.x-plone-rl ~ "(?i)^[^?]*/((@|%40){2}|(\+|%2b){2}view(\+|%2b){2})?(login|login_form|failsafe_login)(\?|$)" ||
+          req.http.x-plone-rl ~ "^(/ClassicUI)?/acl_users/[^/?]+/acs(\?|$)")) ||
+        (req.method == "GET" &&
+         req.http.x-plone-rl ~ "^(/ClassicUI)?/acl_users/[^/?]+/callback(\?|$)") ||
         req.url ~ "[?&]__ac_password(([:.]|%3[aA]|%2[eE])[^=&]*)?=" || req.http.x-plone-login) {
         # The REST API, and the login forms of Classic UI (also below
-        # ++api++, where Volto sites have them too); a password in the query
+        # ++api++, where Volto sites have them too), and the return of the
+        # provider of single sign-on in Classic UI (callback of
+        # pas.plugins.oidc, acs of wcs.samlauth).  Not backchannel-logout:
+        # the provider posts it from one address for all users.  A password in the query
         # string or a form on any page (PAS reads __ac_password everywhere,
         # also with a converter, its : or . URL encoded too), and in a JSON
         # body (x-plone-login, plone_block_junk_body).

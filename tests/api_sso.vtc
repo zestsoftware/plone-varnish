@@ -1,0 +1,134 @@
+varnishtest "plone_block_api: single sign-on in Volto (volto-authomatic, pas.plugins.oidc, pas.plugins.authomatic)"
+
+# As @plone-collective/volto-authomatic 3.1.1 calls pas.plugins.oidc 2.1.1
+# and pas.plugins.authomatic 3.1.0.  The provider sends the browser back to a
+# page of Volto (/login-oidc/<provider>?code=...), which posts the query
+# string to Plone.  Allowed requests get a 200 from Varnish itself.
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (pass);
+    }
+    sub vcl_pass {
+        call plone_ratelimit;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+logexpect l1 -v v1 -g request {
+    expect * * ReqURL {^/\+\+api\+\+/@login-authomatic/github\?publicUrl=a&came_from=/$}
+    expect * = VCL_Log {^waf:api-query$}
+    expect * * VCL_Log {^waf:api-body-keys$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-915$}
+} -start
+
+logexpect l2 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.40' and RespStatus == 429" {
+    expect * * VCL_Log {^waf:ratelimit-login$}
+} -start
+
+client c1 {
+    # pas.plugins.oidc: the URL of the provider, the login with what it sent
+    # back, the logout (without a provider, Plone takes "oidc").
+    txreq -url "/++api++/@login-oidc/oidc"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@login-oidc/oidc" -hdr "Content-Type: application/json" -body {{"qs":"?state=a1b2&session_state=c3d4&iss=https%3A%2F%2Fsso.example.org%2Frealms%2Fplone&code=e5f6.g7h8"}}
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@login-oidc/keycloak" -hdr "Content-Type: application/json" -body {{"qs":"?code=x&state=y","session":"s1"}}
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@logout-oidc" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@logout-oidc/oidc"
+    rxresp
+    expect resp.status == 200
+
+    # pas.plugins.authomatic.
+    txreq -url "/++api++/@login-authomatic/github?publicUrl=https://www.example.org"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@login-authomatic/github" -hdr "Content-Type: application/json" -body {{"qs":"?code=abc&state=def","session":"ghi","publicUrl":"https://www.example.org"}}
+    rxresp
+    expect resp.status == 200
+
+    # The list of providers in @login, and the pages of Volto that the
+    # provider sends the browser back to.
+    txreq -url "/++api++/@login"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/login-oidc/oidc?state=a1b2&session_state=c3d4&iss=https%3A%2F%2Fsso.example.org%2Frealms%2Fplone&code=e5f6.g7h8"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/login-authomatic/github?code=abc&state=def"
+    rxresp
+    expect resp.status == 200
+
+    # The query: only publicUrl, once, for the GET of @login-authomatic.
+    txreq -url "/++api++/@login-authomatic/github?publicUrl=a&came_from=/"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@login-authomatic/github?publicUrl=a&publicUrl=b"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@login-oidc/oidc?came_from=/"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@logout-oidc?x=1"
+    rxresp
+    expect resp.status == 400
+
+    # The body: only these keys, with text (also from a client with a
+    # token, as Plone takes a forged one for a visitor).
+    txreq -req POST -url "/++api++/@login-oidc/oidc" -hdr "Content-Type: application/json" -body {{"qs":"?code=x","login":"admin","password":"secret"}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@login-oidc/oidc" -hdr "Content-Type: application/json" -hdr "Authorization: Bearer x" -body {{"qs":{"code":"x"}}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@login-authomatic/github" -hdr "Content-Type: application/json" -body {{"qs":"?code=x","user":"admin"}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@login-oidc/oidc" -hdr "Content-Type: text/plain" -body {{"qs":"?code=x"}}
+    rxresp
+    expect resp.status == 415
+
+    # Other methods.
+    txreq -req POST -url "/++api++/@logout-oidc" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req DELETE -url "/++api++/@login-oidc/oidc" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 405
+    txreq -req PATCH -url "/++api++/@login-authomatic/github" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+} -run
+
+# Logging in with single sign-on counts for the login limit, 10 a minute,
+# also with the provider and a slash after it.
+client c2 {
+    loop 9 {
+        txreq -req POST -url "/++api++/@login-oidc/oidc/" -hdr "X-Forwarded-For: 192.0.2.40" -hdr "Content-Type: application/json" -body {{"qs":"?code=x"}}
+        rxresp
+        expect resp.status == 200
+    }
+    loop 10 {
+        txreq -req POST -url "/++api++/@login-authomatic/github" -hdr "X-Forwarded-For: 192.0.2.40" -hdr "Content-Type: application/json" -body {{"qs":"?code=x"}}
+        rxresp
+    }
+} -run
+
+logexpect l1 -wait
+logexpect l2 -wait

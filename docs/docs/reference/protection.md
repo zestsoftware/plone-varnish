@@ -56,6 +56,18 @@ myst:
     path (see {doc}`/how-to-guides/false-positives`).  Ordinary words and
     names (`/manager`, `/vpn`, `/debug`, `/hudson`, `/telescope`, `/sdk`) are
     blocked only with the paths of that software below them.
+  - 404 for the ZMI (`manage_main` and the other `manage` methods) and the
+    tools of Plone and Zope (`portal_*`, `acl_users`, `MailHost`, ...),
+    anywhere in the path, logged as `waf:system`.  In the root of the site
+    (or of `/ClassicUI`) a few views on them stay open: the redirect to the
+    login form (`acl_users/credentials_cookie_auth/require_login`), the
+    control panels Actions and Configuration Registry, the traceback of an
+    entry in the Errors control panel, and single sign-on in Classic UI,
+    right below its plugin (`/acl_users/oidc/callback`): `login`,
+    `require_login`, `callback`, `logout` and `backchannel-logout` of
+    pas.plugins.oidc, and `sls`, `acs`, `slo`, `logout`, `metadata` and
+    `require_login` of wcs.samlauth, each only with the method it is called
+    with (`POST` for `acs` and `backchannel-logout`, `GET` for the others).
   - 405 for CONNECT, TRACE and TRACK, and for WebDAV: every method but GET,
     HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT and DELETE outside the
     REST API (`/++api++`, or a request with `Accept: application/json`).
@@ -99,24 +111,34 @@ myst:
     from Volto 19 (`tests/record/volto_calls.md`).  404 for an endpoint that
     Volto doesn't use (`@principals`, `@tus-upload`, `@unknown`), 405 for a
     method it doesn't use on that endpoint (`DELETE @search`, `PUT` on a
-    page).  Also open: the endpoints of the form block (volto-form-block
+    page).  Also open: `GET @inherit` of plone.restapi, the behaviors a
+    page inherits from above it, which Volto only asks for as an expander
+    of the content (`?expand=inherit`) but add-ons call
+    (volto-eea-website-theme, volto-footer), also for visitors.  Single
+    sign-on in Volto (volto-authomatic): `GET` and `POST @login-oidc` and
+    `GET @logout-oidc` of pas.plugins.oidc, `GET` and `POST
+    @login-authomatic` of pas.plugins.authomatic, with the provider after
+    them (`@login-oidc/keycloak`), for visitors too.  And the endpoints of the form block (volto-form-block
     with collective.volto.formsupport), as volto-form-block calls them:
     `POST @submit-form` and `POST @validate-email-address` (of
     collective.volto.otp) for visitors too, and with a token `GET
     @form-data`, `GET @form-data-export` and `DELETE @form-data-clear`.  A
     site without it gets a 404 from Plone.  Without a token or login cookie, 401 for everything but what a
     visitor uses: reading pages, navigation, search, listings, vocabularies
-    and comments, `@site` and the registration form; and posting a comment,
+    and comments, `@site`, the registration form and inherited behaviors
+    (`@inherit`), and what {ref}`protection-addons` opens for visitors; and posting a comment,
     the contact form, registering, a password reset and logging in, sending
     a form of the form block and asking a code for it by mail, the public
     key of hCaptcha (`GET @hcaptcha`, for a contact form with a captcha),
-    and the list of login providers (`GET @login`, for SSO).  Plone's permissions
+    and the list of login providers (`GET @login`, for SSO) and logging in
+    with one.  Plone's permissions
     still decide: the token is only checked to be there, so a forged one also
     lifts the limits for visitors below (1000 items, the search limit).
     Views (`@@images`) are no endpoints, and Classic UI asking JSON of its
     pages and views is left alone; but a service called by its view name
     (`@@GET_application_json_@search`, as plone.rest registers it) gets a
-    404.  An add-on with endpoints of its own, or another
+    404.  The endpoints of the add-ons in {ref}`protection-addons` are
+    open too.  Another add-on with endpoints of its own, or another
     client of the API, needs them in the allow list (see below).
   - Per call of the REST API: the query parameters that Volto sends to that
     endpoint (`@search` takes any index, as Volto's search page passes on its
@@ -125,7 +147,10 @@ myst:
     it, so `tom & jerry` turns `jerry` into a name; an encoded letter, digit
     or `_.:-` in a name is blocked everywhere), and none on a POST, PUT, PATCH or DELETE; integers for
     `b_size`, `b_start`, `limit` and depths, only `block_id` for `@form-data`
-    and `@form-data-export`, `ascending`, `descending` or
+    and `@form-data-export`, only `publicUrl` for `GET @login-authomatic`,
+    once, only `expand.inherit.behaviors` for `@inherit`,
+    once (plone.restapi gives a server error on a list), with names of
+    behaviors separated by commas, `ascending`, `descending` or
     `reverse` for `sort_order`, a flag for `fullobjects` and the like, names
     for `metadata_fields` and `expand`, UIDs for `uids`: 400.  So do a
     converter on `b_size` or `fullobjects` (`b_size:int`), `b_size` twice,
@@ -136,8 +161,10 @@ myst:
     query of GET `@querystring-search` may not be encoded twice: plone.restapi
     decodes it once more (400; also a `%` that a visitor types before two hex
     digits in a search there, 50%50, which Plone would change anyway).  A body must be
-    JSON (`@aliases` also takes its CSV file): 415.  At most 64 KB, except
-    where editors upload (content, users, control panels, types, aliases)
+    JSON (`@aliases` and `@redirects-import` also take a CSV file): 415.  At most 64 KB, except
+    where editors upload (content, users, control panels, types, aliases,
+    taxonomies, images for the image editor and the EEA's image metadata,
+    redirects)
     and copy or move many items, and from a visitor always, but for a form
     of the form block (its attachments come in base64): 413.  What a visitor sends to log in, comment,
     reset a password and the contact form may only have the keys Volto
@@ -145,7 +172,9 @@ myst:
     A form of the form block only `block_id`, `data`, `attachments` and
     `captcha` at the top, with any value (collective.volto.formsupport
     also takes `from` and `subject` from there for its mail), and
-    `@validate-email-address` only `email` and `uid`, as text: 400.  Also
+    `@validate-email-address` only `email` and `uid`, as text, and a login
+    with single sign-on only `qs`, `session` and (`@login-authomatic`)
+    `publicUrl`, as text: 400.  Also
     with a token, as Plone takes a forged one for a visitor.
     JSON for the API is an object or an array, and a PATCH or PUT has a
     body (except PATCH `@workingcopy`), as plone.restapi gives a server
@@ -199,8 +228,12 @@ myst:
   for every client, logged in or not (Plone treats a forged token as a
   visitor, so a cookie can't buy more; only the search limit is for clients
   without one), logged as `waf:ratelimit-<name>`:
-  - `login`: a password, 10 a minute: logging in through the REST API or a
-    login form of Classic UI (also as `++view++login`), `__ac_password` in
+  - `login`: a password, 10 a minute: logging in through the REST API (also
+    with single sign-on, the POST of `@login-oidc` and `@login-authomatic`), a
+    login form of Classic UI (also as `++view++login`), the return from
+    single sign-on in Classic UI (`GET` of `callback` and `POST` of `acs`
+    below `acl_users`; not `backchannel-logout`, which the provider sends
+    from one address for all users), `__ac_password` in
     the query string or a form of any page, and a JSON body with a login and
     a password anywhere (the JWT login of plone.restapi reads it; a JSON body
     on any path is read for that, up to the limit of the body, also of a
@@ -227,6 +260,41 @@ myst:
   client counts per /64 of its address (`x-client-key` of
   `plone_detect_client_ip`).  vsthrottle refills the limit all the
   time, so a burst gets a few more than the number.
+
+(protection-addons)=
+
+## Add-ons
+
+`plone_block_api` opens the endpoints of these add-ons, with the methods
+that their client uses: their Volto add-on, or their JavaScript in Classic
+UI.  A site without the add-on gets a 404 from
+Plone.  "Token" means a token or login cookie is needed (401 without), as
+for the endpoints of Volto's control panels.  Query parameters: none (400),
+unless listed.  A body: JSON, at most 64 KB, unless listed.
+
+| Add-on | Endpoints | Who | Query and body |
+|---|---|---|---|
+| collective.bbcodesnippets (TinyMCE in Classic UI) | `GET @bbcodesnippets_enabled` | token or login cookie | |
+| collective.bookmarks (its Classic UI, volto-bookmarks) | `GET @bookmarks`; `GET`, `PUT`, `POST` and `DELETE @bookmark` | token or login cookie | `GET @bookmarks` only `group`, `GET @bookmark` only `uid` and `group`, each once; a body only `uid`, `group`, `queryparams` and `created` (text) and `payload` (any JSON). Not `owner`: collective.bookmarks takes it from anyone, so a user would read and fill the bookmarks of someone else |
+| collective.glossary (volto-slate-glossary) | `GET @glossary_terms`, `GET @tooltip_terms` | visitors too | |
+| collective.imageeditor (volto-image-editor) | `GET @image-editor-settings`, `POST @remove-background` | token | `@remove-background` only `image`, as text (a data URL), up to the body limit (10 MB) |
+| collective.taxonomy (volto-taxonomy) | `GET @taxonomy`, `GET @taxonomySchema`; `POST`, `PATCH` and `DELETE @taxonomy` | token | a taxonomy with all its terms: up to the body limit (10 MB) |
+| collective.volto.dropdownmenu (volto-dropdownmenu) | `GET @dropdown-menu` | visitors too | |
+| collective.volto.secondarymenu (volto-secondarymenu) | `GET @secondary-menu` | visitors too | |
+| collective.volto.socialsettings (volto-social-settings) | `GET @social-links` | visitors too | |
+| collective.volto.subfooter (volto-subfooter) | `GET @subfooter` | visitors too | |
+| eea.api.dataconnector (volto-datablocks) | `POST @connector-data` | visitors too | a body only `form` and `data_query`, with any JSON. Not `GET`, which volto-datablocks doesn't use |
+| eea.api.redirector (volto-redirector) | `GET`, `POST` and `DELETE @redirects`, `POST @redirects-import`, `GET @redirects-statistics` | token | `@redirects` only `q`, `b_size`, `b_start` and `search_scope` (`old_url`, `new_url` or `both`), `@redirects-statistics` only `q`; `@redirects-import` a CSV file (`multipart/form-data`), up to the body limit (10 MB) |
+| eea.api.versions (volto-eea-versions) | `GET @eea.versions` | visitors too | |
+| eea.banner (volto-banner) | `GET @banner` | visitors too | only `development`, a flag, once |
+| eea.genai.core (volto-eea-website-theme) | `GET @genai-settings` | visitors too | |
+| eea.genai.summary (volto-eea-website-theme) | `POST @image-metadata`, `@image-metadata-regenerate` and `@image-alt` | token | `@image-metadata` and `@image-metadata-regenerate` up to the body limit (10 MB): they may send the image |
+| eea.geolocation (volto-widget-geolocation) | `GET @geolocation`, `GET @geodata` | token | |
+| eea.kitkat (volto-redmine-helpdesk) | `GET @captchakey`, `POST @captchaverify` | visitors too | `@captchaverify` a body only `solution`, as text |
+| eea.plotly (volto-plotlycharts) | `GET @visualization`; `GET @plotly_settings` | `@visualization` visitors too, `@plotly_settings` token | |
+| eea.progress.workflow (volto-workflow-progress) | `GET @workflow.progress` | token | |
+| eea.volto.policy (volto-eea-website-theme) | `GET @header-settings` | visitors too | |
+| eea.zotero (volto-slate-zotero) | `GET @zotero` | token | |
 
 (protection-software)=
 

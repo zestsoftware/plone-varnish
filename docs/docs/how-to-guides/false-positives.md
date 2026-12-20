@@ -70,17 +70,11 @@ preflight of CORS, is always open, and HEAD with GET:
 ^api:@tus-upload$ -> allow:POST,PATCH,HEAD
 ```
 
-The form block (volto-form-block with collective.volto.formsupport) needs
-no line: its endpoints are open by default.
-
-A site that logs in with SSO (volto-authomatic, with pas.plugins.authomatic or
-pas.plugins.oidc) allows the endpoints of its plugin:
-
-```
-^api:@login-authomatic$ -> allow
-^api:@login-oidc$ -> allow
-^api:@logout-oidc$ -> allow
-```
+The form block (volto-form-block with collective.volto.formsupport) and
+single sign-on in Volto (volto-authomatic, with pas.plugins.authomatic or
+pas.plugins.oidc) need no line: their endpoints are open by default.  Remove
+a line for them from before (`^api:@login-oidc$ -> allow`): it turns off the
+checks on those endpoints.
 
 A site where users log in with their email address puts that address in the
 path of some calls, such as a password reset.  An address in a domain whose

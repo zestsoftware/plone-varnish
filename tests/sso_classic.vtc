@@ -1,0 +1,168 @@
+varnishtest "plone_block_junk_system: single sign-on in Classic UI (pas.plugins.oidc, wcs.samlauth)"
+
+# The views of pas.plugins.oidc 2.1.1 and wcs.samlauth 1.3.0 on their plugin
+# in acl_users, as the provider and the browser call them.  Allowed requests
+# get a 200 from Varnish itself.
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (pass);
+    }
+    sub vcl_pass {
+        call plone_ratelimit;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+logexpect l1 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.41' and RespStatus == 429" {
+    expect * * VCL_Log {^waf:ratelimit-login$}
+} -start
+
+logexpect l2 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.42' and RespStatus == 429" {
+    expect * * VCL_Log {^waf:ratelimit-login$}
+} -start
+
+client c1 {
+    # pas.plugins.oidc: the challenge sends the browser to require_login,
+    # which sends it to login, then to the provider; the provider sends it
+    # back to callback.  Logging out, and the logout of the provider itself.
+    txreq -url "/acl_users/oidc/require_login?came_from=https%3A//www.example.org/private"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/acl_users/oidc/login?came_from=https%3A//www.example.org/private"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/acl_users/oidc/callback?state=a1b2&session_state=c3d4&iss=https%3A%2F%2Fsso.example.org%2Frealms%2Fplone&code=e5f6.g7h8"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/acl_users/oidc/logout"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/acl_users/oidc/backchannel-logout" -hdr "Content-Type: application/x-www-form-urlencoded" -body "logout_token=eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/ClassicUI/acl_users/oidc/callback?code=x&state=y"
+    rxresp
+    expect resp.status == 200
+
+    # wcs.samlauth: require_login and sls (the login), the SAML response
+    # posted to acs, the logout, and the metadata of the service provider.
+    txreq -url "/acl_users/saml/require_login?came_from=https://www.example.org/private"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/acl_users/saml/sls?came_from=https://www.example.org/private"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/acl_users/saml/acs" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SAMLResponse=PHNhbWxwOlJlc3BvbnNlIHhtbG5zOnNhbWxwPSJ1cm46b2FzaXM6bmFtZXM6dGM6U0FNTDoyLjA6cHJvdG9jb2wiLz4%3D%2Bx%2Fy&RelayState=https%3A%2F%2Fwww.example.org%2Fprivate"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/acl_users/saml/slo?SAMLResponse=fZBBa8Mw%2BvL%2F&RelayState=https%3A%2F%2Fwww.example.org&SigAlg=http%3A%2F%2Fwww.w3.org%2F2001%2F04%2Fxmldsig-more%23rsa-sha256&Signature=a%2Bb%3D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/acl_users/saml/logout"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/acl_users/saml/metadata"
+    rxresp
+    expect resp.status == 200
+
+    # Not their ZMI, not idp_metadata of wcs.samlauth (ManagePortal), not
+    # other names, not deeper, and not below a page.
+    txreq -url "/acl_users/oidc/manage_main"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/oidc/manage_propertiesForm"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/saml/idp_metadata"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/oidc"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/login"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/oidc/callback/x"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/oidc/getProperty?id=client_secret"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/acl_users/oidc/login"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/oidc/./callback"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/oidc/Callback"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/MailHost/login"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/manage_main/metadata"
+    rxresp
+    expect resp.status == 404
+
+    # Only with the method they are called with.
+    txreq -req POST -url "/acl_users/oidc/callback" -hdr "Content-Type: application/x-www-form-urlencoded" -body "code=x&state=y"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/saml/acs?SAMLResponse=PHg%2B"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/acl_users/oidc/backchannel-logout"
+    rxresp
+    expect resp.status == 404
+} -run
+
+# The return from the provider logs in: 10 a minute, as other logins.
+client c2 {
+    loop 5 {
+        txreq -url "/acl_users/oidc/callback?code=x&state=y" -hdr "X-Forwarded-For: 192.0.2.41"
+        rxresp
+        expect resp.status == 200
+    }
+    loop 5 {
+        txreq -url "/ClassicUI/acl_users/oidc/callback?code=x&state=y" -hdr "X-Forwarded-For: 192.0.2.41"
+        rxresp
+    }
+    txreq -url "/acl_users/oidc/callback?code=x&state=y" -hdr "X-Forwarded-For: 192.0.2.41"
+    rxresp
+    expect resp.status == 429
+} -run
+
+client c3 {
+    loop 10 {
+        txreq -req POST -url "/acl_users/saml/acs" -hdr "X-Forwarded-For: 192.0.2.42" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SAMLResponse=PHg%2B&RelayState=x"
+        rxresp
+        expect resp.status == 200
+    }
+    txreq -req POST -url "/acl_users/saml/acs" -hdr "X-Forwarded-For: 192.0.2.42" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SAMLResponse=PHg%2B&RelayState=x"
+    rxresp
+    expect resp.status == 429
+} -run
+
+# The logout of the provider comes from one address for all users: not
+# counted as a login.
+client c4 {
+    loop 12 {
+        txreq -req POST -url "/acl_users/oidc/backchannel-logout" -hdr "X-Forwarded-For: 192.0.2.43" -hdr "Content-Type: application/x-www-form-urlencoded" -body "logout_token=x.y.z"
+        rxresp
+        expect resp.status == 200
+    }
+} -run
+
+logexpect l1 -wait
+logexpect l2 -wait

@@ -1,0 +1,67 @@
+varnishtest "plone_block_api: collective.imageeditor, as volto-image-editor calls it"
+
+# @plone-collective/volto-image-editor 2.0.0-alpha.1 with
+# collective.imageeditor from the same repository: the editor's settings
+# from the site root, and the background removal of an image, posted as a
+# data URL in the context of the page.
+
+shell {printf '{"image": "data:image/png;base64,%0200000d"}' 0 > ${tmpdir}/image.json}
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+logexpect l1 -v v1 -g request {
+    expect * * VCL_Log {^waf:api-body-keys$}
+} -start
+
+client c1 {
+    txreq -url "/++api++/@image-editor-settings" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/news/my-page/@remove-background" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/image.json
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@remove-background" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"image":"data:image/jpeg;base64,/9j/4AAQSkZJRg=="}}
+    rxresp
+    expect resp.status == 200
+
+    # Not for a visitor.
+    txreq -url "/++api++/@image-editor-settings"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@remove-background" -hdr "Content-Type: application/json" -body {{"image":"data:image/png;base64,iVBORw0KGgo="}}
+    rxresp
+    expect resp.status == 401
+
+    # Only image, as text; no query; one method each.
+    txreq -req POST -url "/++api++/@remove-background" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"image":"data:image/png;base64,iVBORw0KGgo=","url":"http://169.254.169.254/"}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@remove-background" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"image":["a","b"]}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@remove-background?b_size=1" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"image":"x"}}
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@remove-background" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 405
+    txreq -req PATCH -url "/++api++/@image-editor-settings" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+} -run
+
+logexpect l1 -wait

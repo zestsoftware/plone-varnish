@@ -1,0 +1,177 @@
+varnishtest "plone_block_api: the add-ons of the EEA, as their Volto add-ons call them"
+
+# The releases of November and December 2026: volto-datablocks 10.0.0,
+# volto-plotlycharts 15.0.0, volto-banner 6.0.0, volto-redmine-helpdesk
+# 3.0.0, volto-eea-website-theme 6.0.0, volto-eea-versions 3.0.0,
+# volto-redirector 2.0.0, volto-slate-zotero 8.0.0,
+# volto-widget-geolocation 9.0.0 and volto-workflow-progress 7.0.0.
+
+shell {printf '{"image": {"encoding": "base64", "content-type": "image/png", "data": "%0100000d"}, "language": "en", "portal_type": "Image"}' 0 > ${tmpdir}/image.json}
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+client c1 {
+    # What a visitor's browser asks.
+    txreq -req POST -url "/++api++/data/population/@connector-data" -hdr "Content-Type: application/json" -body {{"form":{"db_version":"latest","country":"BE"},"data_query":[{"i":"country","o":"plone.app.querystring.operation.selection.any","v":["BE","NL"]}]}}
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/charts/emissions/@visualization"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@banner"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@banner?development=true"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@captchakey"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@captchaverify" -hdr "Content-Type: application/json" -body {{"solution":"a1b2c3.d4e5f6"}}
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@header-settings"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@genai-settings"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/publications/report/@eea.versions"
+    rxresp
+    expect resp.status == 200
+
+    # Editors.
+    txreq -req POST -url "/++api++/images/@image-metadata" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/image.json
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/images/photo/@image-metadata-regenerate" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"field":"description","language":"en"}}
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/images/photo/@image-alt" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"language":"en"}}
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@plotly_settings" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@zotero" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@geolocation" -hdr "Authorization: Bearer x" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@geodata" -hdr "Authorization: Bearer x" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/news/item/@workflow.progress" -hdr "Authorization: Bearer x" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 200
+
+    # The Manager: volto-redirector.
+    txreq -url "/++api++/@redirects?q=&b_size=25&b_start=0&search_scope=old_url" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@redirects?q=/old%20page&b_size=50&b_start=50&search_scope=both" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@redirects-statistics?q=" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@redirects" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"items":[{"path":"/old","redirect-to":"/new"}]}}
+    rxresp
+    expect resp.status == 200
+    txreq -req DELETE -url "/++api++/@redirects" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"items":["/old"]}}
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@redirects-import" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"redirects.csv\"\r\nContent-Type: text/csv\r\n\r\n/old,/new\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 200
+
+    # Not for a visitor.
+    txreq -url "/++api++/@redirects"
+    rxresp
+    expect resp.status == 401
+    txreq -url "/++api++/@plotly_settings"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/images/photo/@image-alt" -hdr "Content-Type: application/json" -body {{"language":"en"}}
+    rxresp
+    expect resp.status == 401
+    txreq -url "/++api++/news/item/@workflow.progress"
+    rxresp
+    expect resp.status == 401
+
+    # Only the keys they send, as for a visitor (also with a token).
+    txreq -req POST -url "/++api++/@captchaverify" -hdr "Content-Type: application/json" -body {{"solution":"x","email":"a@example.org"}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@captchaverify" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"solution":{"a":1}}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/data/population/@connector-data" -hdr "Content-Type: application/json" -body {{"form":{},"sql":"select 1"}}
+    rxresp
+    expect resp.status == 400
+    # At most 64 KB from a visitor, a CSV only for the import.
+    txreq -req POST -url "/++api++/data/population/@connector-data" -hdr "Content-Type: application/json" -bodylen 70000
+    rxresp
+    expect resp.status == 413
+    txreq -req POST -url "/++api++/@redirects" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ--\r\n"
+    rxresp
+    expect resp.status == 415
+
+    # Queries.
+    txreq -url "/++api++/@redirects?search_scope=all" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@redirects?pattern=*" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@redirects-statistics?b_size=10" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@banner?development=yes"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@genai-settings?x=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/charts/emissions/@visualization?version=1"
+    rxresp
+    expect resp.status == 400
+
+    # Methods: @connector-data only POST (volto-datablocks), the others
+    # one each.
+    txreq -url "/++api++/data/population/@connector-data?country=BE"
+    rxresp
+    expect resp.status == 405
+    txreq -url "/++api++/@captchaverify"
+    rxresp
+    expect resp.status == 405
+    txreq -req PATCH -url "/++api++/@redirects" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req POST -url "/++api++/@plotly_settings" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+
+    # Other endpoints of these add-ons that their Volto add-ons don't call.
+    txreq -req POST -url "/++api++/@plotly_settings_reset" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 404
+    txreq -req POST -url "/++api++/page/@llm-summary" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 404
+} -run
