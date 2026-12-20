@@ -126,7 +126,7 @@ myst:
     site without it gets a 404 from Plone.  Without a token or login cookie, 401 for everything but what a
     visitor uses: reading pages, navigation, search, listings, vocabularies
     and comments, `@site`, the registration form and inherited behaviors
-    (`@inherit`); and posting a comment,
+    (`@inherit`), and what {ref}`protection-addons` opens for visitors; and posting a comment,
     the contact form, registering, a password reset and logging in, sending
     a form of the form block and asking a code for it by mail, the public
     key of hCaptcha (`GET @hcaptcha`, for a contact form with a captcha),
@@ -272,6 +272,7 @@ unless listed.  A body: JSON, at most 64 KB, unless listed.
 
 | Add-on | Endpoints | Who | Query and body |
 |---|---|---|---|
+| collective.glossary (volto-slate-glossary) | `GET @glossary_terms`, `GET @tooltip_terms` | visitors too | |
 | collective.taxonomy (volto-taxonomy) | `GET @taxonomy`, `GET @taxonomySchema`; `POST`, `PATCH` and `DELETE @taxonomy` | token | a taxonomy with all its terms: up to the body limit (10 MB) |
 
 (protection-software)=

@@ -1,0 +1,48 @@
+varnishtest "plone_block_api: collective.glossary, as volto-slate-glossary calls it"
+
+# @rohberg/volto-slate-glossary 2.3.1 asks collective.glossary 3.2.0 for the
+# terms on every page, also for a visitor: those of the page
+# (@glossary_terms) and those for the tooltips, from the navigation root
+# (@tooltip_terms).
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+client c1 {
+    txreq -url "/++api++/glossary/@glossary_terms"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@tooltip_terms"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/en/@tooltip_terms" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/folder/page/@glossary_terms" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 200
+
+    # GET only, without a query.
+    txreq -req POST -url "/++api++/@tooltip_terms" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req DELETE -url "/++api++/glossary/@glossary_terms" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 405
+    txreq -url "/++api++/@tooltip_terms?b_size=1000"
+    rxresp
+    expect resp.status == 400
+} -run

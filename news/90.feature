@@ -1,0 +1,1 @@
+The endpoints of collective.glossary are open, so volto-slate-glossary shows its tooltips again: `GET @glossary_terms` and `GET @tooltip_terms`, also for visitors, without a query. Before, they got a 404 (`waf:api-endpoint`).
