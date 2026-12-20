@@ -916,7 +916,7 @@ sub plone_detect_software {
         set req.http.x-plone-software = "tomcat";
     } elseif (req.http.x-plone-path ~ "(?i)^/nacos(/|$)") {
         set req.http.x-plone-software = "nacos";
-    } elseif (req.http.x-plone-path ~ "(?i)^/druid/(submitlogin$|index\.html$|indexer/)") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/druid/(submitlogin$|(index|login)\.html$|indexer/)") {
         set req.http.x-plone-software = "druid";
     } elseif (req.http.x-plone-path ~ "(?i)^/(v[23]/api-docs(/|$)|openapi\.json$|swagger(-ui)?(/|$|\.(json|js|html)$))") {
         set req.http.x-plone-software = "swagger";
@@ -926,12 +926,15 @@ sub plone_detect_software {
         set req.http.x-plone-software = "struts";
     } elseif (req.http.x-plone-path ~ "(?i)^/((goform|boaform|gponform|webui)/)") {
         set req.http.x-plone-software = "router";
-    } elseif (req.http.x-plone-path ~ "(?i)^/(owa|autodiscover)(/|$)") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/((owa|autodiscover)(/|$)|ecp/(current/|default\.flt$|ddi/))") {
+        # Outlook on the web, Autodiscover, and the Exchange Control Panel:
+        # the acronym ecp only with the paths of Exchange below it.
         set req.http.x-plone-software = "exchange";
-    } elseif (req.http.x-plone-path ~ "(?i)^/(global-protect/((pre)?login\.esp$|portal/)|(\+|%2b)cscoe(\+|%2b)/|remote/login(/|$)|dana-na(/|$)|vpn/index\.html$|sslvpn/login\.html$)") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/(global-protect/((pre)?login\.esp$|portal/)|(\+|%2b)cscoe(\+|%2b)/|remote/login(/|$)|dana-na(/|$)|vpn/(index\.html$|js/rdx/|pluginlist\.xml$)|sslvpn/(login\.html|login/login)$)") {
         # GlobalProtect, Cisco, Fortinet, Pulse Secure (/dana-na), Citrix
-        # NetScaler and other SSL VPN appliances.  The ordinary word vpn only
-        # with the file of the appliance.
+        # NetScaler (/vpn), SonicWall (/sslvpn) and other SSL VPN appliances.
+        # The ordinary words vpn and sslvpn only with the files of the
+        # appliances.
         set req.http.x-plone-software = "vpn";
     } elseif (req.http.x-plone-path ~ "(?i)^/umbraco(/|$)") {
         set req.http.x-plone-software = "umbraco";
