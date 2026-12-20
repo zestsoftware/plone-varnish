@@ -85,8 +85,10 @@ sub plone_recv {
         }
     }
     # A cookie that changes the page (a status message, the language, the
-    # clipboard): not from the cache.  The load balancer cookies don't.
-    if (req.http.Cookie ~ "(^|;\s*)(statusmessages|I18N_LANGUAGE|__cp|__rf|beaker\.session|authomatic)=") {
+    # clipboard): not from the cache.  The load balancer cookies don't.  The
+    # language not where the cache key has it (x-plone-language, volto.vcl).
+    if (req.http.Cookie ~ "(^|;\s*)(statusmessages|__cp|__rf|beaker\.session|authomatic)=" ||
+        (req.http.Cookie ~ "(^|;\s*)I18N_LANGUAGE=" && !req.http.x-plone-language)) {
         return (pass);
     }
 

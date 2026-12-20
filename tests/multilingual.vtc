@@ -31,7 +31,8 @@ server s1 {
            -hdr "Set-Cookie: other=1; Path=/" \
            -body "<html>other</html>"
 
-    # The root: the cookie decides the redirect, so it is kept and passed.
+    # The root: the cookie decides the redirect, so it is kept (and the
+    # redirect cached per language, see multilingual_root.vtc).
     rxreq
     expect req.url == "/"
     expect req.http.Cookie == "I18N_LANGUAGE=en"

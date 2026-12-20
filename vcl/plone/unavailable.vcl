@@ -30,12 +30,13 @@ import var;
 
 # The body for a request that the backend couldn't answer.  Called from the
 # client and the backend side: in var plone_unavailable_url and
-# plone_unavailable_method, out var plone_unavailable_type and
-# plone_unavailable_body.
+# plone_unavailable_method, out var plone_unavailable_type and, for the REST
+# API, plone_unavailable_body.  The page is not copied into a var: that copy
+# is in the workspace (96k), and a bigger page (with its CSS, fonts and images
+# inline) would give an empty 503.  The callers set it from the file.
 sub plone_unavailable_body {
     if (var.get("plone_unavailable_url") !~ "^/\+\+api\+\+(/|\?|$)") {
         var.set("plone_unavailable_type", "text/html; charset=utf-8");
-        var.set("plone_unavailable_body", std.fileread("/etc/varnish/plone/unavailable.html"));
         return;
     }
     if (var.get("plone_unavailable_url") ~ "^/\+\+api\+\+/[a-z]{2}(-[a-z]{2})?(/|\?|$)") {
@@ -82,7 +83,11 @@ sub plone_unavailable_backend_error {
     var.set("plone_unavailable_method", bereq.method);
     call plone_unavailable_body;
     set beresp.http.Content-Type = var.get("plone_unavailable_type");
-    set beresp.body = var.get("plone_unavailable_body");
+    if (var.get("plone_unavailable_type") ~ "^text/html") {
+        set beresp.body = std.fileread("/etc/varnish/plone/unavailable.html");
+    } else {
+        set beresp.body = var.get("plone_unavailable_body");
+    }
     return (deliver);
 }
 
@@ -96,7 +101,11 @@ sub plone_unavailable_synth {
         var.set("plone_unavailable_method", req.method);
         call plone_unavailable_body;
         set resp.http.Content-Type = var.get("plone_unavailable_type");
-        set resp.body = var.get("plone_unavailable_body");
+        if (var.get("plone_unavailable_type") ~ "^text/html") {
+            set resp.body = std.fileread("/etc/varnish/plone/unavailable.html");
+        } else {
+            set resp.body = var.get("plone_unavailable_body");
+        }
         return (deliver);
     }
 }

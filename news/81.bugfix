@@ -1,0 +1,1 @@
+A page in `/etc/varnish/plone/unavailable.html` bigger than the workspace (96k), such as one with its CSS, fonts and images inline, gave an empty 503: `plone/unavailable.vcl` copied it into the workspace first. Now Varnish serves it straight from the file.
