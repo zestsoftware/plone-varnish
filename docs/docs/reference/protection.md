@@ -163,7 +163,7 @@ myst:
     digits in a search there, 50%50, which Plone would change anyway).  A body must be
     JSON (`@aliases` also takes its CSV file): 415.  At most 64 KB, except
     where editors upload (content, users, control panels, types, aliases,
-    taxonomies)
+    taxonomies, an image for background removal)
     and copy or move many items, and from a visitor always, but for a form
     of the form block (its attachments come in base64): 413.  What a visitor sends to log in, comment,
     reset a password and the contact form may only have the keys Volto
@@ -276,6 +276,7 @@ unless listed.  A body: JSON, at most 64 KB, unless listed.
 | collective.bbcodesnippets (TinyMCE in Classic UI) | `GET @bbcodesnippets_enabled` | token or login cookie | |
 | collective.bookmarks (its Classic UI, volto-bookmarks) | `GET @bookmarks`; `GET`, `PUT`, `POST` and `DELETE @bookmark` | token or login cookie | `GET @bookmarks` only `group`, `GET @bookmark` only `uid` and `group`, each once; a body only `uid`, `group`, `queryparams` and `created` (text) and `payload` (any JSON). Not `owner`: collective.bookmarks takes it from anyone, so a user would read and fill the bookmarks of someone else |
 | collective.glossary (volto-slate-glossary) | `GET @glossary_terms`, `GET @tooltip_terms` | visitors too | |
+| collective.imageeditor (volto-image-editor) | `GET @image-editor-settings`, `POST @remove-background` | token | `@remove-background` only `image`, as text (a data URL), up to the body limit (10 MB) |
 | collective.taxonomy (volto-taxonomy) | `GET @taxonomy`, `GET @taxonomySchema`; `POST`, `PATCH` and `DELETE @taxonomy` | token | a taxonomy with all its terms: up to the body limit (10 MB) |
 | collective.volto.dropdownmenu (volto-dropdownmenu) | `GET @dropdown-menu` | visitors too | |
 | collective.volto.secondarymenu (volto-secondarymenu) | `GET @secondary-menu` | visitors too | |

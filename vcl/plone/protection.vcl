@@ -570,6 +570,11 @@ sub plone_block_junk_json {
         if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22(?:email|uid)\x22\s*+:\s*+\x22(?:[^\x22\\]++|\\.)*+\x22(?:\s*+,\s*+\x22(?:email|uid)\x22\s*+:\s*+\x22(?:[^\x22\\]++|\\.)*+\x22)*+)?\s*+\}\s*+\z") != 1) {
             set req.http.x-plone-waf = "api-body-keys CWE-915";
         }
+    } elseif (req.http.x-plone-api-keys == "remove-background") {
+        # collective.imageeditor: the image as a data URL, nothing else.
+        if (bodyaccess.rematch_req_body("\A\s*+\{\s*+(?:\x22image\x22\s*+:\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+)?\}\s*+\z") != 1) {
+            set req.http.x-plone-waf = "api-body-keys CWE-915";
+        }
     } elseif (req.http.x-plone-api-keys == "bookmark") {
         # collective.bookmarks: what Classic UI (with created) and
         # volto-bookmarks (with queryparams) send; payload is any JSON.  Not
@@ -726,7 +731,9 @@ sub plone_block_api {
     # cookie) and volto-bookmarks (token); not for a visitor.
     # collective.bbcodesnippets: @bbcodesnippets_enabled, the snippets for
     # its menu in TinyMCE in Classic UI, GET, not for a visitor.
-    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|bbcodesnippets_enabled|blocks-schema|blocktypes|bookmark|bookmarks|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|dropdown-menu|email-notification|form-data|form-data-clear|form-data-export|glossary_terms|groups|hcaptcha|history|inherit|linkintegrity|lock|login|login-authomatic|login-oidc|login-renew|logout|logout-oidc|move|navigation|navroot|querystring|querystring-search|relations|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|submit-form|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|vocabularies|workflow|workingcopy))$") {
+    # collective.imageeditor (volto-image-editor): @image-editor-settings
+    # (GET) and @remove-background (POST of an image), not for a visitor.
+    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|bbcodesnippets_enabled|blocks-schema|blocktypes|bookmark|bookmarks|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|dropdown-menu|email-notification|form-data|form-data-clear|form-data-export|glossary_terms|groups|hcaptcha|history|image-editor-settings|inherit|linkintegrity|lock|login|login-authomatic|login-oidc|login-renew|logout|logout-oidc|move|navigation|navroot|querystring|querystring-search|relations|remove-background|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|submit-form|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|vocabularies|workflow|workingcopy))$") {
         set req.http.x-plone-waf = "api-endpoint CWE-425 CAPEC-87 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -735,7 +742,7 @@ sub plone_block_api {
     # Method enforcement (allowlist of methods per endpoint, CWE-749).
     # HEAD is a GET; OPTIONS is the preflight of CORS, for every endpoint.
     set req.http.x-plone-api = regsub(req.method, "^HEAD$", "GET") + " " + req.http.x-plone-api;
-    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|bbcodesnippets_enabled|blocks-schema|blocktypes|bookmark|bookmarks|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|dropdown-menu|form-data|form-data-export|glossary_terms|groups|hcaptcha|history|inherit|linkintegrity|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|relations|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|bookmark|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-authomatic|login-oidc|login-renew|logout|move|querystring-search|relations|sharing|submit-form|taxonomy|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|taxonomy|transactions|types|users|workingcopy))|PUT @(bookmark|types)|DELETE (content|@(aliases|bookmark|comments|content-rules|controlpanels|form-data-clear|groups|lock|relations|taxonomy|translations|users|workingcopy)))$") {
+    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|bbcodesnippets_enabled|blocks-schema|blocktypes|bookmark|bookmarks|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|dropdown-menu|form-data|form-data-export|glossary_terms|groups|hcaptcha|history|image-editor-settings|inherit|linkintegrity|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|relations|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|bookmark|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-authomatic|login-oidc|login-renew|logout|move|querystring-search|relations|remove-background|sharing|submit-form|taxonomy|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|taxonomy|transactions|types|users|workingcopy))|PUT @(bookmark|types)|DELETE (content|@(aliases|bookmark|comments|content-rules|controlpanels|form-data-clear|groups|lock|relations|taxonomy|translations|users|workingcopy)))$") {
         set req.http.x-plone-waf = "api-method attack-generic CWE-749";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -919,7 +926,8 @@ sub plone_block_api_query {
 # file for @aliases (protocol enforcement: Zope reads a form, plone.restapi
 # reads JSON, CWE-436), and its size (CWE-770).  Editors upload in content,
 # users (portrait), the control panels (site logo), types and aliases, and a
-# taxonomy comes with all its terms and translations (@taxonomy): there
+# taxonomy comes with all its terms and translations (@taxonomy), and an
+# image to remove its background from (@remove-background): there
 # the body limit of plone_block_junk_body, and so in a copy or move of many
 # items (a path each).  A form of the form block too, also from a visitor:
 # its attachments come as base64.  Everything else, and anything else a
@@ -954,7 +962,7 @@ sub plone_block_api_body {
     }
     if (req.http.x-plone-api !~ "^POST @submit-form$" &&
         (req.http.x-plone-anonymous ||
-         req.http.x-plone-api !~ "^(POST|PATCH) (content|@(users|controlpanels|aliases|taxonomy))$|^POST @(copy|move)$|^(PUT|PATCH) @types$") &&
+         req.http.x-plone-api !~ "^(POST|PATCH) (content|@(users|controlpanels|aliases|taxonomy))$|^POST @(copy|move|remove-background)$|^(PUT|PATCH) @types$") &&
         (std.integer(req.http.Content-Length, 0) > 65536 ||
          (req.http.Transfer-Encoding && !std.cache_req_body(64KB)))) {
         set req.http.x-plone-waf = "api-body-size attack-protocol CWE-770";
@@ -980,6 +988,8 @@ sub plone_block_api_body {
         set req.http.x-plone-api-keys = "submit-form";
     } elseif (req.http.x-plone-api ~ "^POST @validate-email-address$") {
         set req.http.x-plone-api-keys = "validate-email-address";
+    } elseif (req.http.x-plone-api ~ "^POST @remove-background$") {
+        set req.http.x-plone-api-keys = "remove-background";
     } elseif (req.http.x-plone-api ~ "^(PUT|POST|DELETE) @bookmark$") {
         set req.http.x-plone-api-keys = "bookmark";
     } elseif (req.http.x-plone-api ~ "^POST @querystring-search$") {
