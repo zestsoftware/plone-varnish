@@ -15,37 +15,6 @@ A pre-release, such as `2.0.0b1`, is only published under its own version,
 to try on a test server: `:2` and `:2.0` follow with the final release.
 
 
-## 2.0.2, 2026-12-20
-
-**Summary:** more scanners are turned away: requests for the files of
-Citrix and SonicWall VPNs, Microsoft Exchange and Druid.
-
-Image: `ghcr.io/zestsoftware/plone-varnish:2.0.2`, also `:2.0` and `:2`
-
-### Before you update
-
-- **Nothing to do,** unless your site has a page at one of the new addresses
-  below, such as `/druid/login.html` or a page `current` in a folder `/ecp`.
-  Visitors would get "Not found" for it after the update. To keep it, add
-  its path to your allow list, for example:
-
-  ```
-  ^/druid/login\.html$ -> allow
-  ```
-
-  Pages called `/vpn`, `/sslvpn`, `/ecp` or `/druid` themselves are not
-  affected.
-
-### Added
-
-- **More scanners are turned away:** requests for the files of Citrix
-  NetScaler and SonicWall VPNs, the control panel of Microsoft Exchange
-  (`/ecp/`) and the login page of Druid get "Not found" from Varnish, so
-  Plone does not have to spend time on them.
-
-Details: [#52](https://github.com/zestsoftware/plone-varnish/issues/52).
-
-
 ## 2.0.1, 2026-12-19
 
 **Summary:** Varnish can keep a Volto site readable while Plone or Volto
