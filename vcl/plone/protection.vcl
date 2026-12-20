@@ -1493,6 +1493,16 @@ sub plone_block_junk_path {
 # The path as Zope reads it (@login/ is @login).  An IPv6 client counts per
 # /64.
 #
+# Each limit is a setting in the site's own vcl_init, "<number>/<period>",
+# with the name of the limit (client, auth, login, mail, form, users,
+# comments, search) after plone_ratelimit_:
+#
+#     sub vcl_init {
+#         var.global_set("plone_ratelimit_form", "200/1h");
+#     }
+#
+# The defaults are in plone_ratelimit_setting (client.vcl).
+#
 # Rejected requests are logged, see them with:
 #   varnishlog -g request -q 'VCL_Log ~ "^waf:" and RespStatus == 429'
 sub plone_ratelimit {
@@ -1500,6 +1510,10 @@ sub plone_ratelimit {
     # @login/. are @login.
     set req.http.x-plone-rl = regsuball(regsub(req.url, "\?.*$", ""),
         "(?i)/(\.|%2e)?(?=/|$)", "") + regsub(req.url, "^[^?]*", "");
+    # The login limit, for the first two branches (plone_ratelimit_setting,
+    # client.vcl).
+    var.set("plone_ratelimit", "login");
+    call plone_ratelimit_setting;
     if ((req.method == "POST" &&
          (req.http.x-plone-rl ~ "^[^?]*/(@|%40)login(\?|$)" ||
           req.http.x-plone-rl ~ "(?i)^[^?]*/((@|%40){2}|(\+|%2b){2}view(\+|%2b){2})?(login|login_form|failsafe_login)(\?|$)")) ||
@@ -1509,11 +1523,11 @@ sub plone_ratelimit {
         # string or a form on any page (PAS reads __ac_password everywhere,
         # also with a converter, its : or . URL encoded too), and in a JSON
         # body (x-plone-login, plone_block_junk_body).
-        if (vsthrottle.is_denied("login:" + req.http.x-client-key, 10, 60s)) {
+        if (vsthrottle.is_denied("login:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
             set req.http.x-plone-waf = "ratelimit-login CWE-307 OAT-008";
         }
     } elseif (req.http.Authorization ~ "(?i)^\s*basic\s" &&
-              vsthrottle.remaining("login:" + req.http.x-client-key, 10, 60s) < 1) {
+              vsthrottle.remaining("login:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period")) < 1) {
         # HTTP Basic authentication checks a password on any URL: refused
         # once the failed ones (plone_deliver counts a 401) or the logins
         # above used up the limit.  A script with the right password isn't
@@ -1523,19 +1537,27 @@ sub plone_ratelimit {
               req.http.x-plone-rl ~ "^[^?]*/(@|%40)(email-notification|validate-email-address|users/[^/?]+/reset-password)(\?|$)") {
         # A password change has a body, and sends no mail.  The form block
         # mails a code to any address typed in (@validate-email-address).
-        if (vsthrottle.is_denied("mail:" + req.http.x-client-key, 20, 1h)) {
+        var.set("plone_ratelimit", "mail");
+        call plone_ratelimit_setting;
+        if (vsthrottle.is_denied("mail:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
             set req.http.x-plone-waf = "ratelimit-mail CWE-799 OAT-017";
         }
     } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)submit-form(\?|$)") {
-        if (vsthrottle.is_denied("form:" + req.http.x-client-key, 60, 1h)) {
+        var.set("plone_ratelimit", "form");
+        call plone_ratelimit_setting;
+        if (vsthrottle.is_denied("form:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
             set req.http.x-plone-waf = "ratelimit-form CWE-799 OAT-017";
         }
     } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)users(\?|$)") {
-        if (vsthrottle.is_denied("users:" + req.http.x-client-key, 20, 1h)) {
+        var.set("plone_ratelimit", "users");
+        call plone_ratelimit_setting;
+        if (vsthrottle.is_denied("users:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
             set req.http.x-plone-waf = "ratelimit-users CWE-799 OAT-019";
         }
     } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)comments(/[^/?]*)?(\?|$)") {
-        if (vsthrottle.is_denied("comments:" + req.http.x-client-key, 60, 1h)) {
+        var.set("plone_ratelimit", "comments");
+        call plone_ratelimit_setting;
+        if (vsthrottle.is_denied("comments:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
             set req.http.x-plone-waf = "ratelimit-comments CWE-799 OAT-017";
         }
     } elseif (req.http.Cookie !~ "(^|;\s*)(__ac|auth_token)=" && !req.http.Authorization &&
@@ -1545,7 +1567,9 @@ sub plone_ratelimit {
         # Also with a converter (its : or . URL encoded too), and in a query
         # of @querystring-search (in its query string, or in its body:
         # x-plone-fts, set by plone_block_junk_json).
-        if (vsthrottle.is_denied("search:" + req.http.x-client-key, 30, 60s)) {
+        var.set("plone_ratelimit", "search");
+        call plone_ratelimit_setting;
+        if (vsthrottle.is_denied("search:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
             set req.http.x-plone-waf = "ratelimit-search CWE-770 OAT-015";
         }
     }
@@ -1558,11 +1582,12 @@ sub plone_ratelimit {
         return (synth(429, "Too Many Requests"));
     }
     if (req.http.Cookie ~ "(^|;\s*)(__ac|auth_token)=" || req.http.Authorization) {
-        if (vsthrottle.is_denied("auth:" + req.http.x-client-key, 300, 10s)) {
-            call plone_ratelimit_log;
-            return (synth(429, "Too Many Requests"));
-        }
-    } elseif (vsthrottle.is_denied("client:" + req.http.x-client-key, 100, 10s)) {
+        var.set("plone_ratelimit", "auth");
+    } else {
+        var.set("plone_ratelimit", "client");
+    }
+    call plone_ratelimit_setting;
+    if (vsthrottle.is_denied(var.get("plone_ratelimit") + ":" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
         call plone_ratelimit_log;
         return (synth(429, "Too Many Requests"));
     }

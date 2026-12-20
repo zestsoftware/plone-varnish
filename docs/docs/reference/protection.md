@@ -264,6 +264,26 @@ myst:
   `plone_detect_client_ip`).  vsthrottle refills the limit all the
   time, so a burst gets a few more than the number.
 
+  Each limit is a setting, `plone_ratelimit_<name>`, set with
+  `var.global_set` in the `vcl_init` of the site: a number from 1, `/`, and
+  a period with its unit (`ms`, `s`, `m`, `h`, `d`, `w`, `y`).  Spaces
+  around them are allowed.  A value that is not that keeps the default, and
+  logs `ratelimit-setting: plone_ratelimit_<name> is not <number>/<period>,
+  so <default>` with each request that uses it.  `plone_ratelimit_setting`
+  of `plone/client.vcl` reads them, also for `plone_deliver`, which counts
+  failed HTTP Basic logins.
+
+  | Setting | Default |
+  |---|---|
+  | `plone_ratelimit_client` | `100/10s` |
+  | `plone_ratelimit_auth` | `300/10s` |
+  | `plone_ratelimit_login` | `10/1m` |
+  | `plone_ratelimit_mail` | `20/1h` |
+  | `plone_ratelimit_form` | `60/1h` |
+  | `plone_ratelimit_users` | `20/1h` |
+  | `plone_ratelimit_comments` | `60/1h` |
+  | `plone_ratelimit_search` | `30/1m` |
+
 (protection-addons)=
 
 ## Add-ons

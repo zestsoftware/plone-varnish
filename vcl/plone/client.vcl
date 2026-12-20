@@ -21,6 +21,7 @@
 vcl 4.1;
 
 import std;
+import var;
 
 # Sets req.http.x-client-ip.
 #
@@ -91,4 +92,48 @@ sub plone_purge_allowed {
     if (!client.ip ~ plone_purge || req.http.X-Forwarded-For ~ ",") {
         return (synth(405, "This IP is not allowed to send PURGE or BAN requests."));
     }
+}
+
+# A rate limit of plone_ratelimit (protection.vcl) and plone_deliver
+# (caching.vcl): how many requests in how much time, "<number>/<period>"
+# (60/1h, 10/1m, 100/10s).  A site sets another in its own vcl_init:
+#
+#     sub vcl_init {
+#         var.global_set("plone_ratelimit_form", "200/1h");
+#     }
+#
+# Without one the default below applies, and also with a value that is not
+# a number from 1 and a period, with a VCL_Log line that says so.  In: var
+# plone_ratelimit, the name of the limit.  Out: var plone_ratelimit_limit
+# (an INT) and plone_ratelimit_period (a DURATION).
+sub plone_ratelimit_setting {
+    if (var.get("plone_ratelimit") == "client") {
+        var.set("plone_ratelimit_default", "100/10s");
+    } elseif (var.get("plone_ratelimit") == "auth") {
+        var.set("plone_ratelimit_default", "300/10s");
+    } elseif (var.get("plone_ratelimit") == "login") {
+        var.set("plone_ratelimit_default", "10/1m");
+    } elseif (var.get("plone_ratelimit") == "mail") {
+        var.set("plone_ratelimit_default", "20/1h");
+    } elseif (var.get("plone_ratelimit") == "form") {
+        var.set("plone_ratelimit_default", "60/1h");
+    } elseif (var.get("plone_ratelimit") == "users") {
+        var.set("plone_ratelimit_default", "20/1h");
+    } elseif (var.get("plone_ratelimit") == "comments") {
+        var.set("plone_ratelimit_default", "60/1h");
+    } elseif (var.get("plone_ratelimit") == "search") {
+        var.set("plone_ratelimit_default", "30/1m");
+    }
+    var.set("plone_ratelimit_value", var.global_get("plone_ratelimit_" + var.get("plone_ratelimit")));
+    if (var.get("plone_ratelimit_value") !~ "^\s*[1-9][0-9]{0,8}\s*/\s*[0-9]+(\.[0-9]+)?(ms|s|m|h|d|w|y)\s*$") {
+        if (var.get("plone_ratelimit_value") ~ ".") {
+            std.log("ratelimit-setting: plone_ratelimit_" + var.get("plone_ratelimit") +
+                " is not <number>/<period>, so " + var.get("plone_ratelimit_default"));
+        }
+        var.set("plone_ratelimit_value", var.get("plone_ratelimit_default"));
+    }
+    var.set_int("plone_ratelimit_limit",
+        std.integer(regsub(var.get("plone_ratelimit_value"), "^\s*([0-9]+).*$", "\1"), 1));
+    var.set_duration("plone_ratelimit_period",
+        std.duration(regsub(var.get("plone_ratelimit_value"), "^[^/]*/\s*(\S+)\s*$", "\1"), 1s));
 }

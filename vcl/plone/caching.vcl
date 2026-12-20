@@ -18,6 +18,7 @@
 vcl 4.1;
 
 import std;
+import var;
 import vsthrottle;
 
 sub plone_recv {
@@ -264,7 +265,9 @@ sub plone_deliver {
     # (protection.vcl), with the same key, which refuses Basic once ten
     # failed in a minute.
     if (resp.status == 401 && req.http.Authorization ~ "(?i)^\s*basic\s") {
-        if (vsthrottle.is_denied("login:" + req.http.x-client-key, 10, 60s)) {
+        var.set("plone_ratelimit", "login");
+        call plone_ratelimit_setting;
+        if (vsthrottle.is_denied("login:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
         }
     }
     if (obj.hits > 0) {

@@ -108,7 +108,8 @@ requests get a 429 until the minute is over.  Give it a token instead
 The allow list does not help for the rules on a body: a page with a text that
 starts with `allowedRolesAndUsers` (a title, or the word formatted as code)
 can't be saved through the REST API.  Write it another way.  Nor for the rate
-limits.
+limits: set a limit that is too low for your site in `vcl_init` instead
+(`plone_ratelimit_form`, see {doc}`set-up`).
 
 - No comments: a line that is not `<regexp> -> <value>`, or a regular
   expression that does not compile, makes Varnish ignore the whole file

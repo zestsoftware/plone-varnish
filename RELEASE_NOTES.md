@@ -39,7 +39,7 @@ Image: `ghcr.io/zestsoftware/plone-varnish:2.0.2`, also `:2.0` and `:2`
   `@submit-form` in the allow list before, forms had no limit. Now one
   address can send 60 forms an hour, and ask 20 codes by mail an hour
   (`@validate-email-address`, counted with the contact form and password
-  resets).
+  resets). If that is too low, set it higher in your `vcl_init`, see below.
 - **Does your allow list open an endpoint that only editors use?** Nothing
   changes, but you can now require a token for it, and name its methods:
   `^api:@my-endpoint$ -> allow-token:GET,POST`. See
@@ -60,6 +60,10 @@ Image: `ghcr.io/zestsoftware/plone-varnish:2.0.2`, also `:2.0` and `:2`
   with. The rest of `acl_users` stays blocked.
 - **The allow list can limit an endpoint** to the methods it needs
   (`allow:POST,PATCH`), and to editors (`allow-token`).
+- **Each rate limit can be set** in the `vcl_init` of your `default.vcl`,
+  for example more forms for many people behind one address:
+  `var.global_set("plone_ratelimit_form", "200/1h");`. See
+  [If a rate limit is too low for your site](https://zestsoftware.github.io/plone-varnish/how-to-guides/set-up.html#if-a-rate-limit-is-too-low-for-your-site).
 - **Multilingual Volto sites:** the redirect of the home page to a language
   folder comes from the cache, once for each language of the site.
 - **More scans of other software get a 404:** Citrix NetScaler, SonicWall,
@@ -99,7 +103,8 @@ Details: [#52](https://github.com/zestsoftware/plone-varnish/issues/52),
 [#93](https://github.com/zestsoftware/plone-varnish/issues/93),
 [#94](https://github.com/zestsoftware/plone-varnish/issues/94),
 [#95](https://github.com/zestsoftware/plone-varnish/issues/95),
-[#98](https://github.com/zestsoftware/plone-varnish/issues/98).
+[#98](https://github.com/zestsoftware/plone-varnish/issues/98),
+[#99](https://github.com/zestsoftware/plone-varnish/issues/99).
 
 
 ## 2.0.1, 2026-12-19

@@ -1,0 +1,101 @@
+varnishtest "plone_ratelimit: the limits as settings in vcl_init (plone_ratelimit_setting)"
+
+# Per hour, vsthrottle refills one request in minutes: the request after the
+# limit gets the 429.  A value that can't be read keeps the default, with a
+# VCL_Log line.  Allowed requests get a 204 from Varnish itself.
+
+server s1 {
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_ratelimit_client", "40/1h");
+        var.global_set("plone_ratelimit_auth", " 5 / 1h ");
+        var.global_set("plone_ratelimit_form", "2/1h");
+        var.global_set("plone_ratelimit_users", "1/1.5h");
+        var.global_set("plone_ratelimit_login", "0/1h");
+        var.global_set("plone_ratelimit_comments", "10 an hour");
+    }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        return (pass);
+    }
+    sub vcl_pass {
+        call plone_ratelimit;
+        return (synth(204));
+    }
+} -start
+
+logexpect l1 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.50' and RespStatus == 429" {
+    expect * * VCL_Log {^waf:ratelimit-login$}
+} -start
+logexpect l2 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.50'" {
+    expect * * VCL_Log {^ratelimit-setting: plone_ratelimit_login is not <number>/<period>, so 10/1m$}
+} -start
+logexpect l3 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.51'" {
+    expect * * VCL_Log {^ratelimit-setting: plone_ratelimit_comments is not <number>/<period>, so 60/1h$}
+} -start
+
+client c1 {
+    # The general limits.
+    loop 40 {
+        txreq -hdr "X-Forwarded-For: 192.0.2.40"
+        rxresp
+        expect resp.status == 204
+    }
+    txreq -hdr "X-Forwarded-For: 192.0.2.40"
+    rxresp
+    expect resp.status == 429
+    loop 5 {
+        txreq -hdr "X-Forwarded-For: 192.0.2.41" -hdr "Authorization: Bearer x"
+        rxresp
+        expect resp.status == 204
+    }
+    txreq -hdr "X-Forwarded-For: 192.0.2.41" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 429
+
+    # Those of the REST API, also with a fraction in the period.
+    loop 2 {
+        txreq -req POST -url "/++api++/form/@submit-form" -hdr "X-Forwarded-For: 192.0.2.42"
+        rxresp
+        expect resp.status == 204
+    }
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "X-Forwarded-For: 192.0.2.42"
+    rxresp
+    expect resp.status == 429
+    txreq -req POST -url "/++api++/@users" -hdr "X-Forwarded-For: 192.0.2.43"
+    rxresp
+    expect resp.status == 204
+    txreq -req POST -url "/++api++/@users" -hdr "X-Forwarded-For: 192.0.2.43"
+    rxresp
+    expect resp.status == 429
+
+    # Not a number from 1 and a period: the default.
+    loop 10 {
+        txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 192.0.2.50"
+        rxresp
+        expect resp.status == 204
+    }
+    loop 5 {
+        txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 192.0.2.50"
+        rxresp
+    }
+    loop 30 {
+        txreq -req POST -url "/++api++/page/@comments" -hdr "X-Forwarded-For: 192.0.2.51"
+        rxresp
+        expect resp.status == 204
+    }
+} -run
+
+logexpect l1 -wait
+logexpect l2 -wait
+logexpect l3 -wait
