@@ -229,6 +229,20 @@ final release, not this beta.
   becomes `VCL_Log:waf ~ "^ratelimit"`, and `%{VCL_Log:ratelimit}x` (the
   address) becomes `%{VCL_Log:waf-client}x`.
 
+- **Does a varnishncsa write the requests of the rate limit to a log file,**
+  such as a second run of the `matomoaitracker-varnishncsa` image with
+  `QUERY` and `FORMAT_FILE`? With the query `VCL_Log:ratelimit` it keeps
+  running without an error, but writes nothing any more. Change the query
+  and the format as above, for example in the environment of the service:
+
+  ```yaml
+  QUERY: 'VCL_Log:waf ~ "^ratelimit"'
+  ```
+
+  and in the format file `"rule": "%{VCL_Log:waf}x"` and
+  `"client_ip": "%{VCL_Log:waf-client}x"`. The log of the Matomo AI Tracker
+  itself (`VCL_Log:ai-bot`, `ai-bots.format`) does not change.
+
 - **Volto sites: does the Volto server reach Plone through Varnish?** It
   has to reach Plone directly, with `RAZZLE_INTERNAL_API_PATH`, as in the
   Volto example. Through Varnish it is a visitor without a login, and its
@@ -813,6 +827,14 @@ Image: `ghcr.io/zestsoftware/plone-varnish:1.2.3`
 
 - Only for sites with the Matomo AI Tracker: update the add-on, its shipper
   and its varnishncsa image to 1.1.0 together with this release.
+- **Does your site keep its own `ai-bots.format`,** in a varnishncsa image
+  of its own or a varnishncsa service without Docker? Without the new
+  format, AI agents that sign their requests, such as ChatGPT's agent, are
+  not counted: the Varnish log knows them, but the add-on only recognises
+  them by their `Signature-Agent`, which the old format leaves out. Nothing
+  reports an error. Copy `varnishncsa/ai-bots.format` of
+  collective.matomoaitracker 1.1.0: it adds `signature`, `signature_input`
+  and `signature_agent`.
 
 ### Changed
 

@@ -21,7 +21,8 @@ myst:
   - Cookies other than Plone's and a load balancer's are removed.  A request
     that still has `statusmessages`, `I18N_LANGUAGE` or the clipboard is
     passed: the page depends on it.  On Volto sites `plone_volto_recv`
-    removes `I18N_LANGUAGE` first where the URL has a language.
+    removes `I18N_LANGUAGE` first where the URL has a language, and keys the
+    root on it (`x-plone-language`), which then is not passed for it.
   - JSON for a URL that also has an HTML page (plone.restapi with Classic UI)
     is passed.  Large media and archives are streamed, not stored.
 - `plone_backend_response`: caches what the backend allows with

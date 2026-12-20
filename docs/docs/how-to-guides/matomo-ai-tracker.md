@@ -14,7 +14,11 @@ myst:
 
 - The add-on's `varnish/matomoaitracker.vcl`, unchanged, of the release in the
   image label `io.github.collective.matomoaitracker.version`.  Use the
-  add-on, its shipper and varnishncsa images of that release.
+  add-on, its shipper and varnishncsa images of that release.  A site with a
+  varnishncsa of its own (its own image, or a service without Docker) also
+  uses that release's `varnishncsa/ai-bots.format`: with an older one, the
+  add-on silently drops the AI agents it knows only by their
+  `Signature-Agent`.
 - `matomoaitracker_recv` writes `ai-bot:<category>` to the Varnish log for AI
   bots, including AI agents that browse with a real browser and sign their
   requests (`Signature-Agent`, Web Bot Auth) as `agent`, and answers `@@matomoaitracker` with a 404;
