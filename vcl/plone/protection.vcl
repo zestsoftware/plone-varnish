@@ -689,10 +689,20 @@ sub plone_block_api_query {
     # "&name=value&name2" for the rules below: a name is each "&" with what
     # follows, up to "=", "&" or the end.
     set req.http.x-plone-query = regsub(req.url, "^[^?]*\?", "&");
+    # A : URL encoded in a name is a : for Zope, and for the rules below
+    # (b_size%3Aint is b_size:int): plone.restapi writes the links of its
+    # batching so (Python's urlencode), metadata_fields%3Alist=x for
+    # metadata_fields:list=x.  The first %3A of each name per pass, as long
+    # as no other encoded character comes before it; what is left gets the
+    # 400 below.
+    set req.http.x-plone-query = regsuball(req.http.x-plone-query, "(?i)(&[^&=%]*)%3a", "\1:");
+    set req.http.x-plone-query = regsuball(req.http.x-plone-query, "(?i)(&[^&=%]*)%3a", "\1:");
+    set req.http.x-plone-query = regsuball(req.http.x-plone-query, "(?i)(&[^&=%]*)%3a", "\1:");
     if (req.http.x-plone-query ~ "(?i)&[^&=]*%(3[0-9a]|[46][1-9a-f]|[57][0-9a]|5f|2[de])") {
         # A letter, digit, _, ., : or - URL encoded in a name, which would
         # hide it from the rules below (b%5Fsize).  Browsers and Volto never
-        # encode them.
+        # encode them; a : that is still encoded is in a name with more than
+        # three, or after another encoded character.
         set req.http.x-plone-waf = "api-query CWE-20";
     } elseif (req.http.x-plone-api ~ " @querystring-search$" &&
               req.http.x-plone-query ~ "(?i)&query=[^&]*%25[0-9a-f]{2}") {

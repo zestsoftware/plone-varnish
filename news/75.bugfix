@@ -1,0 +1,1 @@
+A `:` URL encoded in the name of a query parameter of the REST API (`metadata_fields%3Alist`) is read as `:`, as Zope does, instead of refused with a 400 (`waf:api-query`): plone.restapi writes the links of its batching so, and a page that loads more results with `batching.next` got a 400 for the next page.  An encoded converter is still seen (`b_size%3Aint`).
