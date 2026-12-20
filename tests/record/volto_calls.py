@@ -144,9 +144,9 @@ CALLS = [
 CONTENT = ("getContent", "createContent", "updateContent", "deleteContent")
 
 
-def match(method, path):
+def match(method, path, calls=CALLS):
     """The calls a recorded request (method, path behind /++api++) can be."""
-    hits = [name for name, m, rx in CALLS if m == method and re.fullmatch(rx, path)]
+    hits = [name for name, m, rx in calls if m == method and re.fullmatch(rx, path)]
     # A path with /@ is never plain content.
     if "/@" in path.split("?")[0] or path.startswith("@"):
         hits = [h for h in hits if re.split(r"[ ,]", h)[0] not in CONTENT or "version" in h]

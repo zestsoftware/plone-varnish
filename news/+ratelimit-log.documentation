@@ -1,0 +1,1 @@
+The release notes of 2.0.0b1 say how a varnishncsa query and format for the rate limit change: `VCL_Log:ratelimit` becomes `VCL_Log:waf ~ "^ratelimit"`, and `%{VCL_Log:ratelimit}x` becomes `%{VCL_Log:waf-client}x`.

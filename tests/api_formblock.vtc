@@ -1,0 +1,225 @@
+varnishtest "plone_block_api: the endpoints of the form block (volto-form-block, collective.volto.formsupport)"
+
+# make test mounts tests/allow/ over /etc/varnish/allow/.  What
+# volto-form-block really sends is in tests/record/formblock_calls.md.
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+logexpect l1 -v v1 -g request {
+    expect * * VCL_Log {^waf:api-anonymous$}
+    expect * * VCL_Log {^waf:api-method$}
+    expect * * VCL_Log {^waf:api-endpoint$}
+    expect * * VCL_Log {^waf:api-query$}
+    expect * * VCL_Log {^waf:api-body-keys$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-915$}
+} -start
+
+# The form as volto-form-block sends it: the fields (a list of choices as an
+# array, a code of collective.volto.otp), an attachment in base64, the
+# captcha.  An attachment's field may have any name, also one of the keys
+# that are refused at the top.
+shell {
+    printf '{"block_id": "b6c1d5a0-1f2e-4d3c-9b8a-7e6f5d4c3b2a", "data": [{"field_id": "name", "label": "Name \\"N\\u00e9e\\"\\\\", "value": "Jan\\nde Vries \\u2603"}, {"field_id": "choices", "label": "Choices", "value": ["a", "b"]}, {"field_id": "email", "label": "E-mail", "value": "a@example.org", "otp": "123456"}, {"field_id": "count", "label": "Count", "value": 3.5e2}, {"field_id": "ok", "label": "OK", "value": true}], "attachments": {"subject": {"data": "' > ${tmpdir}/form.json
+    head -c 6000000 /dev/urandom | base64 -w 0 >> ${tmpdir}/form.json
+    printf '", "encoding": "base64", "filename": "photo.jpg", "content-type": "image/jpeg", "label": "Photo", "field_id": "from"}}, "captcha": {"provider": "honeypot", "token": null, "value": ""}}' >> ${tmpdir}/form.json
+
+    # A form with 5000 fields.
+    printf '{"block_id": "x", "data": [' > ${tmpdir}/fields.json
+    i=0; while [ $i -lt 5000 ]; do printf '{"field_id": "f%d", "label": "Field %d", "value": ["a", {"b": [1, null]}]},' $i $i >> ${tmpdir}/fields.json; i=$((i+1)); done
+    printf '{"field_id": "last", "value": ""}]}' >> ${tmpdir}/fields.json
+
+    # The same form with "from" at the top: formsupport mails from it.  An
+    # octal brace: varnishtest counts the braces of this block.
+    printf '\173"from": "boss@example.org", ' > ${tmpdir}/from.json
+    tail -c +2 ${tmpdir}/form.json >> ${tmpdir}/from.json
+}
+
+client c1 {
+    # A visitor sends a form, and asks a code by mail.
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/form.json
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/fields.json
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@submit-form" -hdr "Content-Type: application/json" -body {{"block_id": "x", "data": [{"field_id": "a", "label": "A", "value": "b"}], "attachments": {}, "captcha": {"provider": "norobots-captcha", "token": "t", "id": "q1"}}}
+    rxresp
+    expect resp.status == 200
+    # Formatted, and empty (formsupport answers a 400 itself).
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -body "{\n  \"block_id\" : \"x\" ,\n  \"data\" : [ ]\n}\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/form/@validate-email-address" -hdr "Content-Type: application/json" -body {{"email": "a@example.org", "uid": "b6c1d5a0"}}
+    rxresp
+    expect resp.status == 200
+
+    # The stored data, for an editor.
+    txreq -url "/++api++/form/@form-data?block_id=x" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/form/@form-data" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/form/@form-data-export?block_id=x" -hdr "Cookie: auth_token=x"
+    rxresp
+    expect resp.status == 200
+    txreq -req DELETE -url "/++api++/form/@form-data-clear" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"expired": false, "block_id": "x"}}
+    rxresp
+    expect resp.status == 200
+
+    # Not for a visitor.
+    txreq -url "/++api++/form/@form-data?block_id=x"
+    rxresp
+    expect resp.status == 401
+    txreq -url "/++api++/form/@form-data-export?block_id=x"
+    rxresp
+    expect resp.status == 401
+    txreq -req DELETE -url "/++api++/form/@form-data-clear" -hdr "Content-Type: application/json" -body {{"expired": false, "block_id": "x"}}
+    rxresp
+    expect resp.status == 401
+
+    # Other methods, and the endpoint volto-form-block doesn't call.
+    txreq -url "/++api++/form/@submit-form" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 405
+    txreq -req PUT -url "/++api++/form/@form-data" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req POST -url "/++api++/form/@form-data-clear" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req POST -url "/++api++/form/@validate-email-token" -hdr "Content-Type: application/json" -body {{"email": "a@example.org", "uid": "x", "otp": "123456"}}
+    rxresp
+    expect resp.status == 404
+
+    # The query string: block_id, and nothing else.
+    txreq -url "/++api++/form/@form-data?block_id=x&b_size=10&b_start=0" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/form/@form-data-export?block_id=x&start_date=2026-01-01" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/form/@submit-form?block_id=x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/form/@validate-email-address?email=a@example.org" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 400
+
+    # The body: JSON, and at most 64 KB except for the form itself.
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: text/plain" -body "{}"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/++api++/form/@validate-email-address" -hdr "Content-Type: application/json" -bodylen 70000
+    rxresp
+    expect resp.status == 413
+    txreq -req DELETE -url "/++api++/form/@form-data-clear" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodylen 70000
+    rxresp
+    expect resp.status == 413
+} -run
+
+client c2 {
+    # Other keys at the top of the form: formsupport mails from "from", with
+    # "subject" as its subject.  Also with a token: Plone takes a forged one
+    # for a visitor.
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/from.json
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"block_id": "x", "data": [], "subject": "Cheap pills"}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -body {{"block_id": "x", "data": [{"from": "a"}], "x": {"block_id": "y"}}}
+    rxresp
+    expect resp.status == 400
+    # The key after a nested object or array with a string that looks like
+    # the end of one.
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -body {{"data": [{"value": "\"}] {"}], "from": "a"}}
+    rxresp
+    expect resp.status == 400
+    # No JSON object.
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -body {[{"block_id": "x"}]}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -body {{"block_id": "x", "data": [}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -body {{"block_id": "x"} {"from": "a"}}
+    rxresp
+    expect resp.status == 400
+
+    # @validate-email-address: an address and a block id, as text.
+    txreq -req POST -url "/++api++/form/@validate-email-address" -hdr "Content-Type: application/json" -body {{"email": ["a@example.org", "b@example.org"], "uid": "x"}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/form/@validate-email-address" -hdr "Content-Type: application/json" -body {{"email": "a@example.org", "uid": "x", "subject": "y"}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/form/@validate-email-address" -hdr "Content-Type: application/json" -body {{"email": 1, "uid": "x"}}
+    rxresp
+    expect resp.status == 400
+} -run
+
+logexpect l1 -wait
+
+# Both send mail: the limit of the contact form and password resets.
+varnish v2 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        return (pass);
+    }
+    sub vcl_pass {
+        call plone_ratelimit;
+        return (synth(204));
+    }
+} -start
+
+logexpect l2 -v v2 -g request -q "RespStatus == 429" {
+    expect * * VCL_Log {^waf:ratelimit-mail$}
+    expect * * VCL_Log {^waf:ratelimit-mail$}
+} -start
+
+client c3 -connect ${v2_sock} {
+    loop 20 {
+        txreq -req POST -url "/++api++/form/@submit-form" -hdr "X-Forwarded-For: 192.0.2.40"
+        rxresp
+        expect resp.status == 204
+    }
+    txreq -req POST -url "/++api++/form/@validate-email-address" -hdr "X-Forwarded-For: 192.0.2.40"
+    rxresp
+    expect resp.status == 429
+    loop 20 {
+        txreq -req POST -url "/++api++/form/@validate-email-address" -hdr "X-Forwarded-For: 192.0.2.41"
+        rxresp
+        expect resp.status == 204
+    }
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "X-Forwarded-For: 192.0.2.41"
+    rxresp
+    expect resp.status == 429
+} -run
+
+logexpect l2 -wait

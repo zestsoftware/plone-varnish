@@ -99,11 +99,18 @@ myst:
     from Volto 19 (`tests/record/volto_calls.md`).  404 for an endpoint that
     Volto doesn't use (`@principals`, `@tus-upload`, `@unknown`), 405 for a
     method it doesn't use on that endpoint (`DELETE @search`, `PUT` on a
-    page).  Without a token or login cookie, 401 for everything but what a
+    page).  Also open: the endpoints of the form block (volto-form-block
+    with collective.volto.formsupport), as volto-form-block calls them:
+    `POST @submit-form` and `POST @validate-email-address` (of
+    collective.volto.otp) for visitors too, and with a token `GET
+    @form-data`, `GET @form-data-export` and `DELETE @form-data-clear`.  A
+    site without it gets a 404 from Plone.  Without a token or login cookie, 401 for everything but what a
     visitor uses: reading pages, navigation, search, listings, vocabularies
     and comments, `@site` and the registration form; and posting a comment,
-    the contact form, registering, a password reset and logging in, and the
-    list of login providers (`GET @login`, for SSO).  Plone's permissions
+    the contact form, registering, a password reset and logging in, sending
+    a form of the form block and asking a code for it by mail, the public
+    key of hCaptcha (`GET @hcaptcha`, for a contact form with a captcha),
+    and the list of login providers (`GET @login`, for SSO).  Plone's permissions
     still decide: the token is only checked to be there, so a forged one also
     lifts the limits for visitors below (1000 items, the search limit).
     Views (`@@images`) are no endpoints, and Classic UI asking JSON of its
@@ -117,7 +124,8 @@ myst:
     `@groups` take any name, as Volto puts the typed text in the URL without encoding
     it, so `tom & jerry` turns `jerry` into a name; an encoded letter, digit
     or `_.:-` in a name is blocked everywhere), and none on a POST, PUT, PATCH or DELETE; integers for
-    `b_size`, `b_start`, `limit` and depths, `ascending`, `descending` or
+    `b_size`, `b_start`, `limit` and depths, only `block_id` for `@form-data`
+    and `@form-data-export`, `ascending`, `descending` or
     `reverse` for `sort_order`, a flag for `fullobjects` and the like, names
     for `metadata_fields` and `expand`, UIDs for `uids`: 400.  So do a
     converter on `b_size` or `fullobjects` (`b_size:int`), `b_size` twice,
@@ -130,9 +138,15 @@ myst:
     digits in a search there, 50%50, which Plone would change anyway).  A body must be
     JSON (`@aliases` also takes its CSV file): 415.  At most 64 KB, except
     where editors upload (content, users, control panels, types, aliases)
-    and copy or move many items, and from a visitor always: 413.  What a visitor sends to log in, comment,
+    and copy or move many items, and from a visitor always, but for a form
+    of the form block (its attachments come in base64): 413.  What a visitor sends to log in, comment,
     reset a password and the contact form may only have the keys Volto
-    sends, with text, numbers, `true`, `false` or `null` as values: 400.
+    sends (the contact form also `captcha`, the token of hCaptcha), with text, numbers, `true`, `false` or `null` as values: 400.
+    A form of the form block only `block_id`, `data`, `attachments` and
+    `captcha` at the top, with any value (collective.volto.formsupport
+    also takes `from` and `subject` from there for its mail), and
+    `@validate-email-address` only `email` and `uid`, as text: 400.  Also
+    with a token, as Plone takes a forged one for a visitor.
     JSON for the API is an object or an array, and a PATCH or PUT has a
     body (except PATCH `@workingcopy`), as plone.restapi gives a server
     error on anything else: 400.
@@ -196,8 +210,10 @@ myst:
     the page, as to a visitor, so those guesses only count for the general
     limit; and a script with the right password that gets ten 401s (pages it
     may not see) counts as failing too;
-  - `mail`: the contact form and password resets (not a password change),
-    20 an hour;
+  - `mail`: the contact form, password resets (not a password change),
+    and forms of the form block and their codes by mail
+    (`@validate-email-address` mails one to any address typed in), 20 an
+    hour together;
   - `users`: registering and adding users, 20 an hour;
   - `comments`: posting comments, 60 an hour;
   - `search`: a full-text search (`@search`, also with a converter, or a
