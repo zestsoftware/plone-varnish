@@ -31,4 +31,6 @@ The body:
   language the one for `en`, without that a built in English one.
 - Otherwise: `/etc/varnish/plone/unavailable.html`, an English page that tries
   again every 30 seconds and tells editors to keep their edit tab open.  Mount
-  your own over it.  Varnish reads it once.
+  your own over it.  Varnish reads it once.  Its size doesn't matter, so it
+  can have its CSS, fonts and images inline: nothing else of the site loads
+  while it is down.
