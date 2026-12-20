@@ -265,13 +265,15 @@ myst:
 ## Add-ons
 
 `plone_block_api` opens the endpoints of these add-ons, with the methods
-that their Volto add-on uses.  A site without the add-on gets a 404 from
+that their client uses: their Volto add-on, or their JavaScript in Classic
+UI.  A site without the add-on gets a 404 from
 Plone.  "Token" means a token or login cookie is needed (401 without), as
 for the endpoints of Volto's control panels.  Query parameters: none (400),
 unless listed.  A body: JSON, at most 64 KB, unless listed.
 
 | Add-on | Endpoints | Who | Query and body |
 |---|---|---|---|
+| collective.bookmarks (its Classic UI, volto-bookmarks) | `GET @bookmarks`; `GET`, `PUT`, `POST` and `DELETE @bookmark` | token or login cookie | `GET @bookmarks` only `group`, `GET @bookmark` only `uid` and `group`, each once; a body only `uid`, `group`, `queryparams` and `created` (text) and `payload` (any JSON). Not `owner`: collective.bookmarks takes it from anyone, so a user would read and fill the bookmarks of someone else |
 | collective.glossary (volto-slate-glossary) | `GET @glossary_terms`, `GET @tooltip_terms` | visitors too | |
 | collective.taxonomy (volto-taxonomy) | `GET @taxonomy`, `GET @taxonomySchema`; `POST`, `PATCH` and `DELETE @taxonomy` | token | a taxonomy with all its terms: up to the body limit (10 MB) |
 | collective.volto.dropdownmenu (volto-dropdownmenu) | `GET @dropdown-menu` | visitors too | |

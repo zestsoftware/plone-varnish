@@ -1,0 +1,108 @@
+varnishtest "plone_block_api: collective.bookmarks, from Classic UI and volto-bookmarks"
+
+# collective.bookmarks (main, 1.1 on PyPI): its JavaScript for Classic UI
+# calls the site root with the login cookie and JSON in Accept, and creates
+# with PUT; @plone-collective/volto-bookmarks 3.1.0 calls /++api++ with a
+# token, and creates with POST.
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+logexpect l1 -v v1 -g request {
+    expect * * ReqURL {^/\+\+api\+\+/@bookmarks\?owner=admin$}
+    expect * = VCL_Log {^waf:api-query$}
+    expect * * VCL_Log {^waf:api-body-keys$}
+} -start
+
+client c1 {
+    # Classic UI: the list, one bookmark, creating, updating, deleting.
+    txreq -url "/@bookmarks" -hdr "Accept: application/json" -hdr "Cookie: __ac=x" -hdr "Sec-Fetch-Site: same-origin"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@bookmark?uid=3f2a1c9e8b7d4e6fa1b2c3d4e5f60718&group=default" -hdr "Accept: application/json" -hdr "Cookie: __ac=x"
+    rxresp
+    expect resp.status == 200
+    txreq -req PUT -url "/@bookmark" -hdr "Accept: application/json" -hdr "Cookie: __ac=x" -hdr "Sec-Fetch-Site: same-origin" -hdr "Content-Type: application/json" -body {{"uid":"3f2a1c9e8b7d4e6fa1b2c3d4e5f60718","created":1766217600,"group":"default","payload":{"title":"News","description":"","imagetag":"<img src=\"news/@@images/image/thumb\" />"}}}
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/@bookmark" -hdr "Accept: application/json" -hdr "Cookie: __ac=x" -hdr "Sec-Fetch-Site: same-origin" -hdr "Content-Type: application/json" -body {{"uid":"3f2a1c9e8b7d4e6fa1b2c3d4e5f60718","group":"default","payload":{"title":"News"}}}
+    rxresp
+    expect resp.status == 200
+    txreq -req DELETE -url "/@bookmark" -hdr "Accept: application/json" -hdr "Cookie: __ac=x" -hdr "Sec-Fetch-Site: same-origin" -hdr "Content-Type: application/json" -body {{"uid":"3f2a1c9e8b7d4e6fa1b2c3d4e5f60718","created":1766217600,"group":"default","payload":{"title":"News"}}}
+    rxresp
+    expect resp.status == 200
+
+    # volto-bookmarks.
+    txreq -url "/++api++/@bookmarks?group=searches" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@bookmark" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"uid":"3f2a1c9e8b7d4e6fa1b2c3d4e5f60718","group":"searches","queryparams":"Subject=a&sort_on=effective","payload":{"title":"Search","items":[1,2],"x":null}}}
+    rxresp
+    expect resp.status == 200
+    txreq -req DELETE -url "/++api++/@bookmark" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"uid":"3f2a1c9e8b7d4e6fa1b2c3d4e5f60718","group":"searches","queryparams":""}}
+    rxresp
+    expect resp.status == 200
+
+    # Not for a visitor (collective.bookmarks would take an owner from
+    # one).
+    txreq -url "/++api++/@bookmarks"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@bookmark" -hdr "Content-Type: application/json" -body {{"uid":"3f2a1c9e8b7d4e6fa1b2c3d4e5f60718","owner":"admin"}}
+    rxresp
+    expect resp.status == 401
+
+    # No owner, in the query or the body; uid and group once.
+    txreq -url "/++api++/@bookmarks?owner=admin" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@bookmarks?uid=3f2a1c9e8b7d4e6fa1b2c3d4e5f60718" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@bookmark?uid=a&uid=b" -hdr "Accept: application/json" -hdr "Cookie: __ac=x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@bookmark?uid=a&group=b&group=c" -hdr "Accept: application/json" -hdr "Cookie: __ac=x"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@bookmark" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"uid":"3f2a1c9e8b7d4e6fa1b2c3d4e5f60718","owner":"admin","payload":{"imagetag":"<img src=x onerror=alert(1)>"}}}
+    rxresp
+    expect resp.status == 400
+    txreq -req PUT -url "/@bookmark" -hdr "Accept: application/json" -hdr "Cookie: __ac=x" -hdr "Content-Type: application/json" -body {{"uid":"3f2a1c9e8b7d4e6fa1b2c3d4e5f60718","payload":{"owner":"admin"},"owner":"admin"}}
+    rxresp
+    expect resp.status == 400
+    txreq -req DELETE -url "/++api++/@bookmark" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"uid":{"hex":"x"}}}
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@bookmark?owner=admin" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"uid":"3f2a1c9e8b7d4e6fa1b2c3d4e5f60718"}}
+    rxresp
+    expect resp.status == 400
+
+    # A key named owner inside the payload is the add-on's own data.
+    txreq -req POST -url "/++api++/@bookmark" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"uid":"3f2a1c9e8b7d4e6fa1b2c3d4e5f60718","payload":{"owner":"admin"}}}
+    rxresp
+    expect resp.status == 200
+
+    # Other methods.
+    txreq -req PATCH -url "/++api++/@bookmark" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req POST -url "/++api++/@bookmarks" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+} -run
+
+logexpect l1 -wait
