@@ -639,6 +639,13 @@ sub plone_block_junk_json {
 #
 #     ^api:@tus-upload$ -> allow:POST,PATCH,HEAD
 #
+# "allow" also takes requests without a token, as a login endpoint needs.
+# An endpoint for editors only takes "allow-token", also with methods: a
+# request without a token or login cookie gets a 401, as for Volto's
+# endpoints (OPTIONS excepted, the preflight of CORS has no token):
+#
+#     ^api:@tus-upload$ -> allow-token:POST,PATCH,HEAD
+#
 # This keeps requests from Plone that it would refuse; its permissions still
 # decide.  The token is not checked, only that there is one: a forged one
 # gets past the anonymous rule, and Plone refuses it.
@@ -696,19 +703,31 @@ sub plone_block_api {
     }
     # In the allow list: every method, or those after "allow:"
     # (allow:POST,PATCH,HEAD).  OPTIONS is always open, HEAD also with GET.
-    # "METHOD ,list," for a regular expression with a backreference, as a
-    # regular expression in VCL is a constant.
+    # "allow-token" the same, with a token or login cookie only.  The
+    # methods as "allow-token METHOD ,list," for a regular expression with
+    # a backreference, as a regular expression in VCL is a constant.
     set req.http.x-plone-allow = plone_allow.get("api:" + req.http.x-plone-api);
-    if (req.http.x-plone-allow ~ "^allow(:|$)") {
-        if (req.http.x-plone-allow != "allow") {
-            set req.http.x-plone-allow = req.method + " ," + regsub(req.http.x-plone-allow, "^allow:", "") + ",";
-            if (req.http.x-plone-allow !~ "^(?:OPTIONS |HEAD .*,GET,|([A-Z]+) .*,\1,)") {
+    if (req.http.x-plone-allow ~ "^allow(-token)?(:|$)") {
+        if (req.http.x-plone-allow ~ ":") {
+            set req.http.x-plone-allow = regsub(req.http.x-plone-allow, "^([^:]*):(.*)$", "\1 " + req.method + " ,\2,");
+            if (req.http.x-plone-allow !~ "^[^ ]+ (?:OPTIONS |HEAD .*,GET,|([A-Z]+) .*,\1,)") {
                 set req.http.x-plone-waf = "api-method attack-generic CWE-749";
                 unset req.http.x-plone-allow;
                 unset req.http.x-plone-api;
                 call plone_waf_log;
                 return (synth(405, "Method Not Allowed"));
             }
+        }
+        # Missing authentication (CWE-306), as for Volto's endpoints below.
+        if (req.http.x-plone-allow ~ "^allow-token" &&
+            req.method != "OPTIONS" &&
+            !req.http.Authorization &&
+            req.http.Cookie !~ "(^|;\s*)(__ac(_[a-z]+)?|auth_token)=") {
+            set req.http.x-plone-waf = "api-anonymous CWE-306 OAT-014";
+            unset req.http.x-plone-allow;
+            unset req.http.x-plone-api;
+            call plone_waf_log;
+            return (synth(401, "Unauthorized"));
         }
         set req.http.x-plone-waf = "allowed";
         unset req.http.x-plone-allow;
