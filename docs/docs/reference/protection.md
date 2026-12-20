@@ -137,7 +137,8 @@ myst:
     Views (`@@images`) are no endpoints, and Classic UI asking JSON of its
     pages and views is left alone; but a service called by its view name
     (`@@GET_application_json_@search`, as plone.rest registers it) gets a
-    404.  An add-on with endpoints of its own, or another
+    404.  The endpoints of the add-ons in {ref}`protection-addons` are
+    open too.  Another add-on with endpoints of its own, or another
     client of the API, needs them in the allow list (see below).
   - Per call of the REST API: the query parameters that Volto sends to that
     endpoint (`@search` takes any index, as Volto's search page passes on its
@@ -161,7 +162,8 @@ myst:
     decodes it once more (400; also a `%` that a visitor types before two hex
     digits in a search there, 50%50, which Plone would change anyway).  A body must be
     JSON (`@aliases` also takes its CSV file): 415.  At most 64 KB, except
-    where editors upload (content, users, control panels, types, aliases)
+    where editors upload (content, users, control panels, types, aliases,
+    taxonomies)
     and copy or move many items, and from a visitor always, but for a form
     of the form block (its attachments come in base64): 413.  What a visitor sends to log in, comment,
     reset a password and the contact form may only have the keys Volto
@@ -257,6 +259,20 @@ myst:
   client counts per /64 of its address (`x-client-key` of
   `plone_detect_client_ip`).  vsthrottle refills the limit all the
   time, so a burst gets a few more than the number.
+
+(protection-addons)=
+
+## Add-ons
+
+`plone_block_api` opens the endpoints of these add-ons, with the methods
+that their Volto add-on uses.  A site without the add-on gets a 404 from
+Plone.  "Token" means a token or login cookie is needed (401 without), as
+for the endpoints of Volto's control panels.  Query parameters: none (400),
+unless listed.  A body: JSON, at most 64 KB, unless listed.
+
+| Add-on | Endpoints | Who | Query and body |
+|---|---|---|---|
+| collective.taxonomy (volto-taxonomy) | `GET @taxonomy`, `GET @taxonomySchema`; `POST`, `PATCH` and `DELETE @taxonomy` | token | a taxonomy with all its terms: up to the body limit (10 MB) |
 
 (protection-software)=
 

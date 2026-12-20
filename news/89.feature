@@ -1,0 +1,1 @@
+The endpoints of collective.taxonomy are open, so taxonomies can be managed in Volto (volto-taxonomy): `GET @taxonomy` and `@taxonomySchema`, and `POST`, `PATCH` and `DELETE @taxonomy`, with a token only. Before, they got a 404 (`waf:api-endpoint`). The body of `POST` and `PATCH` may be as big as the body limit of the site, as a taxonomy comes with all its terms.

@@ -706,7 +706,9 @@ sub plone_block_api {
     # pas.plugins.authomatic, with the provider after them
     # (@login-oidc/keycloak).  A visitor gets the URL of the provider with a
     # GET, and logs in with a POST of what the provider sent back.
-    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|email-notification|form-data|form-data-clear|form-data-export|groups|hcaptcha|history|inherit|linkintegrity|lock|login|login-authomatic|login-oidc|login-renew|logout|logout-oidc|move|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|submit-form|system|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|vocabularies|workflow|workingcopy))$") {
+    # collective.taxonomy: @taxonomy and @taxonomySchema, for its control
+    # panel in Volto (volto-taxonomy), with a token only.
+    if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|copy|database|email-notification|form-data|form-data-clear|form-data-export|groups|hcaptcha|history|inherit|linkintegrity|lock|login|login-authomatic|login-oidc|login-renew|logout|logout-oidc|move|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|submit-form|system|taxonomy|taxonomySchema|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|vocabularies|workflow|workingcopy))$") {
         set req.http.x-plone-waf = "api-endpoint CWE-425 CAPEC-87 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -715,7 +717,7 @@ sub plone_block_api {
     # Method enforcement (allowlist of methods per endpoint, CWE-749).
     # HEAD is a GET; OPTIONS is the preflight of CORS, for every endpoint.
     set req.http.x-plone-api = regsub(req.method, "^HEAD$", "GET") + " " + req.http.x-plone-api;
-    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|form-data|form-data-export|groups|hcaptcha|history|inherit|linkintegrity|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|system|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-authomatic|login-oidc|login-renew|logout|move|querystring-search|relations|sharing|submit-form|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|transactions|types|users|workingcopy))|PUT @types|DELETE (content|@(aliases|comments|content-rules|controlpanels|form-data-clear|groups|lock|relations|translations|users|workingcopy)))$") {
+    if (req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|addons|aliases|blocks-schema|blocktypes|breadcrumbs|comments|content-rules|contextnavigation|controlpanels|database|form-data|form-data-export|groups|hcaptcha|history|inherit|linkintegrity|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|relations|roles|search|sharing|site|sources|system|taxonomy|taxonomySchema|transactions|translation-locator|types|upgrade|users|userschema|vocabularies|workflow))|POST (content|@(addons|aliases|comments|content-rules|controlpanels|copy|email-notification|groups|lock|login|login-authomatic|login-oidc|login-renew|logout|move|querystring-search|relations|sharing|submit-form|taxonomy|translations|upgrade|users|validate-email-address|workflow|workingcopy))|PATCH (content|@(comments|content-rules|controlpanels|groups|history|taxonomy|transactions|types|users|workingcopy))|PUT @types|DELETE (content|@(aliases|comments|content-rules|controlpanels|form-data-clear|groups|lock|relations|taxonomy|translations|users|workingcopy)))$") {
         set req.http.x-plone-waf = "api-method attack-generic CWE-749";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -887,7 +889,8 @@ sub plone_block_api_query {
 # The body of a call of plone_block_api, from its headers: JSON, or a CSV
 # file for @aliases (protocol enforcement: Zope reads a form, plone.restapi
 # reads JSON, CWE-436), and its size (CWE-770).  Editors upload in content,
-# users (portrait), the control panels (site logo), types and aliases: there
+# users (portrait), the control panels (site logo), types and aliases, and a
+# taxonomy comes with all its terms and translations (@taxonomy): there
 # the body limit of plone_block_junk_body, and so in a copy or move of many
 # items (a path each).  A form of the form block too, also from a visitor:
 # its attachments come as base64.  Everything else, and anything else a
@@ -922,7 +925,7 @@ sub plone_block_api_body {
     }
     if (req.http.x-plone-api !~ "^POST @submit-form$" &&
         (req.http.x-plone-anonymous ||
-         req.http.x-plone-api !~ "^(POST|PATCH) (content|@(users|controlpanels|aliases))$|^POST @(copy|move)$|^(PUT|PATCH) @types$") &&
+         req.http.x-plone-api !~ "^(POST|PATCH) (content|@(users|controlpanels|aliases|taxonomy))$|^POST @(copy|move)$|^(PUT|PATCH) @types$") &&
         (std.integer(req.http.Content-Length, 0) > 65536 ||
          (req.http.Transfer-Encoding && !std.cache_req_body(64KB)))) {
         set req.http.x-plone-waf = "api-body-size attack-protocol CWE-770";

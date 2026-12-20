@@ -1,0 +1,78 @@
+varnishtest "plone_block_api: collective.taxonomy, as volto-taxonomy calls it"
+
+# @eeacms/volto-taxonomy 7.1.0, the control panel of collective.taxonomy
+# 4.2.0 in Volto.  The services are on the site root; GET needs View,
+# the others Manage portal.
+
+shell {printf '{"name": "colors", "terms": "%070000d"}' 0 > ${tmpdir}/big.json}
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+client c1 {
+    # The control panel: the list, one taxonomy, the schema of its form,
+    # adding, saving (with all its terms: more than 64 KB) and deleting.
+    txreq -url "/++api++/@taxonomy" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@taxonomy/collective.taxonomy.colors" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@taxonomySchema" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@taxonomy" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"taxonomy":"colors","field_title":"Colors","default_language":"en"}}
+    rxresp
+    expect resp.status == 200
+    txreq -req PATCH -url "/++api++/@taxonomy/collective.taxonomy.colors" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/big.json
+    rxresp
+    expect resp.status == 200
+    txreq -req PATCH -url "/++api++/@taxonomy" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"taxonomy":"colors"}}
+    rxresp
+    expect resp.status == 200
+    txreq -req DELETE -url "/++api++/@taxonomy/collective.taxonomy.colors" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+
+    # Only with a token: only the control panel calls them (Volto reads the
+    # terms through @vocabularies).
+    txreq -url "/++api++/@taxonomy"
+    rxresp
+    expect resp.status == 401
+    txreq -url "/++api++/@taxonomySchema"
+    rxresp
+    expect resp.status == 401
+    txreq -req POST -url "/++api++/@taxonomy" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+
+    # Other methods, a query, a big body elsewhere.
+    txreq -req PUT -url "/++api++/@taxonomy/collective.taxonomy.colors" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req POST -url "/++api++/@taxonomySchema" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -url "/++api++/@taxonomy?b_size=10" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -req PATCH -url "/++api++/@taxonomy/collective.taxonomy.colors" -hdr "Authorization: Bearer x" -hdr "Content-Type: text/plain" -body "{}"
+    rxresp
+    expect resp.status == 415
+    txreq -req DELETE -url "/++api++/@taxonomy/collective.taxonomy.colors" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/big.json
+    rxresp
+    expect resp.status == 413
+} -run
