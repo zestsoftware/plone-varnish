@@ -94,6 +94,21 @@ myst:
     `allowedRolesAndUsers`; 415 for a
     charset other than UTF-8, ASCII or Latin-1, which would hide the names of
     the fields.
+  - 400 for a multipart form that Zope can't read, which gives a
+    `BadRequest` or a server error in Plone:
+    - `waf:body-multipart`: no `boundary` in its `Content-Type`, no body, the
+      first boundary not at the start of the body or right after a CRLF, or
+      something else than a CRLF after a boundary (such as only a line feed).
+      Other lines in front of the first boundary are fine.
+    - `waf:body-multipart-header`: a part without
+      `Content-Disposition: form-data`, a line that is no header, a control
+      character or half a line break in a header, the name of a field or file
+      not in UTF-8, a `Content-Length` that is not a number, or more than 8
+      headers, 32 lines, or 4224 characters in a line.
+    - `waf:body-multipart-end`: cut off, without the last boundary.
+
+    A form that is right but too big for Zope (more than 1024 parts, or more
+    than 1 MB in small fields) still goes to Plone.
   - The JSON of an API request is read too: plone.restapi reads any body of
     an API request that is not a form as JSON, whatever its `Content-Type`,
     and the field `data` of a multipart form.  400 for a JSON string that

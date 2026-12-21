@@ -69,6 +69,9 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `query-encoded`, `body-encoded` | Protocol enforcement: URL encoding abuse in a value, and JSON escapes in the query string and in JSON | `attack-protocol` | CWE-177 | |
 | `body-charset` | Protocol enforcement: the charset of a form, JSON in UTF-16 or UTF-32 | `attack-protocol` | CWE-172 | |
 | `body-size` | A form or JSON body too big to read | `attack-protocol` | CWE-770 | |
+| `body-multipart` | Protocol enforcement: a multipart form without a boundary or a body, or with other text right around a boundary | `attack-protocol` | CWE-20 | |
+| `body-multipart-header` | Protocol enforcement: the headers of a part of a multipart form | `attack-protocol` | CWE-20 | |
+| `body-multipart-end` | Protocol enforcement: a multipart form that is cut off | `attack-protocol` | CWE-20 | |
 | `body-depth` | Uncontrolled recursion: JSON nested too deep | | CWE-674 | CAPEC-230 |
 | `classic-ui` | Attack surface reduction: `/ClassicUI` on a Volto site | | CWE-749 | |
 | `query-attack` | SQL injection (SQLi) | `attack-sqli` | CWE-89 | CAPEC-66 |

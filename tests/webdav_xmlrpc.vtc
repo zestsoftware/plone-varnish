@@ -90,7 +90,7 @@ client c1 {
     txreq -req POST -url "/page/edit" -hdr "Content-Type: application/x-www-form-urlencoded" -body "a=1"
     rxresp
     expect resp.http.X-Plone == "yes"
-    txreq -req POST -url "/page/edit" -hdr "Content-Type: multipart/form-data; boundary=x" -body "x"
+    txreq -req POST -url "/page/edit" -hdr "Content-Type: multipart/form-data; boundary=x" -body "--x--\r\n"
     rxresp
     expect resp.http.X-Plone == "yes"
     txreq -req POST -url "/++api++/@login" -hdr "Content-Type: application/json" -body "{}"
