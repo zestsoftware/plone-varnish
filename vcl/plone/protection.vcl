@@ -23,6 +23,7 @@ vcl 4.1;
 
 import bodyaccess;
 import cfg;
+import rers;
 import std;
 import var;
 import vsthrottle;
@@ -44,6 +45,12 @@ sub vcl_init {
     # /etc/varnish/allow/ (not the file itself: editors replace a file, and a
     # bind mount of a file keeps showing the old one).
     new plone_allow = cfg.rules("file:///etc/varnish/allow/plone.rules", period=10);
+
+    # For plone_block_junk_multipart, whose regular expressions have the
+    # boundary of the request in them: bodyaccess only takes those that are
+    # known when the VCL is compiled.  It keeps one: every form has a boundary
+    # of its own.
+    new plone_multipart = rers.init(1);
 }
 
 # Logs the rule in req.http.x-plone-waf, and removes it.  x-plone-waf has
@@ -317,6 +324,85 @@ sub plone_block_junk {
     unset req.http.x-plone-api-keys;
 }
 
+# Protocol enforcement: a multipart form that Zope can't read (CWE-20), which
+# gives a BadRequest or a server error in Plone.  Three rules:
+#
+#     body-multipart           no boundary, other text right in front of the
+#                              first one, or something else than a line break
+#                              (CRLF) after one
+#     body-multipart-header    the headers of a part
+#     body-multipart-end       cut off: no boundary with -- after it
+#
+# The form is right, so Zope gets it, when it is only too big for Zope: more
+# than 1024 parts, or more than 1 MB in small fields.
+#
+# These are regular expressions of Rust (vmod_rers), with the boundary of the
+# request in them.  They take a time that is linear in the size of the body, and
+# have no lookahead: "not this word" is written out, letter by letter.  Side by
+# side, not nested: they are compiled for each form, on the stack of a worker
+# thread, and nested 19 deep that overflows (80k by default) and Varnish
+# crashes.  One that can't be compiled matches nothing, without an error: every
+# line has a test in tests/multipart.vtc.
+sub plone_block_junk_multipart {
+    # A boundary with other characters than printable ASCII, or with a
+    # backslash, is left to Zope.
+    if (req.http.Content-Type !~ "(?i); *boundary *= *(?:[A-Za-z0-9!#$%&'*+.^_`|~-]|\x22[ !#-\[\]-~]+\x22)") {
+        return;
+    }
+    set req.http.x-plone-boundary = regsub(req.http.Content-Type,
+        "(?i)^.*; *boundary *= *(?:([A-Za-z0-9!#$%&'*+.^_`|~-]+)|\x22([ !#-\[\]-~]+)\x22).*$", "\1\2");
+    set req.http.x-plone-boundary = regsuball(req.http.x-plone-boundary,
+        "([.*+?()|{}^$\[\]])", "\\\1");
+
+    # The first boundary, with what is in front of it in group 1 when that is
+    # right: the start of the body, or a CRLF.
+    if (!plone_multipart.capture_req_body("(?-u)(?:(\A--|\r\n--)|--)" + req.http.x-plone-boundary)) {
+        set req.http.x-plone-waf = "body-multipart-end attack-protocol CWE-20";
+    } elseif (plone_multipart.group(1) !~ "--") {
+        set req.http.x-plone-waf = "body-multipart attack-protocol CWE-20";
+    } elseif (!plone_multipart.capture_req_body("(?-u)(?:\A|\r\n)--" + req.http.x-plone-boundary + "--")) {
+        set req.http.x-plone-waf = "body-multipart-end attack-protocol CWE-20";
+    }
+    # After a boundary: no line break and no --.  Or a line break (group 1)
+    # and a header section that is not right.
+    elseif (plone_multipart.capture_req_body("(?-u)(?:\A|\r\n)--" + req.http.x-plone-boundary +
+        "(?:[^\r-]|\r[^\n]|-[^-]|(\r\n)(?i:" +
+            # A line of more than 4224 characters: the limit of Zope.  Or more
+            # than 32 lines.  These come first: they end the search, and
+            # without them a long header section takes a second for each 5 MB.
+            "(?:[^\r\n]+\r\n){0,31}?[^\r\n]{4225}|(?:[^\r\n]+\r\n){32}[^\r\n]|" +
+            # The first line is a continuation of a header.
+            "[ \t]|" +
+            # No Content-Disposition: only headers with another name.
+            "(?:(?:[-0-9A-Za-z_&&[^c]][-0-9A-Za-z_]*|c(?:[-0-9A-Za-z_&&[^o]][-0-9A-Za-z_]*)?|co(?:[-0-9A-Za-z_&&[^n]][-0-9A-Za-z_]*)?|con(?:[-0-9A-Za-z_&&[^t]][-0-9A-Za-z_]*)?|cont(?:[-0-9A-Za-z_&&[^e]][-0-9A-Za-z_]*)?|conte(?:[-0-9A-Za-z_&&[^n]][-0-9A-Za-z_]*)?|conten(?:[-0-9A-Za-z_&&[^t]][-0-9A-Za-z_]*)?|content(?:[0-9A-Za-z_][-0-9A-Za-z_]*)?|content-(?:[-0-9A-Za-z_&&[^d]][-0-9A-Za-z_]*)?|content-d(?:[-0-9A-Za-z_&&[^i]][-0-9A-Za-z_]*)?|content-di(?:[-0-9A-Za-z_&&[^s]][-0-9A-Za-z_]*)?|content-dis(?:[-0-9A-Za-z_&&[^p]][-0-9A-Za-z_]*)?|content-disp(?:[-0-9A-Za-z_&&[^o]][-0-9A-Za-z_]*)?|content-dispo(?:[-0-9A-Za-z_&&[^s]][-0-9A-Za-z_]*)?|content-dispos(?:[-0-9A-Za-z_&&[^i]][-0-9A-Za-z_]*)?|content-disposi(?:[-0-9A-Za-z_&&[^t]][-0-9A-Za-z_]*)?|content-disposit(?:[-0-9A-Za-z_&&[^i]][-0-9A-Za-z_]*)?|content-dispositi(?:[-0-9A-Za-z_&&[^o]][-0-9A-Za-z_]*)?|content-dispositio(?:[-0-9A-Za-z_&&[^n]][-0-9A-Za-z_]*)?|content-disposition[-0-9A-Za-z_]+)[ \t]*:[^\x00-\x08\x0a-\x1f\x7f]*\r\n(?:[ \t][^\x00-\x08\x0a-\x1f\x7f]*\r\n)*)*\r\n|" +
+            # After zero or more headers that are right:
+            "(?:[-0-9A-Za-z_]+[ \t]*:[^\x00-\x08\x0a-\x1f\x7f]*\r\n(?:[ \t][^\x00-\x08\x0a-\x1f\x7f]*\r\n)*)*(?:" +
+                # A line without a name and a colon.
+                "[^-0-9A-Za-z_\r \t]|\r[^\n]|[-0-9A-Za-z_]+(?:[^-0-9A-Za-z_: \t]|[ \t]+[^: \t])|" +
+                # A control character or half a line break in a value, or an
+                # empty continuation (at the first line, see above).
+                "[-0-9A-Za-z_]+[ \t]*:[^\x00-\x08\x0a-\x1f\x7f]*(?:[\x00-\x08\x0a-\x0c\x0e-\x1f\x7f]|\r[^\n])|[ \t][^\x00-\x08\x0a-\x1f\x7f]*(?:[\x00-\x08\x0a-\x0c\x0e-\x1f\x7f]|\r[^\n])|[ \t]+\r\n|" +
+                # A Content-Disposition that is not form-data.
+                "content-disposition[ \t]*:(?:[ \t]|\r\n[ \t])*(?:(?:[^f \t\r]|f[^o]|fo[^r]|for[^m]|form[^-]|form-[^d]|form-d[^a]|form-da[^t]|form-dat[^a]|form-data[ \t]*[^; \t\r])|\r\n[^ \t])|" +
+                # A name of a field or file that is not UTF-8.
+                "content-disposition[ \t]*:(?:(?u:[^\r\n])|\r\n[ \t])*(?:[\x80-\xc1\xf5-\xff]|[\xc2-\xdf][^\x80-\xbf]|\xe0[^\xa0-\xbf]|\xed[^\x80-\x9f]|[\xe1-\xec\xee\xef][^\x80-\xbf]|[\xe0-\xef][\x80-\xbf][^\x80-\xbf]|\xf0[^\x90-\xbf]|\xf4[^\x80-\x8f]|[\xf1-\xf3][^\x80-\xbf]|[\xf0-\xf4][\x80-\xbf][^\x80-\xbf]|[\xf0-\xf4][\x80-\xbf]{2}[^\x80-\xbf])|" +
+                # A Content-Length that is not a number.
+                "content-length[ \t]*:[ \t]*(?:[^0-9 \t]|0[0-9]|[0-9]+[^0-9\r]))|" +
+            # More than 8 headers: the limit of Zope.
+            "(?:[-0-9A-Za-z_]+[ \t]*:[^\x00-\x08\x0a-\x1f\x7f]*\r\n(?:[ \t][^\x00-\x08\x0a-\x1f\x7f]*\r\n)*){8}[-0-9A-Za-z_]))")) {
+        if (plone_multipart.group(1) ~ "\r") {
+            set req.http.x-plone-waf = "body-multipart-header attack-protocol CWE-20";
+        } else {
+            set req.http.x-plone-waf = "body-multipart attack-protocol CWE-20";
+        }
+    }
+    unset req.http.x-plone-boundary;
+    # A match keeps a copy of the whole body until the end of the request:
+    # another match replaces it.
+    if (plone_multipart.capture("", "")) {
+    }
+}
+
 # The rules of plone_block_junk_query for a form in the request body
 # (virtual patching of Plone Security Hotfix 20261215).  Zope reads the fields
 # of a form body like those of the query string, so a :method in the body
@@ -339,6 +425,17 @@ sub plone_block_junk {
 #     }
 sub plone_block_junk_body {
     unset req.http.x-plone-json;
+    # Protocol enforcement: a multipart form without a boundary or a body
+    # (CWE-20), see plone_block_junk_multipart.  This is the way Zope reads the
+    # parameter: a token, or a value in quotes.
+    if (req.method ~ "^(POST|PUT|PATCH)$" &&
+        req.http.Content-Type ~ "(?i)^\s*multipart/form-data\s*(;|$)" &&
+        ((!req.http.Transfer-Encoding && std.integer(req.http.Content-Length, 0) == 0) ||
+         req.http.Content-Type !~ "(?i); *boundary *= *(?:[A-Za-z0-9!#$%&'*+.^_`|~-]|\x22(?:[^\\\x22]++|\\.)++\x22)")) {
+        set req.http.x-plone-waf = "body-multipart attack-protocol CWE-20";
+        call plone_waf_log;
+        return (synth(400, "Bad Request"));
+    }
     if (req.method !~ "^(POST|PUT|PATCH|DELETE)$" ||
         (!req.http.Transfer-Encoding && std.integer(req.http.Content-Length, 0) == 0)) {
         return;
@@ -423,6 +520,9 @@ sub plone_block_junk_body {
         # The security filter of the catalog (CWE-639), as a field name.
         elseif (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:(?:[^\r\n]|\r?\n[ \t])*allowedRolesAndUsers") != 0) {
             set req.http.x-plone-waf = "body-catalog CWE-639";
+        }
+        else {
+            call plone_block_junk_multipart;
         }
     } elseif (req.http.x-plone-form ~ "^(application/x-www-form-urlencoded|application/x-url-encoded)?$") {
         # Exposed dangerous methods (CWE-749): any field with :method in its

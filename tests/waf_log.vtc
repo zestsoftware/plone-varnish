@@ -284,6 +284,26 @@ logexpect l1 -v v1 -g request {
     expect 0 = VCL_Log {^waf-attack:attack-protocol$}
     expect 0 = VCL_Log {^waf-cwe:CWE-177$}
     expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
+    expect * * ReqURL {^/b7$}
+    expect * = VCL_Log {^waf:body-multipart$}
+    expect 0 = VCL_Log {^waf-attack:attack-protocol$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-20$}
+    expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
+    expect * * ReqURL {^/b8$}
+    expect * = VCL_Log {^waf:body-multipart$}
+    expect 0 = VCL_Log {^waf-attack:attack-protocol$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-20$}
+    expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
+    expect * * ReqURL {^/b9$}
+    expect * = VCL_Log {^waf:body-multipart-header$}
+    expect 0 = VCL_Log {^waf-attack:attack-protocol$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-20$}
+    expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
+    expect * * ReqURL {^/b10$}
+    expect * = VCL_Log {^waf:body-multipart-end$}
+    expect 0 = VCL_Log {^waf-attack:attack-protocol$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-20$}
+    expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
     expect * * ReqURL {^/\+\+api\+\+/j1$}
     expect * = VCL_Log {^waf:body-catalog$}
     expect 0 = VCL_Log {^waf-cwe:CWE-639$}
@@ -442,6 +462,18 @@ client c1 {
     rxresp
     expect resp.status == 400
     txreq -url "/b6" -req POST -hdr "Content-Type: application/x-www-form-urlencoded" -body "query.i:records=%61b"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/b7" -req POST -hdr "Content-Type: multipart/form-data; boundary=b" -body "x--b\r\nbroken"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/b8" -req POST -hdr "Content-Type: multipart/form-data" -body "--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/b9" -req POST -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Type: text/plain\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/b10" -req POST -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1"
     rxresp
     expect resp.status == 400
     txreq -url "/++api++/j1" -req POST -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"allowedRolesAndUsers_range\"}]}"

@@ -228,7 +228,10 @@ client c7 {
     txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -bodylen 10485000
     rxresp
     expect resp.status == 200
-    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -bodylen 10485000
+    txreq -req POST -url "/" -nolen -hdr "Content-Type: multipart/form-data; boundary=XyZ" -hdr "Content-Length: 10484992"
+    send "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n"
+    send_n 1048493 "0123456789"
+    send "\r\n--XyZ--\r\n"
     rxresp
     expect resp.status == 200
 } -run
@@ -322,7 +325,10 @@ varnish v2 -arg "-p vcc_feature=-err_unref" -vcl+backend {
 } -start
 
 client c10 -connect ${v2_sock} {
-    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -bodylen 11000000
+    txreq -req POST -url "/" -nolen -hdr "Content-Type: multipart/form-data; boundary=XyZ" -hdr "Content-Length: 10999992"
+    send "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n"
+    send_n 1099993 "0123456789"
+    send "\r\n--XyZ--\r\n"
     rxresp
     expect resp.status == 200
     txreq -req POST -url "/" -nolen -hdr "Content-Type: multipart/form-data; boundary=XyZ" -hdr "Content-Length: 13000000"

@@ -300,10 +300,10 @@ client c1 {
     txreq -req POST -url "/++api++/@login" -body "{}"
     rxresp
     expect resp.status == 415
-    txreq -req POST -url "/++api++/@aliases" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=x" -body "x"
+    txreq -req POST -url "/++api++/@aliases" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=x" -body "--x--\r\n"
     rxresp
     expect resp.status == 200
-    txreq -req POST -url "/++api++/page/@sharing" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=x" -body "x"
+    txreq -req POST -url "/++api++/page/@sharing" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=x" -body "--x--\r\n"
     rxresp
     expect resp.status == 415
     # At most 64 KB, except where editors upload, and from a visitor.
