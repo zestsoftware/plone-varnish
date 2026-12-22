@@ -235,6 +235,8 @@ myst:
     Censys scanner, and the user agents of attack tools and their callback
     hosts (sqlmap, Nikto, Nuclei, ffuf, WPScan, Nmap, OpenVAS, Burp
     Collaborator and the like, as in CRS rule 913100).
+  - 403 for a `Referer` that is only a host name (`example.com`), which
+    scanners send.  Browsers always send a URL with a scheme.
 
   Not blocked, because a Plone site may have such content: names like
   `test`, `api`, `status`, `health`, `info`, `version`, `mcp`.  The rate limit

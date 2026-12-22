@@ -1,0 +1,1 @@
+A request with a `Referer` that is only a host name (`example.com`) gets a 403 (`waf:referer`). Browsers always send a URL with a scheme; a scanner that looks for open directories such as `/images/` sends this, and gave a server error in Classic UI.
