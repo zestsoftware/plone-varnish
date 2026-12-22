@@ -51,6 +51,19 @@ client c1 {
     txreq -url "/++api++/@search?SearchableText=%22wp-login.php%22&b_start:int=20"
     rxresp
     expect resp.status == 200
+    # A * in the query string, and within a longer segment.
+    txreq -url "/@@search?SearchableText=bread*"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=*&x=/*/"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/bread*"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/a%2Ab/page"
+    rxresp
+    expect resp.status == 200
     txreq -url "/@@search?SearchableText=../../etc/passwd&sort_on=Date"
     rxresp
     expect resp.status == 200
@@ -1506,4 +1519,21 @@ client c2 {
     txreq -url "/?portal_setup:%6Dethod=1"
     rxresp
     expect resp.status == 400
+
+    # A segment that is only a *.
+    txreq -url "/*"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%2A"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%2a/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/*/page"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++/*?x=1"
+    rxresp
+    expect resp.status == 404
 } -run

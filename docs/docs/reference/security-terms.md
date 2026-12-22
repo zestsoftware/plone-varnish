@@ -43,6 +43,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `referer-attack` | SQL injection (SQLi) in the `Referer` | `attack-sqli` | CWE-89 | CAPEC-66 |
 | `referer-attack` | Log4Shell (RCE) in the `Referer` | `attack-rce` | CWE-917 | CVE-2021-44228 |
 | `referer-attack` | Shellshock (RCE) in the `Referer` | `attack-rce` | CWE-78 | CVE-2014-6271 |
+| `header-attack` | React2Shell (RCE): a `Next-Action` header, which only Next.js uses | `attack-rce` | CWE-502 | CVE-2025-55182 |
 | `method` | Method enforcement: CONNECT, open proxy probes | `attack-generic` | CWE-441 | |
 | `method` | Method enforcement: TRACE and TRACK, Cross-Site Tracing (XST) | `attack-generic` | | CAPEC-107 |
 | `webdav` | Method enforcement (allowlist of methods): WebDAV | `attack-generic` | CWE-749 | |
@@ -55,7 +56,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `characters` | HTTP header injection: CR or LF in the path | `attack-protocol` | CWE-113 | |
 | `characters` | Null byte and other control characters in the path | `attack-protocol` | CWE-158 | |
 | `characters` | Other invalid characters in the path | `attack-protocol` | CWE-20 | |
-| `not-a-url` | Malformed requests of crawlers, not an attack | | | |
+| `not-a-url` | Malformed requests of crawlers, and a `*` as a path segment, not an attack | | | |
 | `scan` | Forced browsing: backup files | `attack-lfi` | CWE-530 | CAPEC-87, OAT-014 |
 | `scan`, `scan-root` | Forced browsing, restricted file access | `attack-lfi` | CWE-552 | CAPEC-87, OAT-014 |
 | `scan` | Server-side request forgery: the cloud metadata address | `attack-ssrf` | CWE-918 | CAPEC-664 |
@@ -140,7 +141,8 @@ part of Varnish):
   Plone's own weak spots in JSON, not for SQL injection or cross-site
   scripting in general: the blocks of Volto hold rich text, which would
   give false positives.  Plone's catalog is no SQL database.  Of the
-  headers, the `User-Agent` and `Referer` are checked for attacks.
+  headers, the `User-Agent` and `Referer` are checked for attacks, and
+  `Next-Action` is refused.
 - **DDoS.**  The rate limit stops small application layer (L7) floods from a
   few addresses, not a distributed or volumetric (L3/L4) attack.
 - **Vulnerabilities themselves.**  A rule makes a hole harder to reach; keep

@@ -58,6 +58,23 @@ client c1 {
     rxresp
     expect resp.status == 405
 
+    # OPTIONS on a page, which is no preflight without both headers.
+    txreq -req OPTIONS -url "/failsafe_login"
+    rxresp
+    expect resp.status == 405
+    txreq -req OPTIONS -url "/site-logo/" -hdr "User-Agent: Microsoft Office Outlook 2014"
+    rxresp
+    expect resp.status == 405
+    txreq -req OPTIONS -url "/page" -hdr "Origin: https://example.org"
+    rxresp
+    expect resp.status == 405
+    txreq -req OPTIONS -url "/page?x=/++api++/" -hdr "Access-Control-Request-Method: GET"
+    rxresp
+    expect resp.status == 405
+    txreq -req OPTIONS -url "*"
+    rxresp
+    expect resp.status == 405
+
     # The REST API: Volto, and a client that asks for JSON.
     txreq -req DELETE -url "/++api++/page" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
     rxresp
@@ -75,6 +92,17 @@ client c1 {
     rxresp
     expect resp.http.X-Plone == "yes"
     txreq -req OPTIONS -url "/++api++/page" -hdr "Origin: https://example.org" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    # A preflight of CORS.
+    txreq -req OPTIONS -url "/++api++/page" -hdr "Origin: https://example.org" -hdr "Access-Control-Request-Method: PATCH" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req OPTIONS -url "/page" -hdr "Origin: https://example.org" -hdr "Access-Control-Request-Method: GET" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    # OPTIONS @tus-upload of plone.restapi, without CORS.
+    txreq -req OPTIONS -url "/folder/@tus-upload" -hdr "Accept: application/json" -hdr "Authorization: Bearer x" -body "x"
     rxresp
     expect resp.http.X-Plone == "yes"
 
@@ -119,6 +147,9 @@ varnish v1 -vcl+backend {
 }
 client c2 {
     txreq -req PROPFIND -url "/" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req OPTIONS -url "/page" -body "x"
     rxresp
     expect resp.http.X-Plone == "yes"
     txreq -req POST -url "/" -hdr "Content-Type: text/xml" -body "<methodCall/>"

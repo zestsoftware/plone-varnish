@@ -88,6 +88,12 @@ logexpect l1 -v v1 -g request {
     expect 0 = VCL_Log {^waf-cwe:CWE-78$}
     expect 0 = VCL_Log {^waf-cve:CVE-2014-6271$}
     expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
+    expect * * ReqURL {^/next-action$}
+    expect * = VCL_Log {^waf:header-attack$}
+    expect 0 = VCL_Log {^waf-attack:attack-rce$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-502$}
+    expect 0 = VCL_Log {^waf-cve:CVE-2025-55182$}
+    expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
     expect * * ReqURL {^proxy\.example:443$}
     expect * = VCL_Log {^waf:method$}
     expect 0 = VCL_Log {^waf-attack:attack-generic$}
@@ -137,6 +143,9 @@ logexpect l1 -v v1 -g request {
     expect 0 = VCL_Log {^waf-cwe:CWE-20$}
     expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
     expect * * ReqURL {^/a,b,c,d$}
+    expect * = VCL_Log {^waf:not-a-url$}
+    expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
+    expect * * ReqURL {^/\*$}
     expect * = VCL_Log {^waf:not-a-url$}
     expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
     expect * * ReqURL {^/index\.html\.bak$}
@@ -353,6 +362,9 @@ client c1 {
     txreq -url "/r3" -hdr "Referer: () { :; }; /bin/id"
     rxresp
     expect resp.status == 400
+    txreq -req POST -url "/next-action" -hdr "Next-Action: x" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"0\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
     txreq -url "proxy.example:443" -req CONNECT
     rxresp
     expect resp.status == 405
@@ -381,6 +393,9 @@ client c1 {
     rxresp
     expect resp.status == 400
     txreq -url "/a,b,c,d"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/*"
     rxresp
     expect resp.status == 404
     txreq -url "/index.html.bak"

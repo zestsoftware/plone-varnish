@@ -41,7 +41,9 @@ myst:
     `.tfstate`, `.pem`, `.axd`, backups, ...), `node_modules`, `phpinfo`,
     secrets such as `id_rsa`, Postman collections, the cloud metadata address
     `169.254.169.254` (SSRF probes), and "links" that crawlers cut out of CSS, SVG
-    and fonts (SVG path data, glyph names, comma lists).
+    and fonts (SVG path data, glyph names, comma lists), and a segment that
+    is only `*` or `%2A`, which Zope replaces with the first part of the host
+    name.
   - 404 only in the root: archives, `package.json` and other build files,
     `Makefile` and friends, `*.config.js`, the runtime configuration of
     JavaScript apps (`env.js`, `config.js`, `aws-exports.js`), credential
@@ -72,8 +74,15 @@ myst:
     `session`): `credentials_cookie_auth/login` logs in with the password in
     the query string.
   - 405 for CONNECT, TRACE and TRACK, and for WebDAV: every method but GET,
-    HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT and DELETE outside the
-    REST API (`/++api++`, or a request with `Accept: application/json`).
+    HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT, DELETE and OPTIONS
+    outside the REST API (`/++api++`, or a request with
+    `Accept: application/json`).  A CORS preflight, which is OPTIONS with both
+    `Origin` and `Access-Control-Request-Method`, is open on every path.  A
+    load balancer that checks the site with a plain OPTIONS (the default of
+    `option httpchk` in HAProxy) gets a 405 too: let it use GET or HEAD.
+  - 400 for a request with a `Next-Action` header: React2Shell
+    (CVE-2025-55182), an exploit for Next.js.  Plone and Volto don't use the
+    header.
   - 404 for `++api++` followed by a name (`/++api++x/@search`): plone.rest
     ignores it and takes the request for the API, but the rules for the API
     would not.
