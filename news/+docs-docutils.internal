@@ -1,0 +1,1 @@
+Docs: building the documentation needs Python 3.13, so that its lock file has only docutils 0.23.2, without the XSS and TeX injection of older versions.
