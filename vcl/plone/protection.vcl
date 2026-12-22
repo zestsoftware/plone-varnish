@@ -185,6 +185,16 @@ sub plone_block_junk {
         return (synth(400, "Bad Request"));
     }
 
+    # Remote code execution (RCE) in React Server Components, React2Shell
+    # (CVE-2025-55182): a form that is deserialized (CWE-502) when it comes
+    # with this header.  Only Next.js uses the header, Plone and Volto don't,
+    # so Zope would read and answer the form.
+    if (req.http.Next-Action) {
+        set req.http.x-plone-waf = "header-attack attack-rce CWE-502 CVE-2025-55182";
+        call plone_waf_log;
+        return (synth(400, "Bad Request"));
+    }
+
     # Resource exhaustion (CWE-400): a Range with more than one range.  On a
     # cache hit Varnish serves only a single range, but a request it passes
     # (logged in, or the API) takes the Range to Plone.  Zope (OFS.Image)
@@ -225,9 +235,15 @@ sub plone_block_junk {
     # and of plone.restapi.  The others are those of WebDAV (PROPFIND, LOCK,
     # MKCOL, ...), or unknown.  WebDAV also has PUT and DELETE: those are only
     # for the API, which is /++api++ or a request for JSON, as in plone.rest.
+    # The same for OPTIONS, except the preflight of CORS, which browsers send
+    # to any path, always with these two headers: without one of them
+    # plone.rest sees no preflight, and Zope answers as WebDAV, with a server
+    # error on a view.  Scanners send it, and Outlook for a link in a mail.
     # A site that needs WebDAV allows it: ^software:webdav$ -> allow
     if ((req.method !~ "^(GET|HEAD|POST|OPTIONS|PUT|PATCH|DELETE)$" ||
-         (req.method ~ "^(PUT|DELETE)$" &&
+         (req.method ~ "^(PUT|DELETE|OPTIONS)$" &&
+          !(req.method == "OPTIONS" && req.http.Origin &&
+            req.http.Access-Control-Request-Method) &&
           req.url !~ "^[^?]*/(\+|%2[bB]){2}api(\+|%2[bB]){2}(/|\?|$)" &&
           req.http.Accept !~ "(?i)application/json")) &&
         plone_allow.get("software:webdav") != "allow") {
@@ -1555,9 +1571,13 @@ sub plone_block_junk_path {
     # Malformed requests of crawlers, not an attack.
     # Not a URL at all, but taken for one by crawlers that cut "links" out of
     # CSS, SVG and fonts: SVG path data (M1468 1156q...) and comma separated
-    # lists (glyph names, polygon points).
+    # lists (glyph names, polygon points).  And a segment that is only a *,
+    # which is never an id in Plone: the VirtualHostMonster of Zope replaces
+    # it with the first part of the host name (/* is /www), and then
+    # plone.subrequest looks for the theme on a wrong path.
     if (req.http.x-plone-path ~ "(?i)/M-?[0-9]+(\.[0-9]+)?%20-?[0-9]+(\.[0-9]+)?[a-z]" ||
-        req.http.x-plone-path ~ "/[^/]*,[^/]*,[^/]*,[^/]*") {
+        req.http.x-plone-path ~ "/[^/]*,[^/]*,[^/]*,[^/]*" ||
+        req.http.x-plone-path ~ "(^|/)(\*|%2[aA])(/|$)") {
         set req.http.x-plone-waf = "not-a-url";
         call plone_waf_log;
         return (synth(404, "Not Found"));
