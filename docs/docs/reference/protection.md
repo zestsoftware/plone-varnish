@@ -231,7 +231,8 @@ myst:
     Browsers and video players ask for one.
   - 403 for one truncated scraper user agent
     (`Mozilla/5.0 (Windows NT 10.0; Win64; x64)` and nothing more), for user
-    agents cut off after `AppleWebKit/537.36`, the
+    agents cut off after `AppleWebKit/537.36` or with `Chrome/` right after
+    it (browsers send `(KHTML, like Gecko)` there), the
     Censys scanner, and the user agents of attack tools and their callback
     hosts (sqlmap, Nikto, Nuclei, ffuf, WPScan, Nmap, OpenVAS, Burp
     Collaborator and the like, as in CRS rule 913100).
