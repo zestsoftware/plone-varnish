@@ -23,7 +23,10 @@ Look for services in your own code and in your add-ons:
 grep -rA8 --include='*.zcml' '<plone:service' src/
 ```
 
-Leave out the add-ons in {ref}`protection-addons`: their endpoints stay open.
+Leave out the add-ons in {ref}`protection-addons`.  plone-varnish manages those
+itself, and lets through only what their client really uses: those endpoints,
+with those methods, parameters and bodies.  A line in the allow list would turn
+these checks off.
 
 ## 2. Add them to the allow list
 

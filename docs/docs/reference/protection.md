@@ -155,7 +155,7 @@ myst:
     pages and views is left alone; but a service called by its view name
     (`@@GET_application_json_@search`, as plone.rest registers it) gets a
     404.  The endpoints of the add-ons in {ref}`protection-addons` are
-    open too.
+    let through in the same way: only what their client uses.
   - Per call of the REST API: the query parameters that Volto sends to that
     endpoint (`@search` takes any index, as Volto's search page passes on its
     own query string; `@search`, `@vocabularies`, `@sources`, `@sharing` and
