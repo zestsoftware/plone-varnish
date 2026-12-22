@@ -85,7 +85,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `b_start` | Input validation: not an integer | | CWE-20 | |
 | `b_start` | HTTP Parameter Pollution (HPP) | `attack-protocol` | CWE-235 | CAPEC-460 |
 | `sort_on` | Input validation (allowlist of characters) | | CWE-20 | |
-| `api-endpoint` | Forced browsing: an endpoint of the REST API that Volto doesn't use | | CWE-425 | CAPEC-87, OAT-014 |
+| `api-endpoint` | Forced browsing: an endpoint of the REST API that neither Volto nor a supported add-on uses (only with the policy `strict`) | | CWE-425 | CAPEC-87, OAT-014 |
 | `api-method` | Method enforcement (allowlist of methods per endpoint of the REST API) | `attack-generic` | CWE-749 | |
 | `api-query` | Input validation: the query parameters of a call of the REST API | | CWE-20 | |
 | `api-batch` | Resource exhaustion: more than 1000 items (also in the body of `@querystring-search`), or full objects in a search, for a visitor | | CWE-770 | OAT-015 Denial of Service |

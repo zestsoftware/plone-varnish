@@ -124,12 +124,11 @@ myst:
     files, is no JSON.  A body without `Content-Type` gets
     both, as Zope reads it as a form.  Not a TUS upload
     (`application/offset+octet-stream`), which is a file.
-  - The REST API (`/++api++`, or a request with `Accept: application/json`)
-    is open only for what Volto uses: the endpoints and methods recorded
-    from Volto 19 (`tests/record/volto_calls.md`).  404 for an endpoint that
-    Volto doesn't use (`@principals`, `@tus-upload`, `@unknown`), 405 for a
-    method it doesn't use on that endpoint (`DELETE @search`, `PUT` on a
-    page).  Also open: `GET @inherit` of plone.restapi, the behaviors a
+  - The REST API (`/++api++`, or a request with `Accept: application/json`),
+    on a Volto and a Classic UI site: the endpoints of Volto are open for the
+    methods recorded from Volto 19 (`tests/record/volto_calls.md`), 405 for
+    another (`DELETE @search`).  Any other endpoint (`@my-service`,
+    `@tus-upload`) depends on {ref}`protection-policy`: open, or 404.  Also open: `GET @inherit` of plone.restapi, the behaviors a
     page inherits from above it, which Volto only asks for as an expander
     of the content (`?expand=inherit`) but add-ons call
     (volto-eea-website-theme, volto-footer), also for visitors.  Single
@@ -156,8 +155,7 @@ myst:
     pages and views is left alone; but a service called by its view name
     (`@@GET_application_json_@search`, as plone.rest registers it) gets a
     404.  The endpoints of the add-ons in {ref}`protection-addons` are
-    open too.  Another add-on with endpoints of its own, or another
-    client of the API, needs them in the allow list (see below).
+    let through in the same way: only what their client uses.
   - Per call of the REST API: the query parameters that Volto sends to that
     endpoint (`@search` takes any index, as Volto's search page passes on its
     own query string; `@search`, `@vocabularies`, `@sources`, `@sharing` and
@@ -298,6 +296,28 @@ myst:
   | `plone_ratelimit_users` | `20/1h` |
   | `plone_ratelimit_comments` | `60/1h` |
   | `plone_ratelimit_search` | `30/1m` |
+
+(protection-policy)=
+
+## Policy: Basic or Strict
+
+`plone_waf_policy`, set with `var.global_set` in the `vcl_init` of the site,
+decides about what is not an endpoint of Volto or of an add-on in
+{ref}`protection-addons`.  Those two have the same checks with both policies.
+
+| Request | `basic` (default) | `strict` |
+|---|---|---|
+| Another endpoint (`@my-service`), of the site itself, an add-on or plone.restapi | open, every method, query and body, also for visitors | 404 (`waf:api-endpoint`), unless the allow list has it |
+| Below `/++api++`, without `@`: a page, or a service without `@` in its name (`/++api++/my-service`) | open, every method, query and body, also for visitors; 400 for a value of `b_size` and the like that gives a server error, and more than 1000 items for a visitor | only what Volto sends for a page: 405 for `PUT`, 401 for a change without a token, 400 for another query parameter, 415 for a body that is not JSON |
+| A view of Classic UI (`/@@my-view`, `/my-view`) | open | open: without `@@` Varnish can't tell a view from a page |
+
+Plone's permissions decide about what is open.  All other rules on this page
+apply with both policies, also to these requests: the ZMI and Plone's tools,
+attacks in the URL and the body, `waf:api-csrf`, the rate limits.
+
+A line for an endpoint in the allow list (`^api:@my-service$ -> allow-token`)
+works with both policies.  Any value other than `basic` or nothing is
+`strict`; case doesn't matter.
 
 (protection-addons)=
 

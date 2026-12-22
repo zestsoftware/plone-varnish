@@ -46,10 +46,15 @@ acl plone_purge {
     "172.31.232.0"/24;
 }
 
+# What happens to an endpoint of the REST API that your site or an add-on
+# adds: "basic" lets it through, "strict" gives a 404 until it is in the
+# allow list.  See docs/docs/how-to-guides/strict-waf.md.
+#
 # The biggest upload: Varnish reads a form in the request body (to check it)
 # up to this size, and refuses a bigger one with a 413.  Raise it if editors
 # upload bigger files.
 sub vcl_init {
+    var.global_set("plone_waf_policy", "basic");
     var.global_set("plone_body_limit", "10MB");
 }
 

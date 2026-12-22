@@ -1,0 +1,285 @@
+varnishtest "plone_waf_policy: basic (the default) and strict"
+
+# make test mounts tests/allow/ over /etc/varnish/allow/.
+
+# Without the setting: basic.
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        if (req.http.x-plone-login) {
+            return (synth(200, "login"));
+        }
+        return (synth(200, "allowed"));
+    }
+} -start
+
+client c1 {
+    # Views of the site itself, in Classic UI: also without @@.
+    txreq -url "/news/@@my-view?my_param=1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/my-view?my_param=1"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/news/@@my-view" -hdr "Content-Type: application/x-www-form-urlencoded" -body "a=1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/@@my-view" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/news/my-view" -hdr "Accept: application/json" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 200
+
+    # Endpoints of the site itself, in Classic UI (JSON in Accept) and in
+    # Volto (/++api++): every method, any query and body, also for a visitor.
+    txreq -url "/news/@my-service?my_param=1" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/news/@my-service?my_param=1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/news/@my-service/a/b"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@my-service" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -req PUT -url "/++api++/@my-service" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -req DELETE -url "/news/@my-service/1" -hdr "Accept: application/json" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@my-upload" -hdr "Content-Type: multipart/form-data; boundary=x" -body "--x\r\nContent-Disposition: form-data; name=a\r\n\r\n1\r\n--x--\r\n"
+    rxresp
+    expect resp.status == 200
+    # Without @ in the name.
+    txreq -url "/++api++/news/my-service?my_param=1"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/news/my-service?my_param=1" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 200
+    txreq -req PUT -url "/++api++/news/my-service" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 200
+    # Of plone.restapi, not used by Volto.
+    txreq -url "/++api++/@registry" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+
+    # The endpoints of Volto and of the supported add-ons keep their checks:
+    # methods, query, body, and a token.
+    txreq -url "/++api++/@users"
+    rxresp
+    expect resp.status == 401
+    txreq -req DELETE -url "/++api++/@search" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 405
+    txreq -url "/++api++/@site?x=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?fullobjects=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@login" -hdr "Content-Type: application/json" -body {{"login": "a", "password": "b", "x": 1}}
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@taxonomy"
+    rxresp
+    expect resp.status == 401
+    txreq -req PUT -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -url "/++api++/@bookmarks?owner=x" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    # Of a page: the values that give a server error, and the batch of a
+    # visitor.
+    txreq -url "/++api++/news?b_size=abc"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/news?b_size=1001"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/news?b_size=1001" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+
+    # The rules that are not about one endpoint: on those of the site too.
+    txreq -req POST -url "/++api++/@my-service" -hdr "Content-Type: application/json" -hdr "Cookie: __ac=x" -hdr "Sec-Fetch-Site: same-site" -body "{}"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/++api++/@my-service?x=%7B%7B7*7%7D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@my-service" -hdr "Content-Type: application/json" -body {{"i": "allowedRolesAndUsers"}}
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@@GET_application_json_@my-service"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++/news/manage_main"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++x/@my-service"
+    rxresp
+    expect resp.status == 404
+    # Up a level hides an endpoint (@x/../@system is @system).
+    txreq -url "/allowed/x/../../++api++/@my-service/../@system" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 404
+    # A line in the allow list limits an endpoint of the site.
+    txreq -req DELETE -url "/++api++/@my-methods" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 405
+    txreq -url "/++api++/@my-token"
+    rxresp
+    expect resp.status == 401
+
+    # A login in JSON counts for ratelimit-login on every path, also when the
+    # client sends a header of the rules.
+    txreq -req POST -url "/news" -hdr "x-plone-api-keys: login" -hdr "Content-Type: application/json" -body {{"login": "a", "password": "b"}}
+    rxresp
+    expect resp.status == 200
+    expect resp.reason == "login"
+    txreq -req POST -url "/++api++/@my-service" -hdr "x-plone-api-keys: login" -hdr "Content-Type: application/json" -body {{"login": "a", "password": "b"}}
+    rxresp
+    expect resp.status == 200
+    expect resp.reason == "login"
+    txreq -req POST -url "/++api++/news" -hdr "x-plone-api-keys: login" -hdr "Content-Type: application/json" -body {{"login": "a", "password": "b"}}
+    rxresp
+    expect resp.status == 200
+    expect resp.reason == "login"
+} -run
+
+# Strict: only what Volto and the supported add-ons use, and the allow list.
+varnish v2 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_waf_policy", "strict");
+    }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        if (req.http.x-plone-login) {
+            return (synth(200, "login"));
+        }
+        return (synth(200, "allowed"));
+    }
+} -start
+
+client c2 -connect ${v2_sock} {
+    # Views of the site itself, in Classic UI: also without @@.
+    txreq -url "/news/@@my-view?my_param=1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/my-view?my_param=1"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/news/@@my-view" -hdr "Content-Type: application/x-www-form-urlencoded" -body "a=1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/@@my-view" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/news/my-view" -hdr "Accept: application/json" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 200
+
+    txreq -url "/news/@my-service" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++/news/@my-service" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++/news/my-service?my_param=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/news/my-service" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 401
+    txreq -req PUT -url "/++api++/news/my-service" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -url "/++api++/@my-addon?my_param=1"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# A typing error is strict, and case doesn't matter.
+varnish v3 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_waf_policy", "stric");
+    }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        if (req.http.x-plone-login) {
+            return (synth(200, "login"));
+        }
+        return (synth(200, "allowed"));
+    }
+} -start
+
+client c3 -connect ${v3_sock} {
+    txreq -url "/++api++/@my-service"
+    rxresp
+    expect resp.status == 404
+} -run
+
+varnish v4 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_waf_policy", "Basic");
+    }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        if (req.http.x-plone-login) {
+            return (synth(200, "login"));
+        }
+        return (synth(200, "allowed"));
+    }
+} -start
+
+client c4 -connect ${v4_sock} {
+    txreq -url "/++api++/@my-service"
+    rxresp
+    expect resp.status == 200
+} -run

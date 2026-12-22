@@ -102,6 +102,8 @@ It holds only what is specific to your site, and includes the rules:
 -   `plone_proxies`: the proxies in front of Varnish, Traefik and a load balancer in front of it, if any.
     Call `plone_strip_proxy` in `plone_strip_proxies` once for each.
 -   `plone_purge`: who may send PURGE and BAN, the containers of your stack.
+-   `plone_waf_policy`: `basic` lets the endpoints that your site adds to the REST API through, without any setting.
+    `strict` blocks them until you name them: see {doc}`strict-waf`.
 -   `plone_classic_ui` (Volto only): `allow` opens `/ClassicUI`.
 -   Your own redirects and blocks go in `vcl_recv`, between `plone_block_junk` and `plone_recv`.
 
@@ -136,9 +138,11 @@ acl plone_purge {
     "172.31.231.0"/24;
 }
 
+# Endpoints that your site adds to the REST API: "basic" or "strict".
 # Access to /ClassicUI: "block" (a 404) or "allow".  Volto only.
 # The biggest form or JSON body (upload) in a request; a bigger one gets a 413.
 sub vcl_init {
+    var.global_set("plone_waf_policy", "basic");
     var.global_set("plone_classic_ui", "block");   # Volto only
     var.global_set("plone_body_limit", "10MB");
 }

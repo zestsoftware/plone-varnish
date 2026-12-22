@@ -51,11 +51,15 @@ and what you may have to do before you update.
 - ✅ **Blocks WebDAV and XML-RPC** (method enforcement, attack surface
   reduction).  Old ways to change content and call methods from outside, which
   hardly any site uses.  The REST API keeps working, and one line allows them.
-- ✅ **Opens the REST API only for what Volto uses** (positive security
-  model, attack surface reduction).  The endpoints and methods that a real
-  Volto 19 sends, recorded in a browser; visitors without a token only
-  reach what a visitor uses.  `@system`, `@users` or an unknown endpoint is
-  answered by Varnish, and one line opens an add-on's endpoint.
+- ✅ **Protects the REST API** (attack surface reduction, input validation).
+  The endpoints of Volto and of [more than 20 add-ons](https://zestsoftware.github.io/plone-varnish/reference/protection.html#protection-addons)
+  take only the methods, queries and bodies that a real Volto 19 or the add-on
+  sends; `@system` or `@users` without a token is answered by Varnish.
+- ✅ **Works with your own code.**  Views and REST API endpoints that your site
+  adds, in Classic UI or Volto, need no setting (the Basic policy).  With the
+  Strict policy (positive security model) every endpoint that you have not
+  named gets a 404:
+  [Open only the endpoints you name](https://zestsoftware.github.io/plone-varnish/how-to-guides/strict-waf.html).
 - ✅ **Blocks attacks in the URL** (SQL injection, XSS, path traversal, LFI,
   command and template injection, Log4Shell).  They get a 400, while visitors
   can still search for words such as `union select`.
@@ -133,6 +137,7 @@ The details are in the [documentation](https://zestsoftware.github.io/plone-varn
   [Configure caching in Plone](https://zestsoftware.github.io/plone-varnish/how-to-guides/plone-settings.html),
   [See what is blocked](https://zestsoftware.github.io/plone-varnish/how-to-guides/blocked-requests.html),
   [Allow what is blocked by mistake](https://zestsoftware.github.io/plone-varnish/how-to-guides/false-positives.html),
+  [Open only the endpoints you name](https://zestsoftware.github.io/plone-varnish/how-to-guides/strict-waf.html),
   [Empty the cache after a deploy](https://zestsoftware.github.io/plone-varnish/how-to-guides/deploys.html),
   [Keep the site up while Plone or Volto is down](https://zestsoftware.github.io/plone-varnish/how-to-guides/backend-down.html),
   [Expire only the pages a change affects](https://zestsoftware.github.io/plone-varnish/how-to-guides/cache-labels.html),

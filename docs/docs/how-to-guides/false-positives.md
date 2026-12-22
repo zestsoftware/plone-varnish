@@ -54,9 +54,12 @@ apply:
 ^query:/formulas$ -> allow
 ```
 
-An endpoint of the REST API that Volto doesn't use, for an add-on or for
-another client, by its name with `api:` before it.  It then takes every
-method, also without a token:
+Endpoints of the REST API that your site or an add-on adds need no line,
+unless the site uses the Strict policy ({doc}`strict-waf`).  A line with
+`api:` before the name of the endpoint is for that policy, to turn off the
+checks on an endpoint of Volto or of a supported add-on (your site has one of
+its own with the same name), or to limit an endpoint, as below.  With `allow`
+it takes every method, also without a token:
 
 ```
 ^api:@tus-upload$ -> allow
@@ -73,6 +76,7 @@ preflight of CORS, is always open, and HEAD with GET:
 An endpoint that only editors use takes `allow-token` instead of `allow`,
 also with methods.  A request without a token or login cookie then gets a
 401 (`waf:api-anonymous`), as for Volto's endpoints; OPTIONS is still open.
+Varnish doesn't check the token or cookie, Plone does.
 Keep `allow` for an endpoint that visitors call, such as a login endpoint:
 
 ```
@@ -125,10 +129,9 @@ limits: set a limit that is too low for your site in `vcl_init` instead
 
 ## Get your add-on supported without a line
 
-If you develop an add-on whose endpoints or views get blocked, it can be
-supported by default, as the add-ons in {ref}`protection-addons`: sites
-then need no line in the allow list, and still get the checks on methods,
-query and body.  Open an issue at
+If you develop an add-on, it can be supported by default, as the add-ons in
+{ref}`protection-addons`: every site then gets the checks on its methods, query
+and body, and one with the Strict policy needs no line in the allow list.  Open an issue at
 [zestsoftware/plone-varnish](https://github.com/zestsoftware/plone-varnish/issues/new)
 with:
 
