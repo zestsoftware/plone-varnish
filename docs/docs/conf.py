@@ -364,7 +364,7 @@ def source_replace(app, docname, source):
 
 # Dict of replacements.
 source_replacements = {
-    "{SUPPORTED_PYTHON_VERSIONS}": "3.10, 3.11, 3.12, or 3.13",
+    "{SUPPORTED_PYTHON_VERSIONS}": "3.13, 3.14, or 3.15",
 }
 
 
