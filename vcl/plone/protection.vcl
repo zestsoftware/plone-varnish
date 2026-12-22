@@ -168,7 +168,15 @@ sub plone_block_junk {
         call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
-    # The same in the Referer header (CRS: the attack rules on request
+    # A Referer that is only a host name (example.com).  Browsers always send a
+    # URL with a scheme.  A scanner that looks for open directories on one site
+    # after the other sends it, with the user agent of a normal Chrome.
+    if (req.http.Referer ~ "(?i)^[a-z0-9-]+(\.[a-z0-9-]+)+/?$") {
+        set req.http.x-plone-waf = "referer attack-reputation-scanner CAPEC-310 OAT-014";
+        call plone_waf_log;
+        return (synth(403, "Forbidden"));
+    }
+    # Injection attacks in the Referer header (CRS: the attack rules on request
     # headers).  A Referer is a URL, in which browsers encode spaces: SQL
     # injection only with whitespace, or sleep( after an apostrophe, as an
     # attack sends it.  A visitor who searched for sleep(5) in Volto has it

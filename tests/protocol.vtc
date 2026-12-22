@@ -115,6 +115,39 @@ client c11 {
     txreq -url "/" -hdr "Referer: https://www.google.com/"
     rxresp
     expect resp.status == 200
+
+    # Only a host name, which no browser sends.
+    txreq -url "/images/" -hdr "Referer: example.com"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/images/" -hdr "Referer: www.Example.com/"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/images/" -hdr "Referer: 192.0.2.1"
+    rxresp
+    expect resp.status == 403
+    # What browsers and apps do send, and other values without a host name.
+    txreq -url "/images/" -hdr "Referer: https://example.com"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: http://localhost:8080/Plone"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: android-app://com.google.android.gm/"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: about:blank"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: /relative/page"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: -"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/"
+    rxresp
+    expect resp.status == 200
 } -run
 # A Range with more than one range is removed on a pass: the backend gets
 # no Range.  A single range stays.

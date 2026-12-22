@@ -70,6 +70,12 @@ logexpect l1 -v v1 -g request {
     expect 0 = VCL_Log {^waf-cwe:CWE-78$}
     expect 0 = VCL_Log {^waf-cve:CVE-2014-6271$}
     expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
+    expect * * ReqURL {^/r0$}
+    expect * = VCL_Log {^waf:referer$}
+    expect 0 = VCL_Log {^waf-attack:attack-reputation-scanner$}
+    expect 0 = VCL_Log {^waf-capec:CAPEC-310$}
+    expect 0 = VCL_Log {^waf-oat:OAT-014$}
+    expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
     expect * * ReqURL {^/r1$}
     expect * = VCL_Log {^waf:referer-attack$}
     expect 0 = VCL_Log {^waf-attack:attack-sqli$}
@@ -353,6 +359,9 @@ client c1 {
     txreq -url "/ua6" -hdr "User-Agent: () { :; }; /bin/id"
     rxresp
     expect resp.status == 400
+    txreq -url "/r0" -hdr "Referer: example.com"
+    rxresp
+    expect resp.status == 403
     txreq -url "/r1" -hdr "Referer: http://x/a?q=1' or sleep(5)"
     rxresp
     expect resp.status == 400

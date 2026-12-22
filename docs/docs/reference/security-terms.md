@@ -40,6 +40,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `ua-attack` | SQL injection (SQLi) in the `User-Agent` | `attack-sqli` | CWE-89 | CAPEC-66 |
 | `ua-attack` | Log4Shell (RCE) in the `User-Agent` | `attack-rce` | CWE-917 | CVE-2021-44228 |
 | `ua-attack` | Shellshock (RCE) in the `User-Agent` | `attack-rce` | CWE-78 | CVE-2014-6271 |
+| `referer` | Scanner detection: a `Referer` that is only a host name | `attack-reputation-scanner` | | CAPEC-310, OAT-014 Vulnerability Scanning |
 | `referer-attack` | SQL injection (SQLi) in the `Referer` | `attack-sqli` | CWE-89 | CAPEC-66 |
 | `referer-attack` | Log4Shell (RCE) in the `Referer` | `attack-rce` | CWE-917 | CVE-2021-44228 |
 | `referer-attack` | Shellshock (RCE) in the `Referer` | `attack-rce` | CWE-78 | CVE-2014-6271 |
