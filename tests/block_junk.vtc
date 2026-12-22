@@ -519,6 +519,10 @@ client c1 {
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; zgrabber/2.0)"
     rxresp
     expect resp.status == 200
+    # Google without "(KHTML, like Gecko)".
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 AppleWebKit/537.36 Chrome/139.0.7258.127 Safari/537.36 Google-Ads-Conversions"
+    rxresp
+    expect resp.status == 200
     # A pipe or semicolon in a parameter without a command after it, and
     # commands in a search.
     txreq -url "/x?tags=|catalog|news"
@@ -619,6 +623,12 @@ client c2 {
     rxresp
     expect resp.status == 403
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"
+    rxresp
+    expect resp.status == 403
+    txreq -req POST -url "/contact-info" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36" -hdr "Content-Type: application/x-www-form-urlencoded" -body "form.submitted=1"
     rxresp
     expect resp.status == 403
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; CensysInspect/1.1; +https://about.censys.io/)"

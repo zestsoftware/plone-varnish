@@ -129,10 +129,12 @@ sub plone_block_junk {
         call plone_waf_log;
         return (synth(403, "Forbidden"));
     }
-    # The same, cut off after AppleWebKit: Chrome and Safari always send
-    # "(KHTML, like Gecko)" after it.  Hundreds of cloud addresses at once,
-    # scanning for .git, .env and the like.
-    if (req.http.User-Agent ~ "^Mozilla/5\.0 \([^)]*\) AppleWebKit/[0-9.]+$") {
+    # The same, without the "(KHTML, like Gecko)" that Chrome and Safari always
+    # send after AppleWebKit.  Cut off there: hundreds of cloud addresses at
+    # once, scanning for .git, .env and the like.  With Chrome/ right after it:
+    # a spam bot that posts to contact forms.  Google-Ads-Conversions leaves it
+    # out too, but has no "(platform)" before AppleWebKit.
+    if (req.http.User-Agent ~ "^Mozilla/5\.0 \([^)]*\) AppleWebKit/[0-9.]+( Chrome/|$)") {
         set req.http.x-plone-waf = "user-agent attack-reputation-scanner CAPEC-310 OAT-014";
         call plone_waf_log;
         return (synth(403, "Forbidden"));

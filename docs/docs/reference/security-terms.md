@@ -36,7 +36,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `waf` | Protection | `waf-attack` | `waf-cwe` | `waf-capec`, `waf-oat`, `waf-cve` |
 |---|---|---|---|---|
 | `user-agent` | Bot mitigation: a truncated user agent of a scraper | `attack-reputation-scanner` | | OAT-011 Scraping |
-| `user-agent` | Scanner detection: truncated user agent of a scanner, Censys, attack tools (sqlmap, Nikto, Nuclei, ...) | `attack-reputation-scanner` | | CAPEC-310, OAT-014 Vulnerability Scanning |
+| `user-agent` | Scanner detection: truncated user agent of a scanner, Chrome without `(KHTML, like Gecko)`, Censys, attack tools (sqlmap, Nikto, Nuclei, ...) | `attack-reputation-scanner` | | CAPEC-310, OAT-014 Vulnerability Scanning |
 | `ua-attack` | SQL injection (SQLi) in the `User-Agent` | `attack-sqli` | CWE-89 | CAPEC-66 |
 | `ua-attack` | Log4Shell (RCE) in the `User-Agent` | `attack-rce` | CWE-917 | CVE-2021-44228 |
 | `ua-attack` | Shellshock (RCE) in the `User-Agent` | `attack-rce` | CWE-78 | CVE-2014-6271 |

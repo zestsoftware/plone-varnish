@@ -1,0 +1,1 @@
+A `User-Agent` with `Chrome/` right after `AppleWebKit/<version>` gets a 403 (`waf:user-agent`), as one that ends there already did. Chrome and the browsers based on it always send `(KHTML, like Gecko)` in between; a spam bot that posts to contact forms leaves it out, and its forms reached Plone.
