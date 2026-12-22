@@ -105,6 +105,10 @@ acl plone_purge {
     "172.31.231.0"/24;
 }
 
+# What happens to an endpoint of the REST API that your site or an add-on
+# adds: "basic" lets it through, "strict" gives a 404 until it is in the
+# allow list.  See docs/docs/how-to-guides/strict-waf.md.
+#
 # Access to /ClassicUI, the Classic UI of Plone: "block" (a 404) or "allow".
 # The ZMI and Plone's tools stay blocked either way.
 #
@@ -112,6 +116,7 @@ acl plone_purge {
 # a request body; a bigger one gets a 413.  Volto sends uploads as JSON: set
 # the biggest file that editors upload, plus a third (base64).
 sub vcl_init {
+    var.global_set("plone_waf_policy", "basic");
     var.global_set("plone_classic_ui", "block");
     var.global_set("plone_body_limit", "10MB");
 }

@@ -9,7 +9,7 @@ myst:
 
 # How-to guides
 
-Put plone-varnish in front of your site and keep it running: the setup, the settings in Plone, the log of blocked requests, the allow list for what is blocked by mistake, deploys, and the add-ons that work with it.
+Put plone-varnish in front of your site and keep it running: the setup, the settings in Plone, the log of blocked requests, the allow list for what is blocked by mistake, the Strict policy, deploys, and the add-ons that work with it.
 For maintainers of plone-varnish: how to test, record and release.
 
 ```{toctree}
@@ -19,6 +19,7 @@ set-up
 plone-settings
 blocked-requests
 false-positives
+strict-waf
 deploys
 backend-down
 cache-labels

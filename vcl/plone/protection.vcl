@@ -112,6 +112,9 @@ sub plone_block_junk {
     # carry any request past every rule after the first.
     unset req.http.Upgrade;
     unset req.http.x-plone-nomail;
+    # Set by plone_block_api_body, which not every request reaches: "login"
+    # from a client would keep its password out of ratelimit-login.
+    unset req.http.x-plone-api-keys;
     if (req.restarts == 0) {
         unset req.http.x-plone-fresh;
     }
@@ -718,9 +721,28 @@ sub plone_block_junk_json {
     }
 }
 
-# The REST API of Plone (plone.restapi), a positive security model: only
-# the endpoints and methods that Volto uses, and without a token or login
-# cookie only those that a visitor uses.  Recorded from Volto 19 and
+# The REST API of Plone (plone.restapi), on a Volto and a Classic UI site.
+# For the endpoints that Volto and the supported add-ons use: only the
+# methods, the query and the body that they send, and without a token or
+# login cookie only what a visitor uses.  What happens to every other
+# endpoint is the policy of the site, set in its own vcl_init:
+#
+#     sub vcl_init {
+#         var.global_set("plone_waf_policy", "strict");
+#     }
+#
+#     basic     (default) endpoints of the site itself and of other add-ons
+#               go to Plone, whose permissions decide.  The rules that are not
+#               about one endpoint still apply (CSRF, attacks in the query
+#               and the body, the rate limits).
+#     strict    a positive security model: a 404, unless the endpoint is in
+#               the allow list (below).
+#
+# Any other value is strict, so that a typing error opens nothing.  Views of
+# Classic UI (/@@my-view, /my-view) are open with both: without @@ Varnish
+# can't tell a view from a page.
+#
+# The endpoints and methods of Volto are recorded from Volto 19 and
 # Plone 6.2: tests/record/volto_calls.md.  Also @inherit of plone.restapi,
 # which Volto only uses as an expander (?expand=inherit) but add-ons call
 # (volto-eea-website-theme, volto-footer), and those of the form block
@@ -732,8 +754,9 @@ sub plone_block_junk_json {
 # @controlpanels/mail); @@ is a view.  Without one, the content itself, in
 # /++api++ only: Classic UI asks JSON of its own views and pages.
 #
-# A site with an add-on that has endpoints of its own, or with another
-# client of the API, allows them by name in the allow list:
+# With the policy strict, a site with an add-on that has endpoints of its own,
+# or with another client of the API, allows them by name in the allow list.
+# With basic, such a line can still limit an endpoint:
 #
 #     ^api:@tus-upload$ -> allow
 #
@@ -839,8 +862,23 @@ sub plone_block_api {
         return;
     }
     unset req.http.x-plone-allow;
-    # Forced browsing (CWE-425): an endpoint that Volto doesn't use.  Those
-    # of the ZMI and Plone's tools in the API (@system, @database,
+    # The policy basic: a path without @ is content, or a service of the site
+    # without @ in its name (/++api++/my-service).  Varnish can't tell them
+    # apart, so not the method, the names in the query and the body are
+    # checked, only the values in the query that give a server error, and the
+    # batch of a visitor.
+    if (req.http.x-plone-api == "content" &&
+        var.global_get("plone_waf_policy") ~ "(?i)^(basic)?$") {
+        set req.http.x-plone-api = req.method + " content-basic";
+        call plone_block_api_anonymous;
+        call plone_block_api_query;
+        unset req.http.x-plone-api;
+        unset req.http.x-plone-anonymous;
+        return;
+    }
+    # Forced browsing (CWE-425): an endpoint that neither Volto nor a
+    # supported add-on uses.
+    # Those of the ZMI and Plone's tools in the API (@system, @database,
     # @transactions) are used by Volto's control panels.  The form block:
     # @submit-form, @validate-email-address (collective.volto.otp) and the
     # stored data (@form-data, @form-data-export, @form-data-clear).
@@ -881,6 +919,13 @@ sub plone_block_api {
     # DELETE), @redirects-import (POST of a CSV file) and
     # @redirects-statistics of eea.api.redirector.
     if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|banner|bbcodesnippets_enabled|blocks-schema|blocktypes|bookmark|bookmarks|breadcrumbs|captchakey|captchaverify|comments|connector-data|content-rules|contextnavigation|controlpanels|copy|database|dropdown-menu|eea\.versions|email-notification|form-data|form-data-clear|form-data-export|genai-settings|geodata|geolocation|glossary_terms|groups|hcaptcha|header-settings|history|image-alt|image-editor-settings|image-metadata|image-metadata-regenerate|inherit|linkintegrity|lock|login|login-authomatic|login-oidc|login-renew|logout|logout-oidc|move|navigation|navroot|plotly_settings|querystring|querystring-search|redirects|redirects-import|redirects-statistics|relations|remove-background|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|submit-form|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|visualization|vocabularies|workflow|workflow\.progress|workingcopy|zotero))$") {
+        # With the policy basic, Plone answers it.  Not "..", which hides an
+        # endpoint.
+        if (req.http.x-plone-api ~ "^@" &&
+            var.global_get("plone_waf_policy") ~ "(?i)^(basic)?$") {
+            unset req.http.x-plone-api;
+            return;
+        }
         set req.http.x-plone-waf = "api-endpoint CWE-425 CAPEC-87 OAT-014";
         unset req.http.x-plone-api;
         call plone_waf_log;
@@ -899,11 +944,7 @@ sub plone_block_api {
     # visitor sends without logging in.  Everything else needs a token
     # (Authorization, or the auth_token cookie of Volto) or the login cookie
     # of Classic UI.
-    unset req.http.x-plone-anonymous;
-    if (!req.http.Authorization &&
-        req.http.Cookie !~ "(^|;\s*)(__ac(_[a-z]+)?|auth_token)=") {
-        set req.http.x-plone-anonymous = "1";
-    }
+    call plone_block_api_anonymous;
     if (req.http.x-plone-anonymous &&
         req.http.x-plone-api !~ "^(OPTIONS .*|GET (content|@(actions|banner|breadcrumbs|captchakey|comments|contextnavigation|dropdown-menu|eea\.versions|genai-settings|glossary_terms|hcaptcha|header-settings|inherit|login|login-authomatic|login-oidc|logout-oidc|navigation|navroot|querystring|querystring-search|search|secondary-menu|site|social-links|subfooter|tooltip_terms|userschema|visualization|vocabularies))|POST @(captchaverify|comments|connector-data|email-notification|login|login-authomatic|login-oidc|querystring-search|submit-form|users|validate-email-address))$") {
         set req.http.x-plone-waf = "api-anonymous CWE-306 OAT-014";
@@ -915,6 +956,15 @@ sub plone_block_api {
     call plone_block_api_body;
     unset req.http.x-plone-api;
     unset req.http.x-plone-anonymous;
+}
+
+# Sets x-plone-anonymous for a request without a token or login cookie.
+sub plone_block_api_anonymous {
+    unset req.http.x-plone-anonymous;
+    if (!req.http.Authorization &&
+        req.http.Cookie !~ "(^|;\s*)(__ac(_[a-z]+)?|auth_token)=") {
+        set req.http.x-plone-anonymous = "1";
+    }
 }
 
 # The query string of a call of plone_block_api (input validation, CWE-20):
@@ -964,6 +1014,8 @@ sub plone_block_api_query {
     } elseif (req.http.x-plone-query ~ "&b_size(=|&|$).*&b_size(=|&|$)") {
         # b_size twice: a list, and a server error in Plone.
         set req.http.x-plone-waf = "api-query CWE-20";
+    } elseif (req.http.x-plone-api ~ " content-basic$") {
+        # The policy basic: any name, for a service of the site itself.
     } elseif (req.http.x-plone-api ~ "^GET (content|@history)$") {
         if (req.http.x-plone-query ~ "&(?!(b_size|b_start|fullobjects|expand(\.[A-Za-z_]+\.[A-Za-z_]+)?)(=|&|$))[^&]") {
             set req.http.x-plone-waf = "api-query CWE-20";

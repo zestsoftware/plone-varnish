@@ -1,4 +1,4 @@
-varnishtest "plone_block_api: the endpoints and methods of the REST API that Volto uses"
+varnishtest "plone_block_api: the endpoints and methods of the REST API that Volto uses, with the policy strict"
 
 # make test mounts tests/allow/ over /etc/varnish/allow/.  What Volto
 # really sends is in volto_traffic.vtc; this tests the boundaries.
@@ -11,6 +11,11 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
     acl plone_proxies { "127.0.0.1"; }
     sub plone_strip_proxies { call plone_strip_proxy; }
     acl plone_purge { "127.0.0.1"; }
+
+    # What the default, "basic", lets through: waf_policy.vtc.
+    sub vcl_init {
+        var.global_set("plone_waf_policy", "strict");
+    }
 
     sub vcl_recv {
         call plone_detect_client_ip;
