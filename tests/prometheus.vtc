@@ -60,7 +60,8 @@ client c1 {
     rxresp
     expect resp.status == 404
 
-    # Names that look like it, and a page with this name below the root.
+    # Names that look like it, and a page with this name below the root (the
+    # policy basic, the default).
     txreq -url "/metrics-2026"
     rxresp
     expect resp.status == 200
@@ -148,6 +149,96 @@ client c3 {
     rxresp
     expect resp.status == 400
     txreq -url "/metrics/manage_main"
+    rxresp
+    expect resp.status == 404
+} -run
+
+# The policy strict: also below a page.
+varnish v1 -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_waf_policy", "strict");
+    }
+
+    # Whatever plone_block_junk lets through gets a 200 from Varnish.
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+}
+client c4 {
+    txreq -url "/metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/@@metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/metrics/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/a/b/metrics?x=1"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++/news/metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/metrics-2026"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/my-metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/metrics/2026"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news?x=/metrics"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# Strict, with a page of that name in the allow list.
+shell {printf '^(/\\+\\+api\\+\\+)?/research/metrics/?$ -> allow\n' > ${tmpdir}/strict.rules}
+shell {sed 's|/etc/varnish/allow/plone.rules|${tmpdir}/strict.rules|' /etc/varnish/plone/protection.vcl > ${tmpdir}/strict.vcl}
+varnish v1 -vcl+backend {
+    include "plone/client.vcl";
+    include "${tmpdir}/strict.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_waf_policy", "strict");
+    }
+
+    # Whatever plone_block_junk lets through gets a 200 from Varnish.
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+}
+client c5 {
+    txreq -url "/research/metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/research/metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/research/@@metrics"
     rxresp
     expect resp.status == 404
 } -run

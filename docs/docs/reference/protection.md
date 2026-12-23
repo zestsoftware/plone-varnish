@@ -322,6 +322,7 @@ decides about what is not an endpoint of Volto or of an add-on in
 | Another endpoint (`@my-service`), of the site itself, an add-on or plone.restapi | open, every method, query and body, also for visitors | 404 (`waf:api-endpoint`), unless the allow list has it |
 | Below `/++api++`, without `@`: a page, or a service without `@` in its name (`/++api++/my-service`) | open, every method, query and body, also for visitors; 400 for a value of `b_size` and the like that gives a server error, and more than 1000 items for a visitor | only what Volto sends for a page: 405 for `PUT`, 401 for a change without a token, 400 for another query parameter, 415 for a body that is not JSON |
 | A view of Classic UI (`/@@my-view`, `/my-view`) | open | open: without `@@` Varnish can't tell a view from a page |
+| `metrics` below a page (`/news/metrics`): the view of collective.prometheus, or a page | open | 404 (`waf:software:prometheus`), unless the allow list has it. In the root it is a 404 with both, see {ref}`protection-software` |
 
 Plone's permissions decide about what is open.  All other rules on this page
 apply with both policies, also to these requests: the ZMI and Plone's tools,
@@ -420,7 +421,7 @@ blocked, `/telescope` is not.
 | `iis` | Microsoft IIS | `/aspnet_client` |
 | `drupal` | Drupal | `/drupal` |
 | `joomla` | Joomla | `/joomla` |
-| `prometheus` | Prometheus (collective.prometheus) | `/metrics`, also below `/++api++`; `@@metrics` and `++view++metrics` anywhere. Not `/news/metrics`, which can be a page |
+| `prometheus` | Prometheus (collective.prometheus) | `/metrics`, also below `/++api++`; `@@metrics` and `++view++metrics` anywhere; with the policy `strict` also `metrics` below a page (`/news/metrics`). Only these, not what is below them |
 
 Two more names are for the allow list only: `software:webdav` for the 405
 of WebDAV methods, and `software:xmlrpc` for the 415 of XML-RPC (see

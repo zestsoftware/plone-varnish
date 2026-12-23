@@ -768,7 +768,8 @@ sub plone_block_junk_json {
 #
 # Any other value is strict, so that a typing error opens nothing.  Views of
 # Classic UI (/@@my-view, /my-view) are open with both: without @@ Varnish
-# can't tell a view from a page.
+# can't tell a view from a page.  Except metrics, of collective.prometheus:
+# strict also blocks it below a page (plone_detect_software).
 #
 # The endpoints and methods of Volto are recorded from Volto 19 and
 # Plone 6.2: tests/record/volto_calls.md.  Also @inherit of plone.restapi,
@@ -1354,13 +1355,16 @@ sub plone_detect_software {
         set req.http.x-plone-software = "drupal";
     } elseif (req.http.x-plone-path ~ "(?i)^/joomla(/|$)") {
         set req.http.x-plone-software = "joomla";
-    } elseif (req.http.x-plone-path ~ "^(/(\+|%2[bB]){2}api(\+|%2[bB]){2})?/metrics/*$|/((@|%40){2}|(\+|%2[bB]){2}view(\+|%2[bB]){2})metrics/*$") {
+    } elseif (req.http.x-plone-path ~ "^(/(\+|%2[bB]){2}api(\+|%2[bB]){2})?/metrics/*$|/((@|%40){2}|(\+|%2[bB]){2}view(\+|%2[bB]){2})metrics/*$" ||
+              (req.http.x-plone-path ~ "/metrics/*$" &&
+               var.global_get("plone_waf_policy") !~ "(?i)^(basic)?$")) {
         # The view of collective.prometheus, for everyone (zope2.View): the
         # objects the database loaded in the last 15 seconds tell which URLs
         # cost the most.  Prometheus reads it directly from the backend.
-        # Zope finds it below every page too: /news/metrics stays open, as it
-        # can be a page.  Only the view itself, nothing below it: this is in
-        # Plone, so with the software allowed the ZMI must stay blocked.
+        # Zope finds it below every page too: /news/metrics, which can also be
+        # a page, is open with the policy basic and blocked with strict.  Only
+        # the view itself, nothing below it: this is in Plone, so with the
+        # software allowed the ZMI must stay blocked.
         set req.http.x-plone-software = "prometheus";
     }
 }
