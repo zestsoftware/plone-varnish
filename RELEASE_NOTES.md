@@ -86,6 +86,9 @@ its checks off.
   for to slow your site down. With Basic they can still be read below a page
   (`/news/metrics`), as Varnish can't tell that from a page of that name. If
   your site has this add-on, use Strict, which blocks them there too.
+- **The captcha check of eea.kitkat is only open as the endpoint that its form
+  uses:** the view that does the same (`captcha-verify`) let anyone make Plone
+  call the captcha service.
 - **Forms that Plone can't read are refused:** forms that are cut off or
   damaged, as scanners and bots send them. They filled the error log of
   Plone.
@@ -109,7 +112,8 @@ Details: [#101](https://github.com/zestsoftware/plone-varnish/issues/101),
 [#106](https://github.com/zestsoftware/plone-varnish/issues/106),
 [#108](https://github.com/zestsoftware/plone-varnish/issues/108),
 [#112](https://github.com/zestsoftware/plone-varnish/issues/112),
-[#113](https://github.com/zestsoftware/plone-varnish/issues/113), and pull
+[#113](https://github.com/zestsoftware/plone-varnish/issues/113),
+[#117](https://github.com/zestsoftware/plone-varnish/issues/117), and pull
 request [#104](https://github.com/zestsoftware/plone-varnish/pull/104) for the
 policies.
 

@@ -1,0 +1,199 @@
+varnishtest "plone_block_junk: the view captcha-verify of eea.kitkat"
+
+server s1 {
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    # Whatever plone_block_junk lets through gets a 200 from Varnish.
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+logexpect l1 -v v1 -g request {
+    expect * * ReqURL "^/@@captcha-verify$"
+    expect * = VCL_Log {^waf:software:kitkat$}
+} -start
+
+client c1 {
+    txreq -url "/@@captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/@@captcha-verify?solution=x"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/captcha-verify/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%40%40captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/captcha%2Dverify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++view++captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%2B%2Bview%2B%2Bcaptcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/@@captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++/@@captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++/news/captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -req POST -url "/@@captcha-verify" -hdr "Content-Type: application/x-www-form-urlencoded" -body "solution=x"
+    rxresp
+    expect resp.status == 404
+
+    # The endpoint, as volto-redmine-helpdesk calls it.
+    txreq -req POST -url "/++api++/@captchaverify" -hdr "Content-Type: application/json" -body {{"solution":"a1b2c3.d4e5f6"}}
+    rxresp
+    expect resp.status == 200
+
+    # Names that look like it.
+    txreq -url "/captcha-verify-2026"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/my-captcha-verify"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/captcha-verify/2026"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news?x=/captcha-verify"
+    rxresp
+    expect resp.status == 200
+} -run
+
+logexpect l1 -wait
+
+# The same with the policy strict.
+varnish v1 -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_waf_policy", "strict");
+    }
+
+    # Whatever plone_block_junk lets through gets a 200 from Varnish.
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+}
+client c2 {
+    txreq -url "/@@captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/@@captcha-verify?solution=x"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/captcha-verify/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%40%40captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/captcha%2Dverify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++view++captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%2B%2Bview%2B%2Bcaptcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/@@captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++/@@captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++/news/captcha-verify"
+    rxresp
+    expect resp.status == 404
+    txreq -req POST -url "/@@captcha-verify" -hdr "Content-Type: application/x-www-form-urlencoded" -body "solution=x"
+    rxresp
+    expect resp.status == 404
+
+    # The endpoint, as volto-redmine-helpdesk calls it.
+    txreq -req POST -url "/++api++/@captchaverify" -hdr "Content-Type: application/json" -body {{"solution":"a1b2c3.d4e5f6"}}
+    rxresp
+    expect resp.status == 200
+
+    # Names that look like it.
+    txreq -url "/captcha-verify-2026"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/my-captcha-verify"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/captcha-verify/2026"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news?x=/captcha-verify"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# A site that opens the view: only that, the ZMI stays blocked.
+shell {printf '^software:kitkat$ -> allow\n' > ${tmpdir}/software.rules}
+shell {sed 's|/etc/varnish/allow/plone.rules|${tmpdir}/software.rules|' /etc/varnish/plone/protection.vcl > ${tmpdir}/software.vcl}
+varnish v1 -vcl+backend {
+    include "plone/client.vcl";
+    include "${tmpdir}/software.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    # Whatever plone_block_junk lets through gets a 200 from Varnish.
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+}
+client c3 {
+    txreq -url "/@@captcha-verify"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/captcha-verify"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/captcha-verify/manage_main"
+    rxresp
+    expect resp.status == 404
+} -run

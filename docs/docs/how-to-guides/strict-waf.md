@@ -20,6 +20,10 @@ limited to exactly how the browser uses them: only the methods, parameters and
 bodies that the add-on sends from there.  See the list of
 {ref}`supported add-ons <protection-addons>`.
 
+Both policies are about endpoints, not about views (`/@@my-view`): those stay
+open, also with Strict, and Plone's permissions decide.  Only `metrics` and
+`captcha-verify` are blocked, by name.
+
 ## 1. Find the endpoints of your site
 
 Look for services in your own code and in your add-ons:
