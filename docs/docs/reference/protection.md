@@ -94,6 +94,52 @@ myst:
     `SearchableText`): the security filter of the catalog, which
     `allowedRolesAndUsers_range=min` turns off in `/@search` (Plone Security
     Hotfix 20261215).  Plone and Volto never send it.
+  - 400 for searches that give a server error in every current Plone
+    release, until the fixes upstream are released (virtual patches).
+    Plone and Volto never send them.  The first three also in a form in the
+    body (urlencoded or multipart, as a POST to `@@search`), which Zope reads
+    like the query string:
+    - `waf:sort_on-text`: `sort_on` on a text index, `Title`,
+      `Description` or `SearchableText` (a `CatalogError`), in the query
+      string of any URL, also with a converter (`sort_on:list=Title`,
+      `sort_on:tokens=sortable_title+Title`) or repeated, and in the JSON of
+      `@querystring-search` (`"sort_on": "Title"`, also in a list).
+      Other names that are no index, such as `title`, are dropped by Plone.
+      Fixed in [plone/Products.CMFPlone#4440](https://github.com/plone/Products.CMFPlone/issues/4440).
+    - `waf:operator`: `<index>.operator` (also `:record`) with a value other
+      than `and` or `or`, a `ValueError` in the catalog.
+      Fixed in [plone/plone.restapi#2116](https://github.com/plone/plone.restapi/issues/2116).
+    - `waf:SearchableText`: `SearchableText` more than once, or as a list
+      (`:list`, `:tokens`, `:lines`) or a record, which `@search`,
+      `@@search` and `@@ajax-search` can't read.  Once in the query string
+      and once in a form in the body counts as twice: Zope adds them up.
+      Fixed in [plone/plone.restapi#2116](https://github.com/plone/plone.restapi/issues/2116).
+    - `waf:querystring-query`: in the body of `@querystring-search` and the
+      `query` of GET, a `query` that is no list of criteria (`"x"`, `1`,
+      `[1]`, `["x"]`, `{"a": 1}`); in the body each item must be an object
+      (`[{…}, 1]`), in the query of GET only the first.  Fixed in [plone/plone.restapi#2116](https://github.com/plone/plone.restapi/issues/2116).
+    - `waf:querystring-value`: there, a criterion value `v` that its
+      operation `o` can't use: an object, or a list with a list or object
+      among its items, for `selection.*`, `string.is`, `string.isNot`,
+      `string.contains`, `list.contains`, `reference.is` and the four
+      relative dates; any list or object for `string.relativePath`; any list
+      or an object with a key for `string.path` and `string.absolutePath`.
+      The other operations ignore the value or catch the error.  Volto sends
+      a string, a number or a list of strings.  In the query of GET: an
+      object, or a list with a list or object, whatever the operation.
+      Fixed in [plone/plone.app.querystring#224](https://github.com/plone/plone.app.querystring/issues/224).
+
+    Not blocked, as Varnish can't judge them without knowing the indexes of
+    the site: a value that an index can't use (`created=notadate`), search
+    text that the text index can't parse (`SearchableText=foo AND`), or an
+    operation that the index doesn't support.  They stay server errors,
+    uncached and rate limited.
+
+    In the body these rules read the JSON with recursive subroutines.  A
+    query with more than about 200 criteria is too big for that, and gets
+    the 400 too.  In the URL the same subroutines would exceed
+    `pcre2_match_limit` (a 503 from Varnish), so the query of GET gets the
+    simpler checks.
   - A form in the body (a POST, PUT or PATCH that is urlencoded,
     `multipart/form-data`, or has no `Content-Type`) is read too, because
     Zope reads its fields like those of the query string:

@@ -1,0 +1,834 @@
+varnishtest "plone_block_junk: virtual patches for server errors in sort_on, @search and @querystring-search"
+
+# Requests that give a server error in every current Plone release, and that
+# Plone and Volto never send (issue 123): each blocked shape, and what must
+# still pass.  Checked against plone/plone-backend 6.2.4 without the
+# upstream fixes, Volto and Classic UI: each request that gets a 400 here
+# was a 500 there, and each one that gets a 200 here worked, except the
+# last one, which tests a limit.
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_waf_policy", "strict");
+    }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+logexpect l1 -v v1 -g request {
+    expect * * ReqURL {^/\+\+api\+\+/@search\?sort_on=Title$}
+    expect * = VCL_Log {^waf:sort_on-text$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-20$}
+    expect * * ReqURL {^/\+\+api\+\+/@search\?Subject\.operator=x$}
+    expect * = VCL_Log {^waf:operator$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-20$}
+    expect * * ReqURL {^/\+\+api\+\+/@search\?SearchableText=a&SearchableText=b$}
+    expect * = VCL_Log {^waf:SearchableText$}
+    expect 0 = VCL_Log {^waf-attack:attack-protocol$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-235$}
+    expect 0 = VCL_Log {^waf-capec:CAPEC-460$}
+    expect * * ReqMethod {^POST$}
+    expect * = VCL_Log {^waf:sort_on-text$}
+    expect * * VCL_Log {^waf:querystring-query$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-20$}
+    expect * * VCL_Log {^waf:querystring-value$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-20$}
+} -start
+
+client c1 {
+    # sort_on-text: sort_on on a text index, in the query string of any URL.
+    txreq -url "/++api++/@search?sort_on=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on=Description" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@search?SearchableText=bread&sort_on=SearchableText" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@search?SearchableText=bread&sort_on:list=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on%3Alist=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on:tokens=sortable_title+Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on:tokens=Title%20effective" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on:lines=sortable_title%0ATitle" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on=sortable_title&sort_on=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on:default=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?SearchableText=bread&sort_on:string=Description&b_size=25" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    # Not a text index, or no index (CMFPlone drops it), or not the whole value.
+    txreq -url "/++api++/@search?sort_on=sortable_title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?sort_on=effective" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?sort_on=getObjPositionInParent" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?sort_on=title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=Title&sort_on=Date" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?sort_on=Titles" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?sort_on:tokens=Titles+effective" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?sort_on.x:record=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?Title=x&my_sort_on=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    # operator: <index>.operator other than and or or, also as a record.
+    txreq -url "/++api++/@search?Subject.operator=x" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?Subject.query:record=a&Subject.operator:record=x" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@search?SearchableText=a&Subject.query:record=a&Subject.operator:record=not" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?Subject.query:record=a&Subject.operator:record=" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?Subject.operator%3Arecord=and+" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?Subject%2Eoperator:record=x&Subject.query:record=a" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?Subject.query=a&Subject.operator" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?Subject.operator=and&Subject=a" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?Subject.query:record=a&Subject.operator:record=AND" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?Subject.query:record=a&Subject.operator:record=Or" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?operator=x" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    # SearchableText more than once, or as a list or record.
+    txreq -url "/++api++/@search?SearchableText=a&SearchableText=b" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@search?SearchableText=a&SearchableText=" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@ajax-search?SearchableText=a&b_size=10&SearchableText:string=b" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?SearchableText&SearchableText=a" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?SearchableText:list=a" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@search?SearchableText%3Atokens=a+b" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?SearchableText:lines=a" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?SearchableText.query:record=a" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?SearchableText.x:records=a" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?SearchableText:default=a&SearchableText=b&SearchableText=c" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?SearchableText=a+b&sort_on=effective" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText:string=a" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?SearchableText:default=a&SearchableText=b" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?searchabletext=a&SearchableText=b" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?SearchableText.x=a&SearchableText=b" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=list" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    # The body of POST @querystring-search, for a visitor and an editor.
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}],\"sort_on\":\"Title\"}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}], \"sort_on\" : [ \"sortable_title\", 1, \"Description\" ]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"sort_on\":\"SearchableText\",\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":\"x\"}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":1}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[1]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[\"x\"]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":{\"a\":1}}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"b_size\":25,\"query\" : [\"x\"]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},1]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}, [\"x\"]]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]} , {\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}, \"x\"]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},null]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.all\",\"v\":[\"a\",[\"b\"]]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.none\",\"v\":[\"a, [b]\",1,{\"b\":1}]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.is\",\"v\":[[]]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"getId\",\"o\":\"plone.app.querystring.operation.string.is\",\"v\":{}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"getId\",\"o\":\"plone.app.querystring.operation.string.isNot\",\"v\":[\"a\",{}]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Title\",\"o\":\"plone.app.querystring.operation.string.contains\",\"v\":{\"a\":\"b\"}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.list.contains\",\"v\":[[\"a\"]]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"UID\",\"o\":\"plone.app.querystring.operation.reference.is\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.relativePath\",\"v\":{}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.relativePath\",\"v\":[\".\"]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.path\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.path\",\"v\":[\"/\"]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.absolutePath\",\"v\":[\"/\",[\"b\"]]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.lessThanRelativeDate\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.largerThanRelativeDate\",\"v\":[\"1\",[]]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.beforeRelativeDate\",\"v\":{}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.afterRelativeDate\",\"v\":[{}]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"v\":{\"a\":1},\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\"}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[[\"a\"]]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Subject\",\"o\":\"plone\\u002eapp.querystring.operation.selection.any\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"review_state\",\"o\":\"plone.app.querystring.operation.boolean.isTrue\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.today\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.lessThan\",\"v\":[\"a\",[\"b\"]]}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"getObjPositionInParent\",\"o\":\"plone.app.querystring.operation.int.is\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.afterToday\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Creator\",\"o\":\"plone.app.querystring.operation.string.currentUser\",\"v\":[{}]}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.path\",\"v\":{}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.absolutePath\",\"v\":{}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.between\",\"v\":[\"2020-01-01\",[\"b\"]]}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.between\",\"v\":[[\"2020-01-01\"],\"2030-01-01\"]}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.between\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":\"{\\\"o\\\": [{}]}\"},{\"i\":\"review_state\",\"o\":\"plone.app.querystring.operation.boolean.isTrue\",\"v\":{\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":{}}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"News Item\"]}],\"sort_on\":\"effective\",\"sort_order\":\"descending\",\"b_size\":25}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"News Item\"]}],\"sort_on\":\"effective\",\"sort_order\":\"descending\",\"b_size\":25}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"metadata_fields\":\"_all\",\"b_size\":25,\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\",\"News Item\"]},{\"i\":\"SearchableText\",\"o\":\"plone.app.querystring.operation.string.contains\",\"v\":\"bread\"}],\"sort_on\":\"effective\",\"sort_order\":\"descending\"}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.between\",\"v\":[\"2020-01-01\",\"2030-01-01\"]}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"SearchableText\",\"o\":\"plone.app.querystring.operation.string.contains\",\"v\":\"a [b] {c} \\\"v\\\": {x}\"}],\"sort_on\":\"effective\"}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"SearchableText\",\"o\":\"plone.app.querystring.operation.string.contains\",\"v\":\"sort_on: Title, \\\"sort_on\\\":\\\"Title\\\"\"}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}],\"sort_on\":[\"sortable_title\",\"effective\"]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}],\"sort_on\":\"title\"}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\": [ {\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[]} ]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\": [ {\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]} , {\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.between\",\"v\":[\"2020-01-01\",\"2030-01-01\"]},{} ] ,\"b_size\":25}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}],\"sort_on\":\"Title\"}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}], \"sort_on\" : [ \"sortable_title\", 1, \"Description\" ]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"sort_on\":\"SearchableText\",\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":\"x\"}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":1}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[1]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[\"x\"]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":{\"a\":1}}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"b_size\":25,\"query\" : [\"x\"]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},1]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}, [\"x\"]]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]} , {\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}, \"x\"]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},null]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.all\",\"v\":[\"a\",[\"b\"]]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.none\",\"v\":[\"a, [b]\",1,{\"b\":1}]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.is\",\"v\":[[]]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"getId\",\"o\":\"plone.app.querystring.operation.string.is\",\"v\":{}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"getId\",\"o\":\"plone.app.querystring.operation.string.isNot\",\"v\":[\"a\",{}]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Title\",\"o\":\"plone.app.querystring.operation.string.contains\",\"v\":{\"a\":\"b\"}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.list.contains\",\"v\":[[\"a\"]]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"UID\",\"o\":\"plone.app.querystring.operation.reference.is\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.relativePath\",\"v\":{}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.relativePath\",\"v\":[\".\"]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.path\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.path\",\"v\":[\"/\"]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.absolutePath\",\"v\":[\"/\",[\"b\"]]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.lessThanRelativeDate\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.largerThanRelativeDate\",\"v\":[\"1\",[]]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.beforeRelativeDate\",\"v\":{}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.afterRelativeDate\",\"v\":[{}]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"v\":{\"a\":1},\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\"}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[[\"a\"]]}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Subject\",\"o\":\"plone\\u002eapp.querystring.operation.selection.any\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"review_state\",\"o\":\"plone.app.querystring.operation.boolean.isTrue\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.today\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.lessThan\",\"v\":[\"a\",[\"b\"]]}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"getObjPositionInParent\",\"o\":\"plone.app.querystring.operation.int.is\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.afterToday\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Creator\",\"o\":\"plone.app.querystring.operation.string.currentUser\",\"v\":[{}]}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.path\",\"v\":{}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.absolutePath\",\"v\":{}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.between\",\"v\":[\"2020-01-01\",[\"b\"]]}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.between\",\"v\":[[\"2020-01-01\"],\"2030-01-01\"]}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.between\",\"v\":{\"a\":1}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":\"{\\\"o\\\": [{}]}\"},{\"i\":\"review_state\",\"o\":\"plone.app.querystring.operation.boolean.isTrue\",\"v\":{\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":{}}}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"News Item\"]}],\"sort_on\":\"effective\",\"sort_order\":\"descending\",\"b_size\":25}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"metadata_fields\":\"_all\",\"b_size\":1000000,\"query\":[{\"i\":\"path\",\"o\":\"plone.app.querystring.operation.string.relativePath\",\"v\":\"\"}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"metadata_fields\":\"_all\",\"b_size\":25,\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\",\"News Item\"]},{\"i\":\"SearchableText\",\"o\":\"plone.app.querystring.operation.string.contains\",\"v\":\"bread\"}],\"sort_on\":\"effective\",\"sort_order\":\"descending\"}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.between\",\"v\":[\"2020-01-01\",\"2030-01-01\"]}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"SearchableText\",\"o\":\"plone.app.querystring.operation.string.contains\",\"v\":\"a [b] {c} \\\"v\\\": {x}\"}],\"sort_on\":\"effective\"}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"SearchableText\",\"o\":\"plone.app.querystring.operation.string.contains\",\"v\":\"sort_on: Title, \\\"sort_on\\\":\\\"Title\\\"\"}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}],\"sort_on\":[\"sortable_title\",\"effective\"]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}],\"sort_on\":\"title\"}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\": [ {\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[]} ]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\": [ {\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]} , {\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.between\",\"v\":[\"2020-01-01\",\"2030-01-01\"]},{} ] ,\"b_size\":25}"
+    rxresp
+    expect resp.status == 200
+    # The same in the query of GET @querystring-search, encoded as Volto does,
+    # and with brackets, braces, quotes, commas and colons not encoded.
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%5D%2C%22sort_on%22%3A%22Title%22%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%5D%2C%20%22sort_on%22%20%3A%20%5B%20%22sortable_title%22%2C%201%2C%20%22Description%22%20%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%22x%22%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A1%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B1%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%7B%22a%22%3A1%7D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%20%5B%20%22a%2C%20%5Bb%5D%20%5C%22%22%2C%201%2C%20%5B%22b%22%5D%5D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%7B%22a%22%3A1%7D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.all%22%2C%22v%22%3A%5B%22a%22%2C%5B%22b%22%5D%5D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.none%22%2C%22v%22%3A%5B%22a%2C%20%5Bb%5D%22%2C1%2C%7B%22b%22%3A1%7D%5D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.is%22%2C%22v%22%3A%5B%5B%5D%5D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22getId%22%2C%22o%22%3A%22plone.app.querystring.operation.string.is%22%2C%22v%22%3A%7B%7D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22getId%22%2C%22o%22%3A%22plone.app.querystring.operation.string.isNot%22%2C%22v%22%3A%5B%22a%22%2C%7B%7D%5D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22Title%22%2C%22o%22%3A%22plone.app.querystring.operation.string.contains%22%2C%22v%22%3A%7B%22a%22%3A%22b%22%7D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.list.contains%22%2C%22v%22%3A%5B%5B%22a%22%5D%5D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22UID%22%2C%22o%22%3A%22plone.app.querystring.operation.reference.is%22%2C%22v%22%3A%7B%22a%22%3A1%7D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22path%22%2C%22o%22%3A%22plone.app.querystring.operation.string.relativePath%22%2C%22v%22%3A%7B%7D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22path%22%2C%22o%22%3A%22plone.app.querystring.operation.string.path%22%2C%22v%22%3A%7B%22a%22%3A1%7D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22path%22%2C%22o%22%3A%22plone.app.querystring.operation.string.absolutePath%22%2C%22v%22%3A%5B%22%2F%22%2C%5B%22b%22%5D%5D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22effective%22%2C%22o%22%3A%22plone.app.querystring.operation.date.lessThanRelativeDate%22%2C%22v%22%3A%7B%22a%22%3A1%7D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22effective%22%2C%22o%22%3A%22plone.app.querystring.operation.date.largerThanRelativeDate%22%2C%22v%22%3A%5B%221%22%2C%5B%5D%5D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22effective%22%2C%22o%22%3A%22plone.app.querystring.operation.date.beforeRelativeDate%22%2C%22v%22%3A%7B%7D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22effective%22%2C%22o%22%3A%22plone.app.querystring.operation.date.afterRelativeDate%22%2C%22v%22%3A%5B%7B%7D%5D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22v%22%3A%7B%22a%22%3A1%7D%2C%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%5B%22a%22%5D%5D%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22News%20Item%22%5D%7D%5D%2C%22sort_on%22%3A%22effective%22%2C%22sort_order%22%3A%22descending%22%2C%22b_size%22%3A25%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22metadata_fields%22%3A%22_all%22%2C%22b_size%22%3A25%2C%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%2C%22News%20Item%22%5D%7D%2C%7B%22i%22%3A%22SearchableText%22%2C%22o%22%3A%22plone.app.querystring.operation.string.contains%22%2C%22v%22%3A%22bread%22%7D%5D%2C%22sort_on%22%3A%22effective%22%2C%22sort_order%22%3A%22descending%22%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22effective%22%2C%22o%22%3A%22plone.app.querystring.operation.date.between%22%2C%22v%22%3A%5B%222020-01-01%22%2C%222030-01-01%22%5D%7D%5D%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22SearchableText%22%2C%22o%22%3A%22plone.app.querystring.operation.string.contains%22%2C%22v%22%3A%22a%20%5Bb%5D%20%7Bc%7D%20%5C%22v%5C%22%3A%20%7Bx%7D%22%7D%5D%2C%22sort_on%22%3A%22effective%22%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22SearchableText%22%2C%22o%22%3A%22plone.app.querystring.operation.string.contains%22%2C%22v%22%3A%22sort_on%3A%20Title%2C%20%5C%22sort_on%5C%22%3A%5C%22Title%5C%22%22%7D%5D%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%5D%2C%22sort_on%22%3A%5B%22sortable_title%22%2C%22effective%22%5D%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%5D%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%5D%2C%22sort_on%22%3A%22Title%22%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%5D%2C%20%22sort_on%22%20%3A%20%5B%20%22sortable_title%22%2C%201%2C%20%22Description%22%20%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%22x%22%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A1%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B1%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%7B%22a%22%3A1%7D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%20%5B%20%22a%2C%20%5Bb%5D%20%5C%22%22%2C%201%2C%20%5B%22b%22%5D%5D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%7B%22a%22%3A1%7D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.all%22%2C%22v%22%3A%5B%22a%22%2C%5B%22b%22%5D%5D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.none%22%2C%22v%22%3A%5B%22a%2C%20%5Bb%5D%22%2C1%2C%7B%22b%22%3A1%7D%5D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.is%22%2C%22v%22%3A%5B%5B%5D%5D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22getId%22%2C%22o%22%3A%22plone.app.querystring.operation.string.is%22%2C%22v%22%3A%7B%7D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22getId%22%2C%22o%22%3A%22plone.app.querystring.operation.string.isNot%22%2C%22v%22%3A%5B%22a%22%2C%7B%7D%5D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22Title%22%2C%22o%22%3A%22plone.app.querystring.operation.string.contains%22%2C%22v%22%3A%7B%22a%22%3A%22b%22%7D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.list.contains%22%2C%22v%22%3A%5B%5B%22a%22%5D%5D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22UID%22%2C%22o%22%3A%22plone.app.querystring.operation.reference.is%22%2C%22v%22%3A%7B%22a%22%3A1%7D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22path%22%2C%22o%22%3A%22plone.app.querystring.operation.string.relativePath%22%2C%22v%22%3A%7B%7D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22path%22%2C%22o%22%3A%22plone.app.querystring.operation.string.path%22%2C%22v%22%3A%7B%22a%22%3A1%7D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22path%22%2C%22o%22%3A%22plone.app.querystring.operation.string.absolutePath%22%2C%22v%22%3A%5B%22%2F%22%2C%5B%22b%22%5D%5D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22effective%22%2C%22o%22%3A%22plone.app.querystring.operation.date.lessThanRelativeDate%22%2C%22v%22%3A%7B%22a%22%3A1%7D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22effective%22%2C%22o%22%3A%22plone.app.querystring.operation.date.largerThanRelativeDate%22%2C%22v%22%3A%5B%221%22%2C%5B%5D%5D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22effective%22%2C%22o%22%3A%22plone.app.querystring.operation.date.beforeRelativeDate%22%2C%22v%22%3A%7B%7D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22effective%22%2C%22o%22%3A%22plone.app.querystring.operation.date.afterRelativeDate%22%2C%22v%22%3A%5B%7B%7D%5D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22v%22%3A%7B%22a%22%3A1%7D%2C%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%5B%22a%22%5D%5D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22News%20Item%22%5D%7D%5D%2C%22sort_on%22%3A%22effective%22%2C%22sort_order%22%3A%22descending%22%2C%22b_size%22%3A25%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22metadata_fields%22%3A%22_all%22%2C%22b_size%22%3A25%2C%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%2C%22News%20Item%22%5D%7D%2C%7B%22i%22%3A%22SearchableText%22%2C%22o%22%3A%22plone.app.querystring.operation.string.contains%22%2C%22v%22%3A%22bread%22%7D%5D%2C%22sort_on%22%3A%22effective%22%2C%22sort_order%22%3A%22descending%22%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22effective%22%2C%22o%22%3A%22plone.app.querystring.operation.date.between%22%2C%22v%22%3A%5B%222020-01-01%22%2C%222030-01-01%22%5D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22SearchableText%22%2C%22o%22%3A%22plone.app.querystring.operation.string.contains%22%2C%22v%22%3A%22a%20%5Bb%5D%20%7Bc%7D%20%5C%22v%5C%22%3A%20%7Bx%7D%22%7D%5D%2C%22sort_on%22%3A%22effective%22%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22SearchableText%22%2C%22o%22%3A%22plone.app.querystring.operation.string.contains%22%2C%22v%22%3A%22sort_on%3A%20Title%2C%20%5C%22sort_on%5C%22%3A%5C%22Title%5C%22%22%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%5D%2C%22sort_on%22%3A%5B%22sortable_title%22%2C%22effective%22%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query={\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":{\"a\":1}}],\"sort_on\":\"effective\"}" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query={\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}],\"sort_on\":\"Title\"}" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query={\"query\":\"x\"}" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone%2Eapp%2Equerystring%2Eoperation%2Eselection%2Eany%22%2C%22v%22%3A%7B%22a%22%3A1%7D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query={\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"News+Item\"]}],\"sort_on\":\"effective\",\"sort_order\":\"descending\",\"b_size\":25}" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B\"query\":%5B%7B\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":%5B\"News+Item\"%5D%7D%5D,\"sort_on\":\"effective\",\"sort_order\":\"descending\",\"b_size\":25%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A+%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%5D+%2C+%22sort_on%22+%3A++%22Title%22%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    # A form in the body, which Zope reads like the query string: urlencoded
+    # and multipart, and SearchableText once in each.
+    txreq -req POST -url "/@@search" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SearchableText=a&sort_on=Title"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SearchableText=a&sort_on%3Atokens=effective+Description"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SearchableText=a&SearchableText=b"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SearchableText:list=a"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SearchableText=a&Subject.query:record=a&Subject.operator:record=x"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search?SearchableText=a" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SearchableText=b"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SearchableText=a&sort_on=effective"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/@@search" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SearchableText=Title&sort_on=sortable_title"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/@@search" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SearchableText=a&Subject.query:record=a&Subject.operator:record=or"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/@@search?SearchableText=a" -hdr "Content-Type: application/x-www-form-urlencoded" -body "sort_on=effective"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText\"\r\n\r\na\r\n--XyZ\r\nContent-Disposition: form-data; name=\"sort_on\"\r\n\r\nTitle\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText\"\r\n\r\na\r\n--XyZ\r\nContent-Disposition: form-data; name=\"sort_on:tokens\"\r\n\r\nsortable_title Title\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText\"\r\n\r\na\r\n--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText\"\r\n\r\nb\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText:list\"\r\n\r\na\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText\"\r\n\r\na\r\n--XyZ\r\nContent-Disposition: form-data; name=\"Subject.query:record\"\r\n\r\na\r\n--XyZ\r\nContent-Disposition: form-data; name=\"Subject.operator:record\"\r\n\r\nx\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search?SearchableText=a" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText\"\r\n\r\nb\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText\"\r\n\r\nTitle\r\n--XyZ\r\nContent-Disposition: form-data; name=\"sort_on\"\r\n\r\nsortable_title\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText\"\r\n\r\na\r\n--XyZ\r\nContent-Disposition: form-data; name=\"sort_on\"\r\n\r\nTitles\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText\"\r\n\r\na\r\n--XyZ\r\nContent-Disposition: form-data; name=\"Subject.query:record\"\r\n\r\na\r\n--XyZ\r\nContent-Disposition: form-data; name=\"Subject.operator:record\"\r\n\r\nAND\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/@@search?SearchableText=a" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"sort_on\"\r\n\r\neffective\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 200
+    # The limits.  GET with 60 criteria: no 503 (pcre2_match_limit).  A body
+    # with 100 criteria is read; with 250 (more than about 200) bodyaccess
+    # gives an error, and that counts as a match: a 400 that Plone would not
+    # give.
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%2C%7B%22i%22%3A%22Subject%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22a%22%2C%22b%22%5D%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},1]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]},{\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"a\",\"b\"]}]}"
+    rxresp
+    expect resp.status == 400
+} -run
+
+logexpect l1 -wait
