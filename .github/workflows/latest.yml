@@ -1,0 +1,40 @@
+name: Latest
+
+# Points the image tag `latest` to the newest final release, whatever was
+# released or rebuilt just before: a pre-release (2.2.0b1) or a release of a
+# support branch (1.4.5) does not move it.  Copies the tag, builds nothing.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+
+  latest:
+    name: "Tag latest"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # All tags.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Login to Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Point latest to the newest final release
+        env:
+          IMAGE: ghcr.io/zestsoftware/plone-varnish
+        run: |
+          release="$(git tag --sort=-v:refname | grep -m 1 -xE '[0-9]+\.[0-9]+\.[0-9]+')"
+          echo "latest is $release"
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$release"

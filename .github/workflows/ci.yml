@@ -68,3 +68,12 @@ jobs:
     secrets:
       username: ${{ github.actor }}
       password: ${{ secrets.GITHUB_TOKEN }}
+
+  latest:
+    name: "Latest"
+    needs:
+      - image
+    uses: ./.github/workflows/latest.yml
+    permissions:
+      contents: read
+      packages: write

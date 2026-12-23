@@ -56,4 +56,6 @@ sets the version in the `Dockerfile`; CI checks that they match.  The same
 for `vcl/csp-reporting.vcl` of plone-csp-reporting:
 `make update-csp-reporting VERSION=<release>` takes it from GitHub.  On the tag, CI checks that the
 tag matches `version.txt`, tests, and pushes the image with the tags
-`1.1.0`, `1.1` and `1`.
+`1.1.0`, `1.1` and `1`.  It then points `latest` to the newest final release,
+which a pre-release or a release of a support branch does not change.  To do
+only that by hand: Actions, "Latest", "Run workflow".
