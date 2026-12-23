@@ -42,12 +42,12 @@ rebuilt.  To rebuild by hand: Actions, "Rebuild", "Run workflow" with
 
 | Version | Tags | Branch | Status |
 |---|---|---|---|
-| 2 | `:2`, `:2.0`, `:2.0.1` | `main` | Current: new rules and fixes. |
+| 2 | `:2`, `:2.1`, `:2.1.0` | `main` | Current: new rules and fixes. |
 | 1.4 | `:1`, `:1.4`, `:1.4.4` | `1.4.x` | Support branch: security fixes, and the nightly rebuild for updates of Varnish and Debian, while sites move to 2.  No new rules. |
-| 1.3 and older | | | No fixes, no rebuilds. |
+| 2.0, 1.3 and older | | | No fixes, no rebuilds. |
 
 A new major version is not published under the tags of the one before: a site
-on `:1` or `:1.4` stays on 1.4.  Update it to `:2` or `:2.0`, pinned with its
+on `:1` or `:1.4` stays on 1.4.  Update it to `:2` or `:2.1`, pinned with its
 digest.  2.0 changes what Varnish allows in the REST API and the names in the
 log: read "Before you update" of 2.0.0b1 and 2.0.0b2 in the
 [release notes](https://github.com/zestsoftware/plone-varnish/blob/main/RELEASE_NOTES.md),

@@ -6,13 +6,112 @@ is in [CHANGES.md](CHANGES.md).
 
 Each release is published as the image
 `ghcr.io/zestsoftware/plone-varnish:<version>`, and also as `:<major>.<minor>`
-and `:<major>`. If your site uses `:2` or `:2.0`, it gets a new release the
-next time it pulls the image, so read "Before you update" of each release
-since the one you run. A new major version is not published under the tags
-of the one before: a site on `:1` stays on 1.4 until you change it to `:2`.
+and `:<major>`. If your site uses `:2`, it gets a new release the next time
+it pulls the image, so read "Before you update" of each release since the one
+you run. With `:2.1` it only gets the releases of 2.1. A new major version is
+not published under the tags of the one before: a site on `:1` stays on 1.4
+until you change it to `:2`.
 
 A pre-release, such as `2.0.0b1`, is only published under its own version,
 to try on a test server: `:2` and `:2.0` follow with the final release.
+
+
+## 2.1.0, 2026-12-23
+
+**Summary:** REST API endpoints that your site or an add-on adds now work
+without lines in the allow list (the Basic policy). A site that wants to open
+only the endpoints it names chooses the Strict policy. More requests of
+scanners and spam bots, and forms that Plone can't read, are stopped before
+they give errors in Plone.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:2.1.0`, also `:2.1` and `:2`
+
+A site on `:2.0` stays on 2.0.2, which gets no more rebuilds for security
+updates. Change it to `:2` or `:2.1`.
+
+### Before you update
+
+- **Do you rely on Varnish to block endpoints of the REST API that you have
+  not allowed?** From this release they go to Plone, also for visitors, and
+  Plone's permissions decide. This is about endpoints of your own code, of
+  add-ons that plone-varnish doesn't know, and those of Plone that Volto
+  doesn't use. To keep blocking them, set the Strict policy in the `vcl_init`
+  of your `default.vcl` before you update:
+
+  ```vcl
+  var.global_set("plone_waf_policy", "strict");
+  ```
+
+  Your allow list works with both policies. With Basic, a line that limits an
+  endpoint (`allow:GET`, `allow-token`) still does so. See
+  [Open only the endpoints you name](https://zestsoftware.github.io/plone-varnish/how-to-guides/strict-waf.html).
+
+- **Does your site have a page `/metrics`, directly under the site root?**
+  After the update, visitors get "Not found" for it. To keep it, add this
+  line to your allow list:
+
+  ```
+  ^(/\+\+api\+\+)?/metrics/?$ -> allow
+  ```
+
+  With the Strict policy this is so for a page `metrics` anywhere in the
+  site, such as `/research/metrics`: add a line for its path.
+
+- **Does Prometheus read the metrics of Plone (collective.prometheus) through
+  the public address of your site?** That stops working. Let it read them
+  directly from Plone, on the internal network.
+
+- **Does a load balancer or a monitor check your site with an `OPTIONS`
+  request?** That is the default of `option httpchk` in HAProxy. It now gets
+  "Method Not Allowed", and may take the site for down. Let it use `GET` or
+  `HEAD`.
+
+- **Do you use the rules on a Varnish of your own, not our image?** They now
+  also need the module `rers` (vmod_rers). The official Varnish image has it.
+
+Coming from 1.4, also read "Before you update" of 2.0.0b2 and 2.0.0b1 below,
+but leave out their lines for the allow list for add-ons and single sign-on:
+with Basic those work without, and for a supported add-on such a line turns
+its checks off.
+
+### New
+
+- **Your own endpoints work without a setting,** on Volto and on Classic UI
+  sites. The endpoints of Volto and of the
+  [supported add-ons](https://zestsoftware.github.io/plone-varnish/reference/protection.html#protection-addons)
+  keep their checks, and the protection against attacks, changes from another
+  website and too many requests applies to every endpoint.
+- **The metrics of Prometheus are blocked:** collective.prometheus shows
+  everyone how hard the database works, which tells an attacker what to ask
+  for to slow your site down. With Basic they can still be read below a page
+  (`/news/metrics`), as Varnish can't tell that from a page of that name. If
+  your site has this add-on, use Strict, which blocks them there too.
+- **Forms that Plone can't read are refused:** forms that are cut off or
+  damaged, as scanners and bots send them. They filled the error log of
+  Plone.
+- **`PATCH` and `OPTIONS` on a page are refused,** as `PUT` and `DELETE`
+  already were. Only scanners send them, and Outlook for a link in a mail.
+  The REST API still takes them.
+- **More scanners and spam bots are turned away:** the LeakIX scanner, a spam
+  bot that fills in contact forms and pretends to be Chrome, scanners that
+  send a `Referer` that is not a URL or ask for the page `/*`, and an attack
+  on Next.js websites (React2Shell, CVE-2025-55182), which Plone and Volto
+  don't use.
+
+### Fixed
+
+- **The limit on logging in** could be avoided by sending a header that the
+  rules use themselves.
+
+Details: [#101](https://github.com/zestsoftware/plone-varnish/issues/101),
+[#102](https://github.com/zestsoftware/plone-varnish/issues/102),
+[#105](https://github.com/zestsoftware/plone-varnish/issues/105),
+[#106](https://github.com/zestsoftware/plone-varnish/issues/106),
+[#108](https://github.com/zestsoftware/plone-varnish/issues/108),
+[#112](https://github.com/zestsoftware/plone-varnish/issues/112),
+[#113](https://github.com/zestsoftware/plone-varnish/issues/113), and pull
+request [#104](https://github.com/zestsoftware/plone-varnish/pull/104) for the
+policies.
 
 
 ## 2.0.2, 2026-12-20
