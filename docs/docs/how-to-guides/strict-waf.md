@@ -47,6 +47,15 @@ every 10 seconds ({doc}`false-positives` says how to mount it):
 An endpoint without `@` in its name (`/++api++/my-service`) looks like a page,
 so it can't be named with `api:`.  Give it a name with `@`.
 
+Strict also blocks a path that ends in `/metrics`, on every level: with
+collective.prometheus, Plone shows its metrics below every page.  A page of
+your site with that name, such as `/research/metrics`, needs a line for its
+path, which also matches the REST API:
+
+```
+^(/\+\+api\+\+)?/research/metrics/?$ -> allow
+```
+
 ## 3. Switch to Strict
 
 In the `vcl_init` of your `default.vcl`:
@@ -61,13 +70,14 @@ Reload Varnish.  Do this on a test server first.
 
 ## 4. See what you missed
 
-Use the site, also as an editor, and look for endpoints that are blocked:
+Use the site, also as an editor, and look for what is blocked:
 
 ```shell
-varnishlog -g request -q 'VCL_Log ~ "^waf:api-"'
+varnishlog -g request -q 'VCL_Log ~ "^waf:(api-|software:prometheus)"'
 ```
 
-`waf:api-endpoint` is an endpoint without a line in the allow list.  What the
-other names mean is in {doc}`/reference/security-terms`.
+`waf:api-endpoint` is an endpoint without a line in the allow list,
+`waf:software:prometheus` a path that ends in `/metrics`.  What the other
+names mean is in {doc}`/reference/security-terms`.
 
 To go back, set the policy to `basic` and reload Varnish.

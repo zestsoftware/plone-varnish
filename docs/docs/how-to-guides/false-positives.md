@@ -38,6 +38,16 @@ below it:
 ^/jenkins(/|$) -> allow
 ```
 
+A page `/metrics` in the root needs a line that also matches the REST API,
+where Volto gets the page:
+
+```
+^(/\+\+api\+\+)?/metrics/?$ -> allow
+```
+
+With the Strict policy, a page `metrics` below another page needs a line too:
+see {doc}`strict-waf`.
+
 WebDAV and XML-RPC have a name too, for a site that needs them:
 
 ```
