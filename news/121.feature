@@ -1,0 +1,1 @@
+The newest final release is also published as `:latest`, at a release and after the nightly rebuild. That tag was a build of `main` from before 1.1.0. It moves to a new major version too, so keep a site on `:2` or a pinned release.

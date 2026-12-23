@@ -20,10 +20,12 @@ or use the image as it is, with `default.vcl` as a bind mount
 (`./varnish.vcl:/etc/varnish/default.vcl:ro`) or a Swarm config with target
 `/etc/varnish/default.vcl`.
 
-Tags: `1.2.3`, `1.2`, `1`, only for releases.  Pin a release; Dependabot or
-Renovate opens the update.  A pre-release, such as `2.0.0b1`, is only
-published under its own tag, and is not rebuilt.  `latest` and `main` are
-the image of 1.0.0 and not kept up to date: pin a release.
+Tags: `1.2.3`, `1.2`, `1` and `latest`, only for releases.  Pin a release;
+Dependabot or Renovate opens the update.  A pre-release, such as `2.0.0b1`, is only
+published under its own tag, and is not rebuilt.  `latest` is the newest
+final release, also when that is a new major version, which may need changes
+in your site: use it to try the image, not for a site.  `main` is an old image
+and not kept up to date.
 
 The official varnish image is rebuilt for Varnish updates, and when its
 Debian base image is, about once a month.  So the image installs the Debian
@@ -42,7 +44,7 @@ rebuilt.  To rebuild by hand: Actions, "Rebuild", "Run workflow" with
 
 | Version | Tags | Branch | Status |
 |---|---|---|---|
-| 2 | `:2`, `:2.1`, `:2.1.0` | `main` | Current: new rules and fixes. |
+| 2 | `:latest`, `:2`, `:2.1`, `:2.1.0` | `main` | Current: new rules and fixes. |
 | 1.4 | `:1`, `:1.4`, `:1.4.4` | `1.4.x` | Support branch: security fixes, and the nightly rebuild for updates of Varnish and Debian, while sites move to 2.  No new rules. |
 | 2.0, 1.3 and older | | | No fixes, no rebuilds. |
 

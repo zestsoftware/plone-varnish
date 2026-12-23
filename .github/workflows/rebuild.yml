@@ -5,9 +5,9 @@ name: Rebuild
 # latest final release of each major version in MAJORS (2.x, and 1.x while
 # sites move to 2) when its base image changed, or when a Debian update is
 # pending in it (the Dockerfile installs them), and pushes it under the tags
-# of that release (`1.2.3`, `1.2`, `1`), so sites that pin a digest get the
-# update from Renovate or Dependabot.  A pre-release such as `2.0.0b1` is not
-# rebuilt.
+# of that release (`1.2.3`, `1.2`, `1`, and `latest` for the newest), so sites
+# that pin a digest get the update from Renovate or Dependabot.  A pre-release
+# such as `2.0.0b1` is not rebuilt.
 
 on:
   schedule:
@@ -142,3 +142,14 @@ jobs:
           # Not from the cache of an earlier build: the point is a fresh base.
           pull: true
           no-cache: true
+
+  latest:
+    name: "Latest"
+    needs:
+      - image
+    # Also when the rebuild of one of the releases failed.
+    if: ${{ !cancelled() && needs.image.result != 'skipped' }}
+    uses: ./.github/workflows/latest.yml
+    permissions:
+      contents: read
+      packages: write
