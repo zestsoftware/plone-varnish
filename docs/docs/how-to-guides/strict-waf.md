@@ -15,6 +15,11 @@ until you name them in the allow list, on a Volto and on a Classic UI site.
 Choose it if you know which endpoints your site has, and can keep that list up
 to date.
 
+Commonly used add-ons need no line, with either policy.  Their endpoints are
+limited to exactly how the browser uses them: only the methods, parameters and
+bodies that the add-on sends from there.  See the list of
+{ref}`supported add-ons <protection-addons>`.
+
 ## 1. Find the endpoints of your site
 
 Look for services in your own code and in your add-ons:
@@ -23,10 +28,8 @@ Look for services in your own code and in your add-ons:
 grep -rA8 --include='*.zcml' '<plone:service' src/
 ```
 
-Leave out the add-ons in {ref}`protection-addons`.  plone-varnish manages those
-itself, and lets through only what their client really uses: those endpoints,
-with those methods, parameters and bodies.  A line in the allow list would turn
-these checks off.
+Leave out the supported add-ons: a line in the allow list would turn their
+checks off.
 
 ## 2. Add them to the allow list
 
