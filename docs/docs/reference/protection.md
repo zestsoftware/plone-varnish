@@ -94,6 +94,37 @@ myst:
     `SearchableText`): the security filter of the catalog, which
     `allowedRolesAndUsers_range=min` turns off in `/@search` (Plone Security
     Hotfix 20261215).  Plone and Volto never send it.
+  - 400 for searches that give a server error in every current Plone
+    release, until the fixes upstream are released (virtual patches).
+    Plone and Volto never send them:
+    - `waf:sort_on-text`: `sort_on` on a text index, `Title`,
+      `Description` or `SearchableText` (a `CatalogError`), in the query
+      string of any URL, also with a converter (`sort_on:list=Title`,
+      `sort_on:tokens=sortable_title+Title`) or repeated, and in the JSON of
+      `@querystring-search` (`"sort_on": "Title"`, also in a list).
+      Other names that are no index, such as `title`, are dropped by Plone.
+      Fixed in [plone/Products.CMFPlone#4440](https://github.com/plone/Products.CMFPlone/issues/4440).
+    - `waf:operator`: `<index>.operator` (also `:record`) with a value other
+      than `and` or `or`, a `ValueError` in the catalog.
+      Fixed in [plone/plone.restapi#2116](https://github.com/plone/plone.restapi/issues/2116).
+    - `waf:SearchableText`: `SearchableText` more than once, or as a list
+      (`:list`, `:tokens`, `:lines`) or a record, which `@search`,
+      `@@search` and `@@ajax-search` can't read.
+      Fixed in [plone/plone.restapi#2116](https://github.com/plone/plone.restapi/issues/2116).
+    - `waf:querystring-query`: in the body of `@querystring-search` and the
+      `query` of GET, a `query` that is no list of criteria (`"x"`, `1`,
+      `[1]`, `["x"]`, `{"a": 1}`).  Fixed in [plone/plone.restapi#2116](https://github.com/plone/plone.restapi/issues/2116).
+    - `waf:querystring-value`: there, a criterion value `v` that is an
+      object, or a list with a list or object among its items.  Volto sends
+      a string, a number or a list of strings.  An operation that ignores
+      `v` (`boolean.isTrue`) doesn't fail on such a value, but gets the 400
+      too.  Fixed in [plone/plone.app.querystring#224](https://github.com/plone/plone.app.querystring/issues/224).
+
+    Not blocked, as Varnish can't judge them without knowing the indexes of
+    the site: a value that an index can't use (`created=notadate`), search
+    text that the text index can't parse (`SearchableText=foo AND`), or an
+    operation that the index doesn't support.  They stay server errors,
+    uncached and rate limited.
   - A form in the body (a POST, PUT or PATCH that is urlencoded,
     `multipart/form-data`, or has no `Content-Type`) is read too, because
     Zope reads its fields like those of the query string:

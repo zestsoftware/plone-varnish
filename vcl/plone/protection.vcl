@@ -353,6 +353,47 @@ sub plone_block_junk {
         return (synth(400, "Bad Request"));
     }
 
+    # Virtual patches (CWE-20) for requests that give a server error in every
+    # Plone release, until the fixes upstream are released for every
+    # version that plone-varnish supports.  Plone and Volto never send them.
+    #
+    # sort_on on a text index: ZCatalog sorts only on an index with
+    # documentToKeyMap, and the ZCTextIndexes of every Plone site (Title,
+    # Description, SearchableText) have none (CatalogError).  CMFPlone
+    # drops a name that is no index (sort_on=title works), so only these
+    # three, case-sensitively.  Also with a converter (sort_on:list=Title,
+    # sort_on:tokens=sortable_title+Title) and repeated: Zope makes a list,
+    # and the catalog sorts on each name in it.  plone/Products.CMFPlone#4440.
+    # The JSON of @querystring-search: plone_block_junk_json and
+    # plone_block_api_query.
+    if (req.url ~ "[?&]sort_on(?:(?::|%3[aA])[A-Za-z_]+)*+=(?:Title|Description|SearchableText)(?:&|$)" ||
+        req.url ~ "[?&]sort_on(?:(?::|%3[aA])[A-Za-z_]+)*?(?::|%3[aA])(?:tokens|lines)(?:(?::|%3[aA])[A-Za-z_]+)*+=(?:[^&]*?(?:\+|%20|%09|%0[aAdD]))?(?:Title|Description|SearchableText)(?:\+|%20|%09|%0[aAdD]|&|$)") {
+        set req.http.x-plone-waf = "sort_on-text CWE-20";
+        call plone_waf_log;
+        return (synth(400, "Bad Request"));
+    }
+    # The operator of an index (Subject.operator=x, also as a record,
+    # Subject.operator:record=x) other than and or or: ZCatalog takes only
+    # those (in any case), and raises a ValueError for anything else, also
+    # in Classic UI's @@search.  plone/plone.restapi#2116.
+    if (req.url ~ "[?&][A-Za-z0-9_]++(?:\.|%2[eE])operator(?:(?::|%3[aA])[A-Za-z_]+)*+(?:=(?!(?i:and|or)(?:&|$))|&|$)") {
+        set req.http.x-plone-waf = "operator CWE-20";
+        call plone_waf_log;
+        return (synth(400, "Bad Request"));
+    }
+    # HTTP Parameter Pollution (CWE-235): SearchableText more than once, or
+    # with a converter that makes a list (:list, :tokens, :lines) or a
+    # record.  plone.restapi's @search and Classic UI's @@search and
+    # @@ajax-search take it as text, and fail on a list or a record.
+    # :default is only used without another value.  plone/plone.restapi#2116.
+    if (req.url ~ "[?&]SearchableText(?:(?::|%3[aA])[A-Za-z_]+)*?(?::|%3[aA])(?:list|tokens|lines)(?::|%3[aA]|=|&|$)" ||
+        req.url ~ "[?&]SearchableText(?:\.|%2[eE])[^&=]*?(?::|%3[aA])records?(?::|%3[aA]|=|&|$)" ||
+        req.url ~ "[?&]SearchableText(?!(?::|%3[aA])default(?::|%3[aA]|=|&|$))(?=[:=&]|%3[aA]|$)[^#]*&SearchableText(?!(?::|%3[aA])default(?::|%3[aA]|=|&|$))(?::|%3[aA]|=|&|$)") {
+        set req.http.x-plone-waf = "SearchableText attack-protocol CWE-235 CAPEC-460";
+        call plone_waf_log;
+        return (synth(400, "Bad Request"));
+    }
+
     call plone_block_junk_body;
     unset req.http.x-plone-api-keys;
 }
@@ -747,6 +788,30 @@ sub plone_block_junk_json {
         # in the query string (plone_block_api_query): an integer from 0 to
         # 1000, not 1e5 or -1 (a server error).
         set req.http.x-plone-waf = "api-batch CWE-770 OAT-015";
+    }
+    # Virtual patches (CWE-20) for @querystring-search, see sort_on-text in
+    # plone_block_junk; the same in the query of GET in
+    # plone_block_api_query.  A key is a string right after { or , (in a
+    # string a quote is escaped).
+    # - sort_on-text: "sort_on" on a text index, also in a list
+    #   (["sortable_title", "Title"]).  plone/Products.CMFPlone#4440.
+    # - querystring-query: a "query" that is no list of criteria ("x", 1,
+    #   [1], ["x"], {"a": 1}): a TypeError or ValueError.  {}, [] and ""
+    #   get a 400 from plone.restapi.  plone/plone.restapi#2116.
+    # - querystring-value: a criterion value ("v") that is an object, or a
+    #   list with a list or object among its items: unhashable in ZCatalog,
+    #   and errors in the operations on dates and paths.  Volto sends a
+    #   string, a number or a list of strings.  The list is read as JSON
+    #   values, so a [ in a string is text ("v": "a [b]").
+    #   plone/plone.app.querystring#224.
+    if (!req.http.x-plone-waf && req.http.x-plone-api-keys ~ "^querystring-search") {
+        if (bodyaccess.rematch_req_body("[{,]\s*+\x22sort_on\x22\s*+:\s*+(?:\[\s*+(?:(?:\x22(?:[^\x22\\]++|\\.)*+\x22|-?[0-9][0-9.eE+-]*+|true|false|null)\s*+,\s*+)*+)?\x22(?:Title|Description|SearchableText)\x22") == 1) {
+            set req.http.x-plone-waf = "sort_on-text CWE-20";
+        } elseif (bodyaccess.rematch_req_body("[{,]\s*+\x22query\x22\s*+:(?!\s*+\[\s*+[{\]])") == 1) {
+            set req.http.x-plone-waf = "querystring-query CWE-20";
+        } elseif (bodyaccess.rematch_req_body("[{,]\s*+\x22v\x22\s*+:\s*+(?:\{|\[\s*+(?:(?:\x22(?:[^\x22\\]++|\\.)*+\x22|-?[0-9][0-9.eE+-]*+|true|false|null)\s*+,\s*+)*+[\[{])") == 1) {
+            set req.http.x-plone-waf = "querystring-value CWE-20";
+        }
     }
     # A full-text search in a query of @querystring-search, which Volto's
     # search block sends: for ratelimit-search.
@@ -1165,6 +1230,21 @@ sub plone_block_api_query {
               req.http.x-plone-query !~ "(?i)&query=%7b(%22(metadata_fields|b_size|b_start|offset|limit|sort_on|sort_order)%22%3a(%22[a-z0-9_.-]*%22|[0-9]+)%2c)*%22query%22%3a%5b%7b%22i%22%3a%22path%22%2c%22o%22%3a%22plone\.app\.querystring\.operation\.string\.relativePath%22%2c%22v%22%3a%22%22%7d%5d(%2c%22(metadata_fields|b_size|b_start|offset|limit|sort_on|sort_order)%22%3a(%22[a-z0-9_.-]*%22|[0-9]+))*%7d(&|$)") ||
              (req.http.x-plone-api ~ " @search$" && req.http.x-plone-query ~ "&fullobjects(=|&|$)"))) {
         set req.http.x-plone-waf = "api-batch CWE-770 OAT-015";
+    }
+    # The virtual patches of plone_block_junk_json for the body of
+    # @querystring-search (sort_on-text, querystring-query,
+    # querystring-value), in the JSON of its query for GET, which Volto
+    # encodes with encodeURIComponent: each quote, bracket, brace, comma,
+    # colon and space either encoded or not.
+    if (!req.http.x-plone-waf && req.http.x-plone-api ~ "^GET @querystring-search$" &&
+        req.http.x-plone-query ~ "&query=") {
+        if (req.http.x-plone-query ~ "&query=[^&]*(?:%7[bB]|\{|%2[cC]|,)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22)sort_on(?:%22|\x22)(?:%20|\+|%09|%0[aAdD])*+(?:%3[aA]|:)(?:%20|\+|%09|%0[aAdD])*+(?:(?:%5[bB]|\[)(?:%20|\+|%09|%0[aAdD])*+(?:(?:(?:%22|\x22)(?:[^%\x22\\&]|%(?!22|5[cC])[0-9a-fA-F]{2}|(?:%5[cC]|\\)(?:%[0-9a-fA-F]{2}|[^%&]))*+(?:%22|\x22)|-?[0-9](?:[0-9.eE+-]|%2[bB])*+|true|false|null)(?:%20|\+|%09|%0[aAdD])*+(?:%2[cC]|,)(?:%20|\+|%09|%0[aAdD])*+)*+)?(?:%22|\x22)(?:Title|Description|SearchableText)(?:%22|\x22)") {
+            set req.http.x-plone-waf = "sort_on-text CWE-20";
+        } elseif (req.http.x-plone-query ~ "&query=[^&]*(?:%7[bB]|\{|%2[cC]|,)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22)query(?:%22|\x22)(?:%20|\+|%09|%0[aAdD])*+(?:%3[aA]|:)(?:%20|\+|%09|%0[aAdD])*+(?!(?:%5[bB]|\[)(?:%20|\+|%09|%0[aAdD])*+(?:%7[bB]|\{|%5[dD]|\]))") {
+            set req.http.x-plone-waf = "querystring-query CWE-20";
+        } elseif (req.http.x-plone-query ~ "&query=[^&]*(?:%7[bB]|\{|%2[cC]|,)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22)v(?:%22|\x22)(?:%20|\+|%09|%0[aAdD])*+(?:%3[aA]|:)(?:%20|\+|%09|%0[aAdD])*+(?:%7[bB]|\{|(?:%5[bB]|\[)(?:%20|\+|%09|%0[aAdD])*+(?:(?:(?:%22|\x22)(?:[^%\x22\\&]|%(?!22|5[cC])[0-9a-fA-F]{2}|(?:%5[cC]|\\)(?:%[0-9a-fA-F]{2}|[^%&]))*+(?:%22|\x22)|-?[0-9](?:[0-9.eE+-]|%2[bB])*+|true|false|null)(?:%20|\+|%09|%0[aAdD])*+(?:%2[cC]|,)(?:%20|\+|%09|%0[aAdD])*+)*+(?:%5[bB]|\[|%7[bB]|\{))") {
+            set req.http.x-plone-waf = "querystring-value CWE-20";
+        }
     }
     unset req.http.x-plone-query;
     if (req.http.x-plone-waf) {

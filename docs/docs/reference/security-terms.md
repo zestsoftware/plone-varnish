@@ -88,6 +88,11 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `b_start` | Input validation: not an integer | | CWE-20 | |
 | `b_start` | HTTP Parameter Pollution (HPP) | `attack-protocol` | CWE-235 | CAPEC-460 |
 | `sort_on` | Input validation (allowlist of characters) | | CWE-20 | |
+| `sort_on-text` | Input validation, virtual patch: `sort_on` on a text index, also in the JSON of `@querystring-search` | | CWE-20 | |
+| `operator` | Input validation, virtual patch: the operator of an index other than `and` or `or` | | CWE-20 | |
+| `SearchableText` | HTTP Parameter Pollution (HPP), virtual patch: `SearchableText` more than once, or as a list or record | `attack-protocol` | CWE-235 | CAPEC-460 |
+| `querystring-query` | Input validation, virtual patch: a query of `@querystring-search` that is no list of criteria | | CWE-20 | |
+| `querystring-value` | Input validation, virtual patch: a criterion value of `@querystring-search` that is an object, or a list with a list or object | | CWE-20 | |
 | `api-endpoint` | Forced browsing: an endpoint of the REST API that neither Volto nor a supported add-on uses (only with the policy `strict`) | | CWE-425 | CAPEC-87, OAT-014 |
 | `api-method` | Method enforcement (allowlist of methods per endpoint of the REST API) | `attack-generic` | CWE-749 | |
 | `api-query` | Input validation: the query parameters of a call of the REST API | | CWE-20 | |
