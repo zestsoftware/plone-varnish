@@ -35,9 +35,7 @@ updates. Change it to `:2` or `:2.1`.
   not allowed?** From this release they go to Plone, also for visitors, and
   Plone's permissions decide. This is about endpoints of your own code, of
   add-ons that plone-varnish doesn't know, and those of Plone that Volto
-  doesn't use. A change to a page without a login, such as
-  `DELETE /++api++/page`, also goes to Plone now, which refuses it. To keep
-  blocking all of these in Varnish, set the Strict policy in the `vcl_init`
+  doesn't use. To keep blocking them, set the Strict policy in the `vcl_init`
   of your `default.vcl` before you update:
 
   ```vcl
@@ -82,7 +80,10 @@ its checks off.
   sites. The endpoints of Volto and of the
   [supported add-ons](https://zestsoftware.github.io/plone-varnish/reference/protection.html#protection-addons)
   keep their checks, and the protection against attacks, changes from another
-  website and too many requests applies to every endpoint.
+  website and too many requests applies to every endpoint. Basic is a little
+  more open than 2.0, so that plone-varnish works in any stack as it comes:
+  what it doesn't know goes to Plone, whose permissions decide. Strict closes
+  that again.
 - **The metrics of Prometheus are blocked:** collective.prometheus shows
   everyone how hard the database works, which tells an attacker what to ask
   for to slow your site down. With Basic they can still be read below a page
