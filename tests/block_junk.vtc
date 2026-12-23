@@ -516,6 +516,9 @@ client c1 {
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; zgrabber/2.0)"
     rxresp
     expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; html9explorer/1.0)"
+    rxresp
+    expect resp.status == 200
     # Google without "(KHTML, like Gecko)".
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 AppleWebKit/537.36 Chrome/139.0.7258.127 Safari/537.36 Google-Ads-Conversions"
     rxresp
@@ -662,6 +665,15 @@ client c2 {
     rxresp
     expect resp.status == 403
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 zgrab/0.x"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (l9scan/2.0.931313e20333e28313e2430313; +https://leakix.net)"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: l9explore/1.2.2"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: l9tcpid/v1.1.0"
     rxresp
     expect resp.status == 403
 
