@@ -58,6 +58,9 @@ myst:
     path (see {doc}`/how-to-guides/false-positives`).  Ordinary words and
     names (`/manager`, `/vpn`, `/debug`, `/hudson`, `/telescope`, `/sdk`) are
     blocked only with the paths of that software below them.
+  - 404 for two views of Plone add-ons that nobody needs from outside,
+    logged as `waf:addon:<name>`: `metrics` of collective.prometheus and
+    `captcha-verify` of eea.kitkat, see {ref}`protection-addon-views`.
   - 404 for the ZMI (`manage_main` and the other `manage` methods) and the
     tools of Plone and Zope (`portal_*`, `acl_users`, `MailHost`, ...),
     anywhere in the path, logged as `waf:system`.  In the root of the site
@@ -97,7 +100,8 @@ myst:
     `plone_utils/deleteObjectsByPaths:method=1` in a body calls the tool just
     the same.  400 for any field with `:method` (only the ZMI has those,
     and it is used on the backend itself), for a field with `:action`
-    together with one of Plone's tools or an encoded letter (Plone's
+    together with one of Plone's tools, a view of
+    {ref}`protection-addon-views` or an encoded letter (Plone's
     portlet and content rule forms use `:action` with a view; in multipart:
     any part named with `:method` or `:action`), and for
     `allowedRolesAndUsers`; 415 for a
@@ -137,8 +141,12 @@ myst:
     on a Volto and a Classic UI site: the endpoints of Volto are open for the
     methods recorded from Volto 19 (`tests/record/volto_calls.md`), 405 for
     another (`DELETE @search`).  Any other endpoint (`@my-service`,
-    `@tus-upload`) depends on {ref}`protection-policy`: open, or 404.  Also open: `GET @inherit` of plone.restapi, the behaviors a
-    page inherits from above it, which Volto only asks for as an expander
+    `@tus-upload`) and a call of a page (`DELETE /++api++/page`) depend on the
+    policy: with `basic` they go to Plone, also without a token, with
+    `strict` the endpoint gets a 404 and the page only what Volto sends.
+    {ref}`protection-policy` compares the two; what follows here is about the
+    endpoints that are known, with both policies.  Also open: `GET @inherit`
+    of plone.restapi, the behaviors a page inherits from above it, which Volto only asks for as an expander
     of the content (`?expand=inherit`) but add-ons call
     (volto-eea-website-theme, volto-footer), also for visitors.  Single
     sign-on in Volto (volto-authomatic): `GET` and `POST @login-oidc` and
@@ -165,7 +173,10 @@ myst:
     (`@@GET_application_json_@search`, as plone.rest registers it) gets a
     404.  The endpoints of the add-ons in {ref}`protection-addons` are
     let through in the same way: only what their client uses.
-  - Per call of the REST API: the query parameters that Volto sends to that
+  - Per call of the REST API, for the endpoints of Volto and of the add-ons
+    in {ref}`protection-addons`, and with `strict` also for pages (what
+    `basic` checks on a page or another endpoint is in
+    {ref}`protection-policy`): the query parameters that Volto sends to that
     endpoint (`@search` takes any index, as Volto's search page passes on its
     own query string; `@search`, `@vocabularies`, `@sources`, `@sharing` and
     `@groups` take any name, as Volto puts the typed text in the URL without encoding
@@ -322,7 +333,7 @@ decides about what is not an endpoint of Volto or of an add-on in
 | Another endpoint (`@my-service`), of the site itself, an add-on or plone.restapi | open, every method, query and body, also for visitors | 404 (`waf:api-endpoint`), unless the allow list has it |
 | Below `/++api++`, without `@`: a page, or a service without `@` in its name (`/++api++/my-service`) | open, every method, query and body, also for visitors; 400 for a value of `b_size` and the like that gives a server error, and more than 1000 items for a visitor | only what Volto sends for a page: 405 for `PUT`, 401 for a change without a token, 400 for another query parameter, 415 for a body that is not JSON |
 | A view of Classic UI (`/@@my-view`, `/my-view`) | open | open: without `@@` Varnish can't tell a view from a page |
-| `metrics` below a page (`/news/metrics`): the view of collective.prometheus, or a page | open | 404 (`waf:software:prometheus`), unless the allow list has it. In the root it is a 404 with both, see {ref}`protection-software` |
+| `metrics` below a page (`/news/metrics`): the view of collective.prometheus, or a page | open | 404 (`waf:addon:prometheus`), unless the allow list has it. In the root it is a 404 with both, see {ref}`protection-addon-views` |
 
 Plone's permissions decide about what is open.  All other rules on this page
 apply with both policies, also to these requests: the ZMI and Plone's tools,
@@ -345,8 +356,8 @@ unless listed.  A body: JSON, at most 64 KB, unless listed.
 
 These limits are for the endpoints, not for the views of an add-on
 (`/@@my-view`, `/my-view`).  Views are open with both policies, and Plone's
-permissions decide, except two that are blocked by name: `metrics` and
-`captcha-verify`, see {ref}`protection-software`.
+permissions decide, except two that are blocked by name, see
+{ref}`protection-addon-views`.
 
 | Add-on | Endpoints | Who | Query and body |
 |---|---|---|---|
@@ -372,11 +383,32 @@ permissions decide, except two that are blocked by name: `metrics` and
 | eea.volto.policy (volto-eea-website-theme) | `GET @header-settings` | visitors too | |
 | eea.zotero (volto-slate-zotero) | `GET @zotero` | token | |
 
+(protection-addon-views)=
+
+### Views that are blocked
+
+These views are open for everyone in Plone, on every page, and nobody needs
+them from outside.  They get a 404, logged as `waf:addon:<name>`:
+
+| Name | Add-on | View | Why |
+|---|---|---|---|
+| `prometheus` | collective.prometheus | `/metrics` in the root, also below `/++api++`; `@@metrics` and `++view++metrics` anywhere; with the policy `strict` also `metrics` below a page (`/news/metrics`) | It shows which URLs cost the most. Prometheus reads it directly from the backend |
+| `kitkat` | eea.kitkat | `captcha-verify`, `@@captcha-verify` and `++view++captcha-verify` anywhere | It lets anyone make Plone call the captcha service. The form uses the endpoint `POST @captchaverify`, which stays open |
+
+Only the view itself is blocked, not what is below it.  Named in a parameter
+that Zope publishes (`/?metrics:method=1`, or a field with `:action` in a
+form), it gets a 400 (`waf:query-system`, `waf:body-system`).
+
+`^addon:<name>$ -> allow` opens the view on its own path.  A page of the site
+with the same name is allowed by its path instead (see
+{doc}`/how-to-guides/false-positives`).
+
 (protection-software)=
 
 ## Other software
 
-`plone_block_junk` answers these paths with a 404, logged as
+Software that is not Plone, which scanners look for.  `plone_block_junk`
+answers these paths with a 404, logged as
 `waf:software:<name>`.  A site that runs that software next to Plone, behind
 this Varnish, allows it with `^software:<name>$ -> allow` (see
 {doc}`/how-to-guides/false-positives`).  Paths are in the root of the site,
@@ -426,8 +458,6 @@ blocked, `/telescope` is not.
 | `iis` | Microsoft IIS | `/aspnet_client` |
 | `drupal` | Drupal | `/drupal` |
 | `joomla` | Joomla | `/joomla` |
-| `prometheus` | Prometheus (collective.prometheus) | `/metrics`, also below `/++api++`; `@@metrics` and `++view++metrics` anywhere; with the policy `strict` also `metrics` below a page (`/news/metrics`). Only these, not what is below them |
-| `kitkat` | The captcha check of eea.kitkat as a view; its endpoint `POST @captchaverify` stays open, see {ref}`protection-addons` | `captcha-verify`, `@@captcha-verify` and `++view++captcha-verify` anywhere. Only these, not what is below them |
 
 Two more names are for the allow list only: `software:webdav` for the 405
 of WebDAV methods, and `software:xmlrpc` for the 415 of XML-RPC (see

@@ -62,10 +62,11 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `scan`, `scan-root` | Forced browsing, restricted file access | `attack-lfi` | CWE-552 | CAPEC-87, OAT-014 |
 | `scan` | Server-side request forgery: the cloud metadata address | `attack-ssrf` | CWE-918 | CAPEC-664 |
 | `software:<name>` | Forced browsing for other software | | CWE-425 | CAPEC-87, OAT-014 |
+| `addon:<name>` | Forced browsing: a view of a Plone add-on that nobody needs from outside | | CWE-425 | CAPEC-87, OAT-014 |
 | `system` | Admin interface restriction: the ZMI, Plone's tools | | CWE-749 | CAPEC-1 |
-| `query-system` | The same, through a parameter name | | CWE-749 | CAPEC-1 |
+| `query-system` | The same and the views of `addon:<name>`, through a parameter | | CWE-749 | CAPEC-1 |
 | `query-system` | The same, hidden with URL encoding | `attack-protocol` | CWE-177 | |
-| `body-system` | The same, through a field of a form in the body | | CWE-749 | CAPEC-1 |
+| `body-system` | The same and the views of `addon:<name>`, through a field of a form in the body | | CWE-749 | CAPEC-1 |
 | `body-system` | The same, hidden with URL encoding | `attack-protocol` | CWE-177 | |
 | `query-catalog`, `body-catalog` | Authorization bypass: the security filter of the catalog in a query, also in the JSON of the REST API | | CWE-639 | |
 | `query-encoded`, `body-encoded` | Protocol enforcement: URL encoding abuse in a value, and JSON escapes in the query string and in JSON | `attack-protocol` | CWE-177 | |

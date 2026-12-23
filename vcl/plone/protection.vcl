@@ -35,8 +35,9 @@ sub vcl_init {
     #
     #     (?i)^/downloads/backup\.zip$ -> allow
     #
-    # Only exactly "allow" allows a path, software: or query: line; methods
-    # (allow:GET) and allow-token are for api: lines (plone_block_api).
+    # Only exactly "allow" allows a path, software:, addon: or query: line;
+    # methods (allow:GET) and allow-token are for api: lines
+    # (plone_block_api).
     #
     # No comments: a line that is not "<regexp> -> <value>" makes vmod_cfg
     # ignore the whole file and keep the rules it had (a VCL_Error in
@@ -569,6 +570,11 @@ sub plone_block_junk_body {
             bodyaccess.rematch_req_body("(?:^|&)(?=[^&]*?(?::|%3[aA])(?:default_)?action(?:[=&:.]|%3[aAdD]|%2[eE]|$))[^&]*?(?:(?:^|(?<=[&=/:])|%2[fF]|%3[aAdD])(?:portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(?:_[A-Za-z0-9_]+)?)(?:[/:=&]|%2[fF]|%3[aAdD]|$)|%(?i:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))") != 0) {
             set req.http.x-plone-waf = "body-system CWE-749 CAPEC-1";
         }
+        # The same with a view of an add-on that plone_block_junk_path blocks
+        # (metrics:action=1).
+        elseif (bodyaccess.rematch_req_body("(?:^|&)(?=[^&]*?(?::|%3[aA])(?:default_)?action(?:[=&:.]|%3[aAdD]|%2[eE]|$))[^&]*?(?:^|(?<=[&=/:@])|(?<=%40|%2[bBfF]|%3[aAdD]))(?:metrics|captcha(?:-|%2[dD])verify)(?:(?:/|%2[fF])(?:\.|%2[eE])?)*+(?:[:=&]|%3[aAdD]|$)") != 0) {
+            set req.http.x-plone-waf = "body-system CWE-749 CAPEC-1";
+        }
         # A service of plone.rest by its view name in a field with :action,
         # which Zope publishes (see plone_block_api), as its value or as its
         # name (POST_application_json_@workflow/publish:action=1): the rules
@@ -770,7 +776,7 @@ sub plone_block_junk_json {
 # Any other value is strict, so that a typing error opens nothing.  Views of
 # Classic UI (/@@my-view, /my-view) are open with both: without @@ Varnish
 # can't tell a view from a page.  Except two views of add-ons that are blocked
-# by name (plone_detect_software): metrics of collective.prometheus, with
+# by name (plone_block_junk_path): metrics of collective.prometheus, with
 # strict also below a page, and captcha-verify of eea.kitkat.
 #
 # The endpoints and methods of Volto are recorded from Volto 19 and
@@ -1357,24 +1363,6 @@ sub plone_detect_software {
         set req.http.x-plone-software = "drupal";
     } elseif (req.http.x-plone-path ~ "(?i)^/joomla(/|$)") {
         set req.http.x-plone-software = "joomla";
-    } elseif (req.http.x-plone-path ~ "^(/(\+|%2[bB]){2}api(\+|%2[bB]){2})?/metrics/*$|/((@|%40){2}|(\+|%2[bB]){2}view(\+|%2[bB]){2})metrics/*$" ||
-              (req.http.x-plone-path ~ "/metrics/*$" &&
-               var.global_get("plone_waf_policy") !~ "(?i)^(basic)?$")) {
-        # The view of collective.prometheus, for everyone (zope2.View): the
-        # objects the database loaded in the last 15 seconds tell which URLs
-        # cost the most.  Prometheus reads it directly from the backend.
-        # Zope finds it below every page too: /news/metrics, which can also be
-        # a page, is open with the policy basic and blocked with strict.  Only
-        # the view itself, nothing below it: this is in Plone, so with the
-        # software allowed the ZMI must stay blocked.
-        set req.http.x-plone-software = "prometheus";
-    } elseif (req.http.x-plone-path ~ "/((@|%40){2}|(\+|%2[bB]){2}view(\+|%2[bB]){2})?captcha(-|%2[dD])verify/*$") {
-        # The view of eea.kitkat that asks the captcha service whether a
-        # solution is right, for everyone (zope2.View) and below every page.
-        # It does the same as POST @captchaverify, which its form uses and
-        # plone_block_api limits; nothing calls the view.  Only the view
-        # itself, as for prometheus.
-        set req.http.x-plone-software = "kitkat";
     }
 }
 
@@ -1487,6 +1475,16 @@ sub plone_block_junk_query {
                req.http.x-plone-params ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") ||
               req.http.x-plone-query ~ "(?i)(^|&)(?>[^&=%]*+(%(?!(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f))[^&=%]*+)*+)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
         set req.http.x-plone-waf = "query-system attack-protocol CWE-177";
+        call plone_waf_log;
+        return (synth(400, "Bad Request"));
+    }
+
+    # The same marker with a view of an add-on that plone_block_junk_path
+    # blocks: /?metrics:method=1 and /?:action=@@metrics are /metrics.
+    # Two scans again, no backtracking.
+    if (req.http.x-plone-params ~ "(:|%3[aA])(default_)?(method|action)(=|&|$|:|%3[aA]|\.|%2[eE])" &&
+        req.http.x-plone-params ~ "(^|[&=/:@]|%40|%2[bBfF]|%3[aAdD])(metrics|captcha(-|%2[dD])verify)(?:(?:/|%2[fF])(?:\.|%2[eE])?)*+([:=&]|%3[aAdD]|$)") {
+        set req.http.x-plone-waf = "query-system CWE-749 CAPEC-1";
         call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
@@ -1614,6 +1612,39 @@ sub plone_block_junk_path {
         set req.http.x-plone-waf = "not-a-url";
         call plone_waf_log;
         return (synth(404, "Not Found"));
+    }
+
+    # Forced browsing (CWE-425): views of Plone add-ons that are open for
+    # everyone (zope2.View) and below every page, but that nobody needs from
+    # outside.  A site that does allows them by name:
+    #
+    #     ^addon:prometheus$ -> allow
+    #
+    # Only the view itself, not what is below it; a /. or / at the end is
+    # nothing to Zope.  In a parameter (/?metrics:method=1) they are blocked in
+    # plone_block_junk_query and plone_block_junk_body.
+    #
+    # - prometheus: metrics of collective.prometheus.  The objects the database
+    #   loaded in the last 15 seconds tell which URLs cost the most.
+    #   Prometheus reads it directly from the backend.  /news/metrics can also
+    #   be a page: open with the policy basic, blocked with strict.
+    # - kitkat: captcha-verify of eea.kitkat, which asks the captcha service
+    #   whether a solution is right.  It does the same as POST @captchaverify,
+    #   which its form uses and plone_block_api limits; nothing calls the view.
+    if (req.http.x-plone-path ~ "^(?:/(?:\.|%2[eE])?(?=/))*+(/(\+|%2[bB]){2}api(\+|%2[bB]){2}(?:/(?:\.|%2[eE])?(?=/))*+)?/metrics(?:/(?:\.|%2[eE])?)*+$|/((@|%40){2}|(\+|%2[bB]){2}view(\+|%2[bB]){2})metrics(?:/(?:\.|%2[eE])?)*+$" ||
+        (req.http.x-plone-path ~ "/metrics(?:/(?:\.|%2[eE])?)*+$" &&
+         var.global_get("plone_waf_policy") !~ "(?i)^(basic)?$")) {
+        if (plone_allow.get("addon:prometheus") != "allow") {
+            set req.http.x-plone-waf = "addon:prometheus CWE-425 CAPEC-87 OAT-014";
+            call plone_waf_log;
+            return (synth(404, "Not Found"));
+        }
+    } elseif (req.http.x-plone-path ~ "/((@|%40){2}|(\+|%2[bB]){2}view(\+|%2[bB]){2})?captcha(-|%2[dD])verify(?:/(?:\.|%2[eE])?)*+$") {
+        if (plone_allow.get("addon:kitkat") != "allow") {
+            set req.http.x-plone-waf = "addon:kitkat CWE-425 CAPEC-87 OAT-014";
+            call plone_waf_log;
+            return (synth(404, "Not Found"));
+        }
     }
 
     # Vulnerability scanning (OAT-014) and forced browsing (CWE-425) for

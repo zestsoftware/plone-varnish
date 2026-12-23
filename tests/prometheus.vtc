@@ -21,7 +21,7 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
 
 logexpect l1 -v v1 -g request {
     expect * * ReqURL "^/metrics$"
-    expect * = VCL_Log {^waf:software:prometheus$}
+    expect * = VCL_Log {^waf:addon:prometheus$}
     expect 0 = VCL_Log {^waf-cwe:CWE-425$}
 } -start
 
@@ -60,9 +60,105 @@ client c1 {
     rxresp
     expect resp.status == 404
 
+    # A / or /. that Zope drops.
+    txreq -url "//metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/./metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/metrics//"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/metrics/."
+    rxresp
+    expect resp.status == 404
+    txreq -url "/metrics/%2E/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++/./metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/@@metrics/."
+    rxresp
+    expect resp.status == 404
+    # A parameter that names what Zope publishes.
+    txreq -url "/?metrics:method=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?:method=metrics"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?@@metrics:action=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/news?x=1&:action=news/@@metrics"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?:action=%40%40metrics/."
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?metrics:default_method=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?metrics%3Amethod=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "metrics:method=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "metrics:action=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "a=1&:action=@@metrics&b=2"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body ":action=%40%40metrics"
+    rxresp
+    expect resp.status == 400
+    # The same words, but not that.
+    txreq -url "/?metrics=1&sort:list=a"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/?x=metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/?my-metrics:action=1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/?metrics-2026:action=1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/?:action=metrics/2026"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/?SearchableText=:method=metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "metrics=1&edit:action=1"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "my-metrics:action=1"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body ":action=metrics/2026"
+    rxresp
+    expect resp.status == 200
     # Names that look like it, and a page with this name below the root (the
     # policy basic, the default).
     txreq -url "/metrics-2026"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/Metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/metric"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/metricss"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@metricsx"
     rxresp
     expect resp.status == 200
     txreq -url "/metrics/2026"
@@ -117,12 +213,12 @@ client c2 {
     expect resp.status == 404
 } -run
 
-# A site that opens the metrics: only those, the ZMI stays blocked.
-shell {printf '^software:prometheus$ -> allow\n' > ${tmpdir}/software.rules}
-shell {sed 's|/etc/varnish/allow/plone.rules|${tmpdir}/software.rules|' /etc/varnish/plone/protection.vcl > ${tmpdir}/software.vcl}
+# A site that opens the metrics: the rules on the path and the ZMI stay.
+shell {printf '^addon:prometheus$ -> allow\n' > ${tmpdir}/addon.rules}
+shell {sed 's|/etc/varnish/allow/plone.rules|${tmpdir}/addon.rules|' /etc/varnish/plone/protection.vcl > ${tmpdir}/addon.vcl}
 varnish v1 -vcl+backend {
     include "plone/client.vcl";
-    include "${tmpdir}/software.vcl";
+    include "${tmpdir}/addon.vcl";
 
     acl plone_proxies { "127.0.0.1"; }
     sub plone_strip_proxies { call plone_strip_proxy; }
@@ -149,6 +245,15 @@ client c3 {
     rxresp
     expect resp.status == 400
     txreq -url "/metrics/manage_main"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/portal_catalog/@@metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/.git/metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/@@captcha-verify"
     rxresp
     expect resp.status == 404
 } -run
@@ -187,6 +292,12 @@ client c4 {
     rxresp
     expect resp.status == 404
     txreq -url "/a/b/metrics?x=1"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/metrics/."
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/./metrics"
     rxresp
     expect resp.status == 404
     txreq -url "/++api++/news/metrics"

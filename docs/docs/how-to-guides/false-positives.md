@@ -13,7 +13,7 @@ For a false positive, such as an uploaded `backup.zip` in the root, put the
 path in the allow list `/etc/varnish/allow/plone.rules`.  Varnish rereads
 it every 10 seconds, without a reload or restart.  A path that matches
 skips the rules on the path (`characters`, `not-a-url`, `scan`,
-`scan-root`, `software`); the other rules still apply, also `system` and
+`scan-root`, `software`, `addon`); the other rules still apply, also `system` and
 `encoded` on the path.  One regular expression per line, matched
 against the path without the query string, followed by `-> allow`:
 
@@ -47,6 +47,13 @@ where Volto gets the page:
 
 With the Strict policy, a page `metrics` below another page needs a line too:
 see {doc}`strict-waf`.
+
+The {ref}`views of add-ons that are blocked <protection-addon-views>` have a
+name too, for a site that needs one from outside:
+
+```
+^addon:prometheus$ -> allow
+```
 
 WebDAV and XML-RPC have a name too, for a site that needs them:
 
@@ -94,8 +101,8 @@ Keep `allow` for an endpoint that visitors call, such as a login endpoint:
 ^api:@my-editor-endpoint$ -> allow-token
 ```
 
-Methods and `allow-token` are for `api:` lines only.  A path, `software:`
-or `query:` line takes `allow` and nothing else: with `allow:GET` or
+Methods and `allow-token` are for `api:` lines only.  A path, `software:`,
+`addon:` or `query:` line takes `allow` and nothing else: with `allow:GET` or
 `allow-token` it allows nothing.
 
 The endpoints of the add-ons in {ref}`protection-addons` (the form block,

@@ -66,6 +66,30 @@ client c1 {
     rxresp
     expect resp.status == 405
 
+    # Not the API: a name that looks like it, other JSON, or the headers of a
+    # preflight on another method.
+    txreq -req PATCH -url "/api/page" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req PATCH -url "/++api/page" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req PATCH -url "/+api+/page" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req PATCH -url "/++apis++/page" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req PATCH -url "/page" -hdr "Accept: application/xml" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req PATCH -url "/page" -hdr "Origin: https://example.org" -hdr "Access-Control-Request-Method: PATCH" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req patch -url "/page" -body "{}"
+    rxresp
+    expect resp.status == 405
+
     # OPTIONS on a page, which is no preflight without both headers.
     txreq -req OPTIONS -url "/failsafe_login"
     rxresp

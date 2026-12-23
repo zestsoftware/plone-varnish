@@ -4,7 +4,7 @@ varnishtest "plone_block_junk: a multipart form that Zope can't read"
 # 6.4 (with multipart 2.0), except the one with more than 32 lines of headers.
 # s1 only gets the forms that are right.
 
-server s1 -repeat 16 {
+server s1 -repeat 44 {
     rxreq
     txresp -body "from Plone"
 } -start
@@ -148,6 +148,46 @@ client c2 {
     txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"a\"; filename=\"\xe9.txt\"\r\n\r\n1\r\n--b--\r\n"
     rxresp
     expect resp.status == 400
+    # The edges of UTF-8: too short, overlong, a surrogate, past U+10FFFF.
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\x80y\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xc0\x80y\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xc1\xbfy\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xc2\x7fy\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xe0\x9f\xbfy\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xe1\x80\x7fy\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xe2\x82y\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xed\xa0\x80y\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xf0\x8f\xbf\xbfy\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xf0\x90\x80y\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xf4\x90\x80\x80y\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xf5\x80\x80\x80y\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xffy\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
     # A length that is no number.
     txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Length: x\r\n\r\n1\r\n--b--\r\n"
     rxresp
@@ -160,6 +200,67 @@ client c2 {
     rxresp
     expect resp.status == 400
     txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"a\"\r\nX: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Length: 01\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Length: 1x\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    # Every beginning of Content-Disposition is another header.
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncz: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nco: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nconz: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncont: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontez: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nconten: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontentz: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-dz: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-di: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-disz: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-disp: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-dispoz: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-dispos: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-disposiz: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-disposit: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-dispositiz: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-dispositio: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
     rxresp
     expect resp.status == 400
     # The second part.
@@ -219,6 +320,91 @@ client c3 {
     txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"\xc3\xa9\"; filename=\"\xe2\x82\xac \xf0\x9f\x98\x80.txt\"\r\n\r\n1\r\n--b--\r\n"
     rxresp
     expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xc2\x80y\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xdf\xbfy\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xe0\xa0\x80y\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xec\xbf\xbfy\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xed\x9f\xbfy\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xee\x80\x80y\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xef\xbf\xbfy\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xf0\x90\x80\x80y\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xf3\xbf\xbf\xbfy\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"x\xf4\x8f\xbf\xbfy\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    # Every beginning of Content-Disposition, as another header next to it.
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncz: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nco: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nconz: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncont: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontez: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nconten: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontentz: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-dz: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-di: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-disz: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-disp: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-dispoz: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-dispos: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-disposiz: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-disposit: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-dispositiz: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\ncontent-dispositio: 1\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
     # Anything in a value.
     txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nno header\r\n\r\n--c\r\n\n--b\r\n--b--\r\n"
     rxresp
@@ -233,6 +419,6 @@ client c3 {
     expect resp.status == 200
 } -run
 
-varnish v1 -expect backend_req == 16
+varnish v1 -expect backend_req == 44
 
 server s1 -wait

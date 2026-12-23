@@ -21,8 +21,8 @@ bodies that the add-on sends from there.  See the list of
 {ref}`supported add-ons <protection-addons>`.
 
 Both policies are about endpoints, not about views (`/@@my-view`): those stay
-open, also with Strict, and Plone's permissions decide.  Only `metrics` and
-`captcha-verify` are blocked, by name.
+open, also with Strict, and Plone's permissions decide.  Only
+{ref}`two views of add-ons <protection-addon-views>` are blocked, by name.
 
 ## 1. Find the endpoints of your site
 
@@ -80,11 +80,11 @@ Reload Varnish.  Do this on a test server first.
 Use the site, also as an editor, and look for what is blocked:
 
 ```shell
-varnishlog -g request -q 'VCL_Log ~ "^waf:(api-|software:prometheus)"'
+varnishlog -g request -q 'VCL_Log ~ "^waf:(api-|addon:)"'
 ```
 
 `waf:api-endpoint` is an endpoint without a line in the allow list,
-`waf:software:prometheus` a path that ends in `/metrics`.  What the other
+`waf:addon:prometheus` a path that ends in `/metrics`.  What the other
 names mean is in {doc}`/reference/security-terms`.
 
 To go back, set the policy to `basic` and reload Varnish.

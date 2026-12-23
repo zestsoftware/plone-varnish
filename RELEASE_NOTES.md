@@ -35,7 +35,9 @@ updates. Change it to `:2` or `:2.1`.
   not allowed?** From this release they go to Plone, also for visitors, and
   Plone's permissions decide. This is about endpoints of your own code, of
   add-ons that plone-varnish doesn't know, and those of Plone that Volto
-  doesn't use. To keep blocking them, set the Strict policy in the `vcl_init`
+  doesn't use. A change to a page without a login, such as
+  `DELETE /++api++/page`, also goes to Plone now, which refuses it. To keep
+  blocking all of these in Varnish, set the Strict policy in the `vcl_init`
   of your `default.vcl` before you update:
 
   ```vcl
@@ -113,7 +115,8 @@ Details: [#101](https://github.com/zestsoftware/plone-varnish/issues/101),
 [#108](https://github.com/zestsoftware/plone-varnish/issues/108),
 [#112](https://github.com/zestsoftware/plone-varnish/issues/112),
 [#113](https://github.com/zestsoftware/plone-varnish/issues/113),
-[#117](https://github.com/zestsoftware/plone-varnish/issues/117), and pull
+[#117](https://github.com/zestsoftware/plone-varnish/issues/117),
+[#119](https://github.com/zestsoftware/plone-varnish/issues/119), and pull
 request [#104](https://github.com/zestsoftware/plone-varnish/pull/104) for the
 policies.
 
