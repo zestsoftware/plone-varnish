@@ -74,8 +74,8 @@ myst:
     `session`): `credentials_cookie_auth/login` logs in with the password in
     the query string.
   - 405 for CONNECT, TRACE and TRACK, and for WebDAV: every method but GET,
-    HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT, DELETE and OPTIONS
-    outside the REST API (`/++api++`, or a request with
+    HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT, PATCH, DELETE and
+    OPTIONS outside the REST API (`/++api++`, or a request with
     `Accept: application/json`).  A CORS preflight, which is OPTIONS with both
     `Origin` and `Access-Control-Request-Method`, is open on every path.  A
     load balancer that checks the site with a plain OPTIONS (the default of

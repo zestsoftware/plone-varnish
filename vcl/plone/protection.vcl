@@ -243,15 +243,17 @@ sub plone_block_junk {
 
     # Method enforcement, a positive security model: the methods of a browser
     # and of plone.restapi.  The others are those of WebDAV (PROPFIND, LOCK,
-    # MKCOL, ...), or unknown.  WebDAV also has PUT and DELETE: those are only
-    # for the API, which is /++api++ or a request for JSON, as in plone.rest.
-    # The same for OPTIONS, except the preflight of CORS, which browsers send
-    # to any path, always with these two headers: without one of them
-    # plone.rest sees no preflight, and Zope answers as WebDAV, with a server
-    # error on a view.  Scanners send it, and Outlook for a link in a mail.
+    # MKCOL, ...), or unknown.  PUT, PATCH, DELETE and OPTIONS are only for the
+    # API, which is /++api++ or a request for JSON, as in plone.rest: outside
+    # it Zope handles every method but GET, HEAD and POST as WebDAV, also PATCH,
+    # which WebDAV doesn't have, with a server error on a view.  Scanners send
+    # them, and Outlook sends OPTIONS for a link in a mail.
+    # Except the preflight of CORS, an OPTIONS that browsers send to any path,
+    # always with these two headers: without one of them plone.rest sees no
+    # preflight.
     # A site that needs WebDAV allows it: ^software:webdav$ -> allow
     if ((req.method !~ "^(GET|HEAD|POST|OPTIONS|PUT|PATCH|DELETE)$" ||
-         (req.method ~ "^(PUT|DELETE|OPTIONS)$" &&
+         (req.method ~ "^(PUT|PATCH|DELETE|OPTIONS)$" &&
           !(req.method == "OPTIONS" && req.http.Origin &&
             req.http.Access-Control-Request-Method) &&
           req.url !~ "^[^?]*/(\+|%2[bB]){2}api(\+|%2[bB]){2}(/|\?|$)" &&

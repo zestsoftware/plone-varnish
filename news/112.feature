@@ -1,0 +1,1 @@
+`PATCH` outside the REST API (`/++api++`, or a request with `Accept: application/json`) gets a 405 (`waf:webdav`), as `PUT`, `DELETE` and `OPTIONS` already did. Zope handles it as WebDAV, with a server error on a view; only a scanner sends it. `^software:webdav$ -> allow` allows it.
