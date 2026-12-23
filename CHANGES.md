@@ -7,6 +7,30 @@ are news fragments in `news/`, see
 
 <!-- towncrier release notes start -->
 
+## 2.1.0 (2026-12-23)
+
+### Added
+
+- The LeakIX scanner (`l9scan`, `l9explore`, `l9tcpid`), which looks for exposed files and services, gets a 403 (`waf:user-agent`), as the other scanners that name themselves in the `User-Agent`. ([#101](https://github.com/zestsoftware/plone-varnish/issues/101))
+- A multipart form that Zope can't read gets a 400 from Varnish. Before, it reached Plone, which logged a `BadRequest` or a server error in the error tracker. Three rules: `waf:body-multipart` (no `boundary` or no body, the first boundary not at the start of the body or right after a CRLF, or something else than a CRLF after a boundary), `waf:body-multipart-header` (a part without `Content-Disposition: form-data`, or with headers that Zope refuses, such as a file name that is not UTF-8) and `waf:body-multipart-end` (a form that is cut off). `protection.vcl` now also needs the module `rers` (vmod_rers), which is in the official Varnish image. ([#102](https://github.com/zestsoftware/plone-varnish/issues/102))
+- A `User-Agent` with `Chrome/` right after `AppleWebKit/<version>` gets a 403 (`waf:user-agent`), as one that ends there already did. Chrome and the browsers based on it always send `(KHTML, like Gecko)` in between; a spam bot that posts to contact forms leaves it out, and its forms reached Plone. ([#105](https://github.com/zestsoftware/plone-varnish/issues/105))
+- Three kinds of requests that no visitor, editor or Volto sends no longer reach Plone, where they gave server errors. `OPTIONS` outside the REST API gets a 405 (`waf:webdav`), unless it is a CORS preflight (with `Origin` and `Access-Control-Request-Method`): Zope handles it as WebDAV. `^software:webdav$ -> allow` allows it. A load balancer that checks the site with a plain `OPTIONS` must use `GET` or `HEAD`. A path with a segment that is only `*` or `%2A` gets a 404 (`waf:not-a-url`). And a request with a `Next-Action` header, the React2Shell exploit for Next.js (CVE-2025-55182), gets a 400 (`waf:header-attack`). ([#106](https://github.com/zestsoftware/plone-varnish/issues/106))
+- A request with a `Referer` that is only a host name (`example.com`) gets a 403 (`waf:referer`). Browsers always send a URL with a scheme; a scanner that looks for open directories such as `/images/` sends this, and gave a server error in Classic UI. ([#108](https://github.com/zestsoftware/plone-varnish/issues/108))
+- `PATCH` outside the REST API (`/++api++`, or a request with `Accept: application/json`) gets a 405 (`waf:webdav`), as `PUT`, `DELETE` and `OPTIONS` already did. Zope handles it as WebDAV, with a server error on a view; only a scanner sends it. `^software:webdav$ -> allow` allows it. ([#112](https://github.com/zestsoftware/plone-varnish/issues/112))
+- The metrics of Prometheus get a 404 (`waf:addon:prometheus`): `/metrics` in the root, also below `/++api++`, and `@@metrics` and `++view++metrics` anywhere. collective.prometheus shows them to everyone, and they tell an attacker which URLs cost the most. Prometheus must read them directly from the backend, not through Varnish; `^addon:prometheus$ -> allow` opens them again. A site with a page `/metrics` in the root allows it with `^(/\+\+api\+\+)?/metrics/?$ -> allow`. `/news/metrics` can be a page too: it is open with the policy `basic`, where a site with the add-on still shows its metrics, and gets a 404 with `strict`. To block it there too, set `plone_waf_policy` to `strict`. ([#113](https://github.com/zestsoftware/plone-varnish/issues/113))
+- The view `captcha-verify` of eea.kitkat gets a 404 (`waf:addon:kitkat`), with and without `@@`, anywhere in the site. It does the same as the endpoint `POST @captchaverify`, but without the checks on it: anyone could let Plone call the captcha service. The form of volto-redmine-helpdesk uses the endpoint, which stays open. `^addon:kitkat$ -> allow` opens the view again. ([#117](https://github.com/zestsoftware/plone-varnish/issues/117))
+- The views `metrics` and `captcha-verify` of add-ons are also blocked with a `/.` at the end, and when a parameter names them: `/?metrics:method=1` in the query string, or a field with `:action` in a form, which Zope publishes as the view, gets a 400 (`waf:query-system`, `waf:body-system`). They have names of their own in the log and the allow list, `addon:prometheus` and `addon:kitkat`, as `software:` is for software that is not Plone. ([#119](https://github.com/zestsoftware/plone-varnish/issues/119))
+- Two policies for the endpoints that a site or an add-on adds to the REST API, `plone_waf_policy` in `vcl_init`. `basic`, the default, lets them through, on Volto and Classic UI sites, for every method, query and body, also for visitors: Plone's permissions decide. Before, they got a 404 (`waf:api-endpoint`) until they were in the allow list. The same for a service without `@` in its name (`/++api++/my-service`), which looks like a page: with `basic`, a page below `/++api++` is no longer checked for its methods, the names in its query, its body and a token, only for values that give a server error and the 1000 items of a visitor. `strict` is the behavior of 2.0.2. The endpoints of Volto and of the supported add-ons keep their checks with both, and so do the rules that are not about one endpoint. A value that is not `basic` is `strict`.
+
+### Fixed
+
+- A client that sent the header `x-plone-api-keys: login`, which the rules use themselves, could post a login and password in JSON to any path but `@login` without counting for `ratelimit-login`. The header is now removed at the start of `plone_block_junk`.
+
+### Internal
+
+- Docs: building the documentation works with Python 3.13, 3.14 and 3.15, no longer with 3.12, so that its lock file has only docutils 0.23.2, without the XSS and TeX injection of older versions.
+
+
 ## 2.0.2 (2026-12-20)
 
 ### Added

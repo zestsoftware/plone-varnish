@@ -1,1 +1,0 @@
-A client that sent the header `x-plone-api-keys: login`, which the rules use themselves, could post a login and password in JSON to any path but `@login` without counting for `ratelimit-login`. The header is now removed at the start of `plone_block_junk`.

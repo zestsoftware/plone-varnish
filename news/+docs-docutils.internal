@@ -1,1 +1,0 @@
-Docs: building the documentation works with Python 3.13, 3.14 and 3.15, no longer with 3.12, so that its lock file has only docutils 0.23.2, without the XSS and TeX injection of older versions.
