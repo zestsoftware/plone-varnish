@@ -108,7 +108,7 @@ client c2 {
     rxresp
     expect resp.status == 400
     # PUT and PATCH have a form body too.
-    txreq -req PATCH -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "plone_utils/deleteObjectsByPaths:method=1"
+    txreq -req PATCH -url "/++api++/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "plone_utils/deleteObjectsByPaths:method=1"
     rxresp
     expect resp.status == 400
     # :method whatever it calls, also content and objects that are not in

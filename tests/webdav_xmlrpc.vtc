@@ -58,6 +58,14 @@ client c1 {
     rxresp
     expect resp.status == 405
 
+    # PATCH: not in WebDAV, but Zope handles it as such outside the API.
+    txreq -req PATCH -url "/products/@@listing_view" -hdr "Content-Type: application/json" -hdr "Accept: text/html,application/xhtml+xml,*/*;q=0.8" -body {{"test": "abc"}}
+    rxresp
+    expect resp.status == 405
+    txreq -req PATCH -url "/page?x=/++api++/" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 405
+
     # OPTIONS on a page, which is no preflight without both headers.
     txreq -req OPTIONS -url "/failsafe_login"
     rxresp
@@ -86,6 +94,15 @@ client c1 {
     rxresp
     expect resp.http.X-Plone == "yes"
     txreq -req DELETE -url "/page" -hdr "Accept: application/json" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req PUT -url "/@types/Document" -hdr "Accept: application/json" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req PATCH -url "/++api++/page" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req PATCH -url "/page" -hdr "Accept: application/json" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
     rxresp
     expect resp.http.X-Plone == "yes"
     txreq -req PATCH -url "/++api++/page/@tus-upload/1" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/offset+octet-stream" -body "x"
@@ -147,6 +164,9 @@ varnish v1 -vcl+backend {
 }
 client c2 {
     txreq -req PROPFIND -url "/" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req PATCH -url "/page" -body "x"
     rxresp
     expect resp.http.X-Plone == "yes"
     txreq -req OPTIONS -url "/page" -body "x"

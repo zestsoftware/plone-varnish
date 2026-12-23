@@ -200,7 +200,7 @@ client c1 {
     txreq -req POST -url "/page" -hdr "Host: www.example.org" -body "x=1"
     rxresp
     expect resp.body == "posted"
-    txreq -req PATCH -url "/page" -hdr "Host: www.example.org"
+    txreq -req PATCH -url "/++api++/page" -hdr "Host: www.example.org"
     rxresp
     expect resp.body == "dav"
     txreq -url "/page" -hdr "Host: www.example.org" -hdr "Accept: application/json"
