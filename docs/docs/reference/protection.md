@@ -12,6 +12,16 @@ myst:
 - `plone_block_junk`: answers scanners and junk without the backend.  It looks
   at the path, and in the query string at `b_start` and `sort_on`, which Plone
   itself parses, and at the syntax of attacks.
+  - 414 for a URL longer than 8192 characters (`waf:url-length`), the
+    limit of a request line in Apache and nginx.  Varnish itself takes up to
+    32 KB (`http_req_size`), but the rules copy the query string several
+    times, and for a longer one the VCL failed: a 500 when
+    `workspace_client` (96k) ran out, a 503 at `pcre2_match_limit`.
+  - 400 for search text longer than 500 characters (`waf:search-length`), in
+    `SearchableText` in the query string of any URL and in a criterion
+    `SearchableText` of `@querystring-search` (its body, and the query of
+    GET, with `"i"` before `"v"` as Volto sends it).  Characters, not bytes:
+    a UTF-8 character or JSON escape counts as one.
   - 400: invalid UTF-8 (a server error in Zope), path traversal (also
     encoded twice, `%252e%252e%252f` or `%252e%252e/`), SQL injection after
     an apostrophe in the path (`'%20union%20select%201`, `'OR(SLEEP(8))`),
