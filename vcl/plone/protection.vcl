@@ -133,14 +133,19 @@ sub plone_block_junk {
         call plone_waf_log;
         return (synth(414, "URI Too Long"));
     }
-    # Input validation (CWE-20): search text longer than 120 characters,
-    # which no visitor types.  Characters, not bytes: a UTF-8 character
-    # counts as one, also URL encoded.  In the query string of any URL, and
-    # in a criterion SearchableText of @querystring-search: the query of GET
-    # here, the body in plone_block_junk_json.
-    if (req.url ~ "[?&]SearchableText(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+=(?>%[c-fC-F][0-9a-fA-F](?:%[89abAB][0-9a-fA-F])*+|[\xc0-\xff][\x80-\xbf]*+|%[0-9a-fA-F]{2}|[^&]){121}" ||
+    # Input validation (CWE-20): search text longer than 500 characters: a
+    # pasted document or junk, not a title or a sentence that a visitor
+    # looks for.  Characters, not bytes: a UTF-8 character counts as one,
+    # also URL encoded.  In the query string of any URL, and in a criterion
+    # SearchableText of @querystring-search: the query of GET here, the
+    # body in plone_block_junk_json.  A character is the group c, called
+    # 501 times: written out 501 times it is too large for PCRE2, and the
+    # atomic group around each call keeps the JIT stack small.  Plone uses
+    # the last criterion SearchableText, and GET counts only that one: one
+    # count for each criterion goes over pcre2_match_limit in 8 kB.
+    if (req.url ~ "[?&]SearchableText(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+=(?>(?&c)){501}(?(DEFINE)(?<c>(?>%[c-fC-F][0-9a-fA-F](?:%[89abAB][0-9a-fA-F])*+|[\xc0-\xff][\x80-\xbf]*+|%[0-9a-fA-F]{2}|[^&])))" ||
         (req.url ~ "(?:%40|@)querystring-search(?:/|%2[fF])*(?:\?|$)" &&
-         (req.url ~ "[?&]query=[^&]*?(?:%22|\x22)i(?:%22|\x22)(?:%20|\+|%09|%0[aAdD])*+(?:%3[aA]|:)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22)SearchableText(?:%22|\x22)(?:[^%&}]|%(?!7[dD])[0-9a-fA-F]{2})*?(?:%22|\x22)v(?:%22|\x22)(?:%20|\+|%09|%0[aAdD])*+(?:%3[aA]|:)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22)(?>%[c-fC-F][0-9a-fA-F](?:%[89abAB][0-9a-fA-F])*+|[\xc0-\xff][\x80-\xbf]*+|(?:%5[cC]|\\)(?:u[0-9a-fA-F]{4}|%[0-9a-fA-F]{2}|[^%&])|%(?!22|5[cC])[0-9a-fA-F]{2}|[^%&\x22\\]){121}"))) {
+         (req.url ~ "[?&]query=(?>[^&]*(?:%22|\x22)i(?:%22|\x22)(?:%20|\+|%09|%0[aAdD])*+(?:%3[aA]|:)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22)SearchableText(?:%22|\x22))(?>(?:[^%&}]|%(?!7[dD])[0-9a-fA-F]{2})*?(?:%22|\x22)v(?:%22|\x22)(?:%20|\+|%09|%0[aAdD])*+(?:%3[aA]|:)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22))(?>(?&c)){501}(?(DEFINE)(?<c>(?>%[c-fC-F][0-9a-fA-F](?:%[89abAB][0-9a-fA-F])*+|[\xc0-\xff][\x80-\xbf]*+|(?:%5[cC]|\\)(?:u[0-9a-fA-F]{4}|%[0-9a-fA-F]{2}|[^%&])|%(?!22|5[cC])[0-9a-fA-F]{2}|[^%&\x22\\])))"))) {
         set req.http.x-plone-waf = "search-length CWE-20";
         call plone_waf_log;
         return (synth(400, "Bad Request"));
@@ -885,10 +890,10 @@ sub plone_block_junk_json {
         }
     }
     # search-length (see plone_block_junk): a criterion SearchableText
-    # with more than 120 characters.  A JSON escape (\u00e9) and a UTF-8
+    # with more than 500 characters.  A JSON escape (\u00e9) and a UTF-8
     # character count as one.
     if (!req.http.x-plone-waf && req.http.x-plone-api-keys ~ "^querystring-search" &&
-        (bodyaccess.rematch_req_body("\x22i\x22\s*+:\s*+\x22SearchableText\x22[^{}]*?\x22v\x22\s*+:\s*+\x22(?>[\xc0-\xff][\x80-\xbf]*+|\\u[0-9a-fA-F]{4}|\\[^u]|[^\x22\\]){121}") == 1)) {
+        (bodyaccess.rematch_req_body("\x22i\x22\s*+:\s*+\x22SearchableText\x22[^{}]*?\x22v\x22\s*+:\s*+\x22(?>(?&c)){501}(?(DEFINE)(?<c>(?>[\xc0-\xff][\x80-\xbf]*+|\\u[0-9a-fA-F]{4}|\\[^u]|[^\x22\\])))") == 1)) {
         set req.http.x-plone-waf = "search-length CWE-20";
     }
     # A full-text search in a query of @querystring-search, which Volto's

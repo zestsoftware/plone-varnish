@@ -74,7 +74,7 @@ client c1 {
     txreq -url "/x?q=${string,repeat,1166,union+}"
     rxresp
     expect resp.status == 200
-    # search-length: more than 120 characters of search text.
+    # search-length: more than 500 characters of search text.
     txreq -url "/@@search?SearchableText=${string,repeat,1166,plone+}"
     rxresp
     expect resp.status == 400

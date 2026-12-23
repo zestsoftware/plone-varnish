@@ -89,7 +89,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `b_start` | HTTP Parameter Pollution (HPP) | `attack-protocol` | CWE-235 | CAPEC-460 |
 | `sort_on` | Input validation (allowlist of characters) | | CWE-20 | |
 | `url-length` | Resource exhaustion: a URL longer than 8192 characters | `attack-protocol` | CWE-770 | |
-| `search-length` | Input validation: search text longer than 120 characters | | CWE-20 | |
+| `search-length` | Input validation: search text longer than 500 characters | | CWE-20 | |
 | `sort_on-text` | Input validation, virtual patch: `sort_on` on a text index, also in the JSON of `@querystring-search` | | CWE-20 | |
 | `operator` | Input validation, virtual patch: the operator of an index other than `and` or `or` | | CWE-20 | |
 | `SearchableText` | HTTP Parameter Pollution (HPP), virtual patch: `SearchableText` more than once, or as a list or record | `attack-protocol` | CWE-235 | CAPEC-460 |

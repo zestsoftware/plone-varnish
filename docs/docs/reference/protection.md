@@ -17,7 +17,7 @@ myst:
     32 KB (`http_req_size`), but the rules copy the query string several
     times, and for a longer one the VCL failed: a 500 when
     `workspace_client` (96k) ran out, a 503 at `pcre2_match_limit`.
-  - 400 for search text longer than 120 characters (`waf:search-length`), in
+  - 400 for search text longer than 500 characters (`waf:search-length`), in
     `SearchableText` in the query string of any URL and in a criterion
     `SearchableText` of `@querystring-search` (its body, and the query of
     GET, with `"i"` before `"v"` as Volto sends it).  Characters, not bytes:
