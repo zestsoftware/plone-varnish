@@ -796,8 +796,10 @@ sub plone_block_junk_json {
     # - sort_on-text: "sort_on" on a text index, also in a list
     #   (["sortable_title", "Title"]).  plone/Products.CMFPlone#4440.
     # - querystring-query: a "query" that is no list of criteria ("x", 1,
-    #   [1], ["x"], {"a": 1}): a TypeError or ValueError.  {}, [] and ""
-    #   get a 400 from plone.restapi.  plone/plone.restapi#2116.
+    #   [1], ["x"], {"a": 1}, [{...}, 1]): a TypeError or ValueError.  Each
+    #   item must be an object, read with a subroutine (o, with v for its
+    #   values).  {}, [] and "" get a 400 from plone.restapi.  In the query
+    #   of GET only the first item is checked.  plone/plone.restapi#2116.
     # - querystring-value: a criterion value ("v") that is an object, or a
     #   list with a list or object among its items: unhashable in ZCatalog,
     #   and errors in the operations on dates and paths.  Volto sends a
@@ -807,7 +809,7 @@ sub plone_block_junk_json {
     if (!req.http.x-plone-waf && req.http.x-plone-api-keys ~ "^querystring-search") {
         if (bodyaccess.rematch_req_body("[{,]\s*+\x22sort_on\x22\s*+:\s*+(?:\[\s*+(?:(?:\x22(?:[^\x22\\]++|\\.)*+\x22|-?[0-9][0-9.eE+-]*+|true|false|null)\s*+,\s*+)*+)?\x22(?:Title|Description|SearchableText)\x22") == 1) {
             set req.http.x-plone-waf = "sort_on-text CWE-20";
-        } elseif (bodyaccess.rematch_req_body("[{,]\s*+\x22query\x22\s*+:(?!\s*+\[\s*+[{\]])") == 1) {
+        } elseif (bodyaccess.rematch_req_body("[{,]\s*+\x22query\x22\s*+:(?!\s*+\[\s*+(?:(?&o)(?:,(?&o))*+)?\])(?(DEFINE)(?<o>\s*+\{\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v)(?:,\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v))*+)?\}\s*+)(?<v>\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+|\[\s*+(?:(?&v)(?:,(?&v))*+)?\]|\{\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v)(?:,\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v))*+)?\})\s*+))") == 1) {
             set req.http.x-plone-waf = "querystring-query CWE-20";
         } elseif (bodyaccess.rematch_req_body("[{,]\s*+\x22v\x22\s*+:\s*+(?:\{|\[\s*+(?:(?:\x22(?:[^\x22\\]++|\\.)*+\x22|-?[0-9][0-9.eE+-]*+|true|false|null)\s*+,\s*+)*+[\[{])") == 1) {
             set req.http.x-plone-waf = "querystring-value CWE-20";

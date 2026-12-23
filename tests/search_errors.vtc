@@ -220,6 +220,18 @@ client c1 {
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"b_size\":25,\"query\" : [\"x\"]}"
     rxresp
     expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},1]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}, [\"x\"]]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]} , {\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}, \"x\"]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},null]}"
+    rxresp
+    expect resp.status == 400
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":{\"a\":1}}]}"
     rxresp
     expect resp.status == 400
@@ -262,6 +274,9 @@ client c1 {
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\": [ {\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[]} ]}"
     rxresp
     expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\": [ {\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]} , {\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.between\",\"v\":[\"2020-01-01\",\"2030-01-01\"]},{} ] ,\"b_size\":25}"
+    rxresp
+    expect resp.status == 200
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}],\"sort_on\":\"Title\"}"
     rxresp
     expect resp.status == 400
@@ -287,6 +302,18 @@ client c1 {
     rxresp
     expect resp.status == 400
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"b_size\":25,\"query\" : [\"x\"]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},1]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}, [\"x\"]]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]} , {\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}, \"x\"]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},null]}"
     rxresp
     expect resp.status == 400
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":{\"a\":1}}]}"
@@ -329,6 +356,9 @@ client c1 {
     rxresp
     expect resp.status == 200
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\": [ {\"i\":\"Subject\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[]} ]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\": [ {\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]} , {\"i\":\"effective\",\"o\":\"plone.app.querystring.operation.date.between\",\"v\":[\"2020-01-01\",\"2030-01-01\"]},{} ] ,\"b_size\":25}"
     rxresp
     expect resp.status == 200
     # The same in the query of GET @querystring-search, encoded as Volto does,

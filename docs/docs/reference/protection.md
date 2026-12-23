@@ -113,7 +113,8 @@ myst:
       Fixed in [plone/plone.restapi#2116](https://github.com/plone/plone.restapi/issues/2116).
     - `waf:querystring-query`: in the body of `@querystring-search` and the
       `query` of GET, a `query` that is no list of criteria (`"x"`, `1`,
-      `[1]`, `["x"]`, `{"a": 1}`).  Fixed in [plone/plone.restapi#2116](https://github.com/plone/plone.restapi/issues/2116).
+      `[1]`, `["x"]`, `{"a": 1}`); in the body each item must be an object
+      (`[{…}, 1]`), in the query of GET only the first.  Fixed in [plone/plone.restapi#2116](https://github.com/plone/plone.restapi/issues/2116).
     - `waf:querystring-value`: there, a criterion value `v` that is an
       object, or a list with a list or object among its items.  Volto sends
       a string, a number or a list of strings.  An operation that ignores
