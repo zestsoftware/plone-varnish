@@ -420,6 +420,7 @@ blocked, `/telescope` is not.
 | `iis` | Microsoft IIS | `/aspnet_client` |
 | `drupal` | Drupal | `/drupal` |
 | `joomla` | Joomla | `/joomla` |
+| `prometheus` | Prometheus (collective.prometheus) | `/metrics`, also below `/++api++`; `@@metrics` and `++view++metrics` anywhere. Not `/news/metrics`, which can be a page |
 
 Two more names are for the allow list only: `software:webdav` for the 405
 of WebDAV methods, and `software:xmlrpc` for the 415 of XML-RPC (see

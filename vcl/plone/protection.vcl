@@ -1354,6 +1354,14 @@ sub plone_detect_software {
         set req.http.x-plone-software = "drupal";
     } elseif (req.http.x-plone-path ~ "(?i)^/joomla(/|$)") {
         set req.http.x-plone-software = "joomla";
+    } elseif (req.http.x-plone-path ~ "^(/(\+|%2[bB]){2}api(\+|%2[bB]){2})?/metrics/*$|/((@|%40){2}|(\+|%2[bB]){2}view(\+|%2[bB]){2})metrics/*$") {
+        # The view of collective.prometheus, for everyone (zope2.View): the
+        # objects the database loaded in the last 15 seconds tell which URLs
+        # cost the most.  Prometheus reads it directly from the backend.
+        # Zope finds it below every page too: /news/metrics stays open, as it
+        # can be a page.  Only the view itself, nothing below it: this is in
+        # Plone, so with the software allowed the ZMI must stay blocked.
+        set req.http.x-plone-software = "prometheus";
     }
 }
 

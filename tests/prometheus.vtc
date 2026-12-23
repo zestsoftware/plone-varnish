@@ -1,0 +1,153 @@
+varnishtest "plone_block_junk: the metrics of Prometheus (collective.prometheus)"
+
+server s1 {
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    # Whatever plone_block_junk lets through gets a 200 from Varnish.
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+logexpect l1 -v v1 -g request {
+    expect * * ReqURL "^/metrics$"
+    expect * = VCL_Log {^waf:software:prometheus$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-425$}
+} -start
+
+client c1 {
+    txreq -url "/metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/metrics/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/metrics?filestorage=*"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/@@metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%40%40metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/@@metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++view++metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%2B%2Bview%2B%2Bmetrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++/metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%2B%2Bapi%2B%2B/metrics"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/++api++/news/@@metrics"
+    rxresp
+    expect resp.status == 404
+
+    # Names that look like it, and a page with this name below the root.
+    txreq -url "/metrics-2026"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/metrics/2026"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@metrics-report"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/my@@metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/news/metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/metrics-2026"
+    rxresp
+    expect resp.status == 200
+} -run
+
+logexpect l1 -wait
+
+# A site with a page /metrics: the page, not the view.
+shell {printf '^(/\\+\\+api\\+\\+)?/metrics/?$ -> allow\n' > ${tmpdir}/page.rules}
+shell {sed 's|/etc/varnish/allow/plone.rules|${tmpdir}/page.rules|' /etc/varnish/plone/protection.vcl > ${tmpdir}/page.vcl}
+varnish v1 -vcl+backend {
+    include "plone/client.vcl";
+    include "${tmpdir}/page.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    # Whatever plone_block_junk lets through gets a 200 from Varnish.
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+}
+client c2 {
+    txreq -url "/metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@metrics"
+    rxresp
+    expect resp.status == 404
+} -run
+
+# A site that opens the metrics: only those, the ZMI stays blocked.
+shell {printf '^software:prometheus$ -> allow\n' > ${tmpdir}/software.rules}
+shell {sed 's|/etc/varnish/allow/plone.rules|${tmpdir}/software.rules|' /etc/varnish/plone/protection.vcl > ${tmpdir}/software.vcl}
+varnish v1 -vcl+backend {
+    include "plone/client.vcl";
+    include "${tmpdir}/software.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    # Whatever plone_block_junk lets through gets a 200 from Varnish.
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+}
+client c3 {
+    txreq -url "/metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/@@metrics"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@metrics/../manage_main"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/metrics/manage_main"
+    rxresp
+    expect resp.status == 404
+} -run

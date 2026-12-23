@@ -216,9 +216,6 @@ client c1 {
     txreq -url "/vpn"
     rxresp
     expect resp.status == 200
-    txreq -url "/metrics"
-    rxresp
-    expect resp.status == 200
     txreq -url "/druid"
     rxresp
     expect resp.status == 200

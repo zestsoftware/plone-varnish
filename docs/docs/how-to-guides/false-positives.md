@@ -38,6 +38,13 @@ below it:
 ^/jenkins(/|$) -> allow
 ```
 
+A page `/metrics` in the root needs a line that also matches the REST API,
+where Volto gets the page:
+
+```
+^(/\+\+api\+\+)?/metrics/?$ -> allow
+```
+
 WebDAV and XML-RPC have a name too, for a site that needs them:
 
 ```
