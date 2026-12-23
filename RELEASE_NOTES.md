@@ -80,7 +80,10 @@ its checks off.
   sites. The endpoints of Volto and of the
   [supported add-ons](https://zestsoftware.github.io/plone-varnish/reference/protection.html#protection-addons)
   keep their checks, and the protection against attacks, changes from another
-  website and too many requests applies to every endpoint.
+  website and too many requests applies to every endpoint. Basic is a little
+  more open than 2.0, so that plone-varnish works in any stack as it comes:
+  what it doesn't know goes to Plone, whose permissions decide. Strict closes
+  that again.
 - **The metrics of Prometheus are blocked:** collective.prometheus shows
   everyone how hard the database works, which tells an attacker what to ask
   for to slow your site down. With Basic they can still be read below a page
@@ -113,7 +116,8 @@ Details: [#101](https://github.com/zestsoftware/plone-varnish/issues/101),
 [#108](https://github.com/zestsoftware/plone-varnish/issues/108),
 [#112](https://github.com/zestsoftware/plone-varnish/issues/112),
 [#113](https://github.com/zestsoftware/plone-varnish/issues/113),
-[#117](https://github.com/zestsoftware/plone-varnish/issues/117), and pull
+[#117](https://github.com/zestsoftware/plone-varnish/issues/117),
+[#119](https://github.com/zestsoftware/plone-varnish/issues/119), and pull
 request [#104](https://github.com/zestsoftware/plone-varnish/pull/104) for the
 policies.
 

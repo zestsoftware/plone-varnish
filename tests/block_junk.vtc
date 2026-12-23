@@ -64,6 +64,18 @@ client c1 {
     txreq -url "/news/a%2Ab/page"
     rxresp
     expect resp.status == 200
+    txreq -url "/**"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/*a"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/*b/page"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/%252A"
+    rxresp
+    expect resp.status == 200
     txreq -url "/@@search?SearchableText=../../etc/passwd&sort_on=Date"
     rxresp
     expect resp.status == 200
@@ -519,6 +531,30 @@ client c1 {
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; html9explorer/1.0)"
     rxresp
     expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: l9scanner/1.0"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: xl9scan/1.0"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: l9explorer/1.0"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: l9tcpids/1.0"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 HeadlessChrome/124.0"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Version/17.0 Safari/605.1.15"
+    rxresp
+    expect resp.status == 200
     # Google without "(KHTML, like Gecko)".
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 AppleWebKit/537.36 Chrome/139.0.7258.127 Safari/537.36 Google-Ads-Conversions"
     rxresp
@@ -668,6 +704,9 @@ client c2 {
     rxresp
     expect resp.status == 403
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (l9scan/2.0.931313e20333e28313e2430313; +https://leakix.net)"
+    rxresp
+    expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: L9SCAN"
     rxresp
     expect resp.status == 403
     txreq -url "/" -hdr "User-Agent: l9explore/1.2.2"
@@ -1550,6 +1589,12 @@ client c2 {
     rxresp
     expect resp.status == 404
     txreq -url "/news/*/page"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/*"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/%2A?x=1"
     rxresp
     expect resp.status == 404
     txreq -url "/++api++/*?x=1"

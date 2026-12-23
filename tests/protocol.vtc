@@ -126,6 +126,9 @@ client c11 {
     txreq -url "/images/" -hdr "Referer: 192.0.2.1"
     rxresp
     expect resp.status == 403
+    txreq -url "/images/" -hdr "Referer: a.b"
+    rxresp
+    expect resp.status == 403
     # What browsers and apps do send, and other values without a host name.
     txreq -url "/images/" -hdr "Referer: https://example.com"
     rxresp
@@ -143,6 +146,33 @@ client c11 {
     rxresp
     expect resp.status == 200
     txreq -url "/images/" -hdr "Referer: -"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: example"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: example.com:8080"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: example.com/page"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: example.com//"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: example.com."
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: example..com"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: .example.com"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: //example.com/"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/images/" -hdr "Referer: http://a.b/c.d"
     rxresp
     expect resp.status == 200
     txreq -url "/images/"

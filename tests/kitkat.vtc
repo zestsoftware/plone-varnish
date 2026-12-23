@@ -21,7 +21,7 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
 
 logexpect l1 -v v1 -g request {
     expect * * ReqURL "^/@@captcha-verify$"
-    expect * = VCL_Log {^waf:software:kitkat$}
+    expect * = VCL_Log {^waf:addon:kitkat$}
 } -start
 
 client c1 {
@@ -35,6 +35,12 @@ client c1 {
     rxresp
     expect resp.status == 404
     txreq -url "/captcha-verify/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/captcha-verify/."
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/@@captcha-verify/./"
     rxresp
     expect resp.status == 404
     txreq -url "/%40%40captcha-verify"
@@ -65,6 +71,23 @@ client c1 {
     rxresp
     expect resp.status == 404
 
+    # A parameter that names what Zope publishes.
+    txreq -url "/?captcha-verify:method=1&solution=x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?:action=@@captcha-verify"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?captcha%2Dverify:action=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "captcha-verify:action=1&solution=x"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body ":action=@@captcha-verify&solution=x"
+    rxresp
+    expect resp.status == 400
+
     # The endpoint, as volto-redmine-helpdesk calls it.
     txreq -req POST -url "/++api++/@captchaverify" -hdr "Content-Type: application/json" -body {{"solution":"a1b2c3.d4e5f6"}}
     rxresp
@@ -72,6 +95,15 @@ client c1 {
 
     # Names that look like it.
     txreq -url "/captcha-verify-2026"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/captchaverify"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/captcha-verify.js"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/?captcha-verify=1&sort:list=a"
     rxresp
     expect resp.status == 200
     txreq -url "/my-captcha-verify"
@@ -120,6 +152,12 @@ client c2 {
     txreq -url "/captcha-verify/"
     rxresp
     expect resp.status == 404
+    txreq -url "/captcha-verify/."
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news/@@captcha-verify/./"
+    rxresp
+    expect resp.status == 404
     txreq -url "/%40%40captcha-verify"
     rxresp
     expect resp.status == 404
@@ -148,6 +186,23 @@ client c2 {
     rxresp
     expect resp.status == 404
 
+    # A parameter that names what Zope publishes.
+    txreq -url "/?captcha-verify:method=1&solution=x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?:action=@@captcha-verify"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/?captcha%2Dverify:action=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "captcha-verify:action=1&solution=x"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body ":action=@@captcha-verify&solution=x"
+    rxresp
+    expect resp.status == 400
+
     # The endpoint, as volto-redmine-helpdesk calls it.
     txreq -req POST -url "/++api++/@captchaverify" -hdr "Content-Type: application/json" -body {{"solution":"a1b2c3.d4e5f6"}}
     rxresp
@@ -155,6 +210,15 @@ client c2 {
 
     # Names that look like it.
     txreq -url "/captcha-verify-2026"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/captchaverify"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/captcha-verify.js"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/?captcha-verify=1&sort:list=a"
     rxresp
     expect resp.status == 200
     txreq -url "/my-captcha-verify"
@@ -168,12 +232,12 @@ client c2 {
     expect resp.status == 200
 } -run
 
-# A site that opens the view: only that, the ZMI stays blocked.
-shell {printf '^software:kitkat$ -> allow\n' > ${tmpdir}/software.rules}
-shell {sed 's|/etc/varnish/allow/plone.rules|${tmpdir}/software.rules|' /etc/varnish/plone/protection.vcl > ${tmpdir}/software.vcl}
+# A site that opens the view: the ZMI stays blocked.
+shell {printf '^addon:kitkat$ -> allow\n' > ${tmpdir}/addon.rules}
+shell {sed 's|/etc/varnish/allow/plone.rules|${tmpdir}/addon.rules|' /etc/varnish/plone/protection.vcl > ${tmpdir}/addon.vcl}
 varnish v1 -vcl+backend {
     include "plone/client.vcl";
-    include "${tmpdir}/software.vcl";
+    include "${tmpdir}/addon.vcl";
 
     acl plone_proxies { "127.0.0.1"; }
     sub plone_strip_proxies { call plone_strip_proxy; }

@@ -89,6 +89,46 @@ client c1 {
     txreq -url "/${string,repeat,1400,%2525}"
     rxresp
     expect resp.status == 200
+    txreq -url "/x?a:method=${string,repeat,875,/metrics}x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?a:method=1&b=metrics${string,repeat,3500,/.}/x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?a:method=metrics${string,repeat,3500,/.}"
+    rxresp
+    expect resp.status == 400
+    txreq -url "${string,repeat,3500,/.}/x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "${string,repeat,7000,/}x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/metrics${string,repeat,7000,/}x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/metrics${string,repeat,3500,/.}"
+    rxresp
+    expect resp.status == 404
+    txreq -url "${string,repeat,875,/metrics}x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/captcha-verify${string,repeat,7000,/}x"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# A form with a long text and a button with :action, as Plone saves a portlet.
+client c3 {
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "text=${string,repeat,40000,metrics/}&form.save:action=Save"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "form.save:action=${string,repeat,3500,/metrics}x"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "form.save:action=metrics${string,repeat,3500,/.}"
+    rxresp
+    expect resp.status == 400
 } -run
 
 # Four times as long: 16 times the work when it is not linear.
