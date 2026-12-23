@@ -234,8 +234,8 @@ myst:
     agents cut off after `AppleWebKit/537.36` or with `Chrome/` right after
     it (browsers send `(KHTML, like Gecko)` there), the
     Censys scanner, and the user agents of attack tools and their callback
-    hosts (sqlmap, Nikto, Nuclei, ffuf, WPScan, Nmap, OpenVAS, Burp
-    Collaborator and the like, as in CRS rule 913100).
+    hosts (sqlmap, Nikto, Nuclei, ffuf, WPScan, Nmap, OpenVAS, LeakIX,
+    Burp Collaborator and the like, as in CRS rule 913100).
   - 403 for a `Referer` that is only a host name (`example.com`), which
     scanners send.  Browsers always send a URL with a scheme.
 

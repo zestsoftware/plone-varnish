@@ -143,10 +143,11 @@ sub plone_block_junk {
     # attack tools that name themselves (CRS 913100, scanner detection):
     # sqlmap, Nikto, Nuclei, ffuf, gobuster, DirBuster, WPScan, Nmap's
     # scripts, masscan, ZGrab, OpenVAS, Nessus (and its .nasl scripts),
-    # Acunetix, Netsparker, Arachni, w3af, Jaeles, and the callback domains
-    # of Burp Collaborator and interactsh in a user agent.
+    # Acunetix, Netsparker, Arachni, w3af, Jaeles, the probes of LeakIX
+    # (l9explore, l9tcpid), and the callback domains of Burp Collaborator and
+    # interactsh in a user agent.
     if (req.http.User-Agent ~ "CensysInspect/" ||
-        req.http.User-Agent ~ "(?i)\b(sqlmap|nikto|nuclei|fuzz faster u fool|gobuster|dirbuster|wpscan|nmap scripting engine|masscan|zgrab|nessus|acunetix|netsparker|arachni|w3af|jaeles)\b|\bopenvas|\.nasl\b|\.(burpcollaborator\.net|oastify\.com|interact\.sh|oast\.(pro|live|site|online|fun|me))\b") {
+        req.http.User-Agent ~ "(?i)\b(sqlmap|nikto|nuclei|fuzz faster u fool|gobuster|dirbuster|wpscan|nmap scripting engine|masscan|zgrab|nessus|acunetix|netsparker|arachni|w3af|jaeles|l9explore|l9tcpid)\b|\bopenvas|\.nasl\b|\.(burpcollaborator\.net|oastify\.com|interact\.sh|oast\.(pro|live|site|online|fun|me))\b") {
         set req.http.x-plone-waf = "user-agent attack-reputation-scanner CAPEC-310 OAT-014";
         call plone_waf_log;
         return (synth(403, "Forbidden"));
