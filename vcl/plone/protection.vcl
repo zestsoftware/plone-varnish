@@ -769,8 +769,9 @@ sub plone_block_junk_json {
 #
 # Any other value is strict, so that a typing error opens nothing.  Views of
 # Classic UI (/@@my-view, /my-view) are open with both: without @@ Varnish
-# can't tell a view from a page.  Except metrics, of collective.prometheus:
-# strict also blocks it below a page (plone_detect_software).
+# can't tell a view from a page.  Except two views of add-ons that are blocked
+# by name (plone_detect_software): metrics of collective.prometheus, with
+# strict also below a page, and captcha-verify of eea.kitkat.
 #
 # The endpoints and methods of Volto are recorded from Volto 19 and
 # Plone 6.2: tests/record/volto_calls.md.  Also @inherit of plone.restapi,
@@ -1367,6 +1368,13 @@ sub plone_detect_software {
         # the view itself, nothing below it: this is in Plone, so with the
         # software allowed the ZMI must stay blocked.
         set req.http.x-plone-software = "prometheus";
+    } elseif (req.http.x-plone-path ~ "/((@|%40){2}|(\+|%2[bB]){2}view(\+|%2[bB]){2})?captcha(-|%2[dD])verify/*$") {
+        # The view of eea.kitkat that asks the captcha service whether a
+        # solution is right, for everyone (zope2.View) and below every page.
+        # It does the same as POST @captchaverify, which its form uses and
+        # plone_block_api limits; nothing calls the view.  Only the view
+        # itself, as for prometheus.
+        set req.http.x-plone-software = "kitkat";
     }
 }
 

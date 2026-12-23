@@ -1,0 +1,1 @@
+The view `captcha-verify` of eea.kitkat gets a 404 (`waf:software:kitkat`), with and without `@@`, anywhere in the site. It does the same as the endpoint `POST @captchaverify`, but without the checks on it: anyone could let Plone call the captcha service. The form of volto-redmine-helpdesk uses the endpoint, which stays open. `^software:kitkat$ -> allow` opens the view again.

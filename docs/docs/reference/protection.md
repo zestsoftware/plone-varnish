@@ -343,6 +343,11 @@ Plone.  "Token" means a token or login cookie is needed (401 without), as
 for the endpoints of Volto's control panels.  Query parameters: none (400),
 unless listed.  A body: JSON, at most 64 KB, unless listed.
 
+These limits are for the endpoints, not for the views of an add-on
+(`/@@my-view`, `/my-view`).  Views are open with both policies, and Plone's
+permissions decide, except two that are blocked by name: `metrics` and
+`captcha-verify`, see {ref}`protection-software`.
+
 | Add-on | Endpoints | Who | Query and body |
 |---|---|---|---|
 | collective.bbcodesnippets (TinyMCE in Classic UI) | `GET @bbcodesnippets_enabled` | token or login cookie | |
@@ -422,6 +427,7 @@ blocked, `/telescope` is not.
 | `drupal` | Drupal | `/drupal` |
 | `joomla` | Joomla | `/joomla` |
 | `prometheus` | Prometheus (collective.prometheus) | `/metrics`, also below `/++api++`; `@@metrics` and `++view++metrics` anywhere; with the policy `strict` also `metrics` below a page (`/news/metrics`). Only these, not what is below them |
+| `kitkat` | The captcha check of eea.kitkat as a view; its endpoint `POST @captchaverify` stays open, see {ref}`protection-addons` | `captcha-verify`, `@@captcha-verify` and `++view++captcha-verify` anywhere. Only these, not what is below them |
 
 Two more names are for the allow list only: `software:webdav` for the 405
 of WebDAV methods, and `software:xmlrpc` for the 415 of XML-RPC (see
