@@ -667,6 +667,9 @@ client c2 {
     txreq -url "/" -hdr "User-Agent: Mozilla/5.0 zgrab/0.x"
     rxresp
     expect resp.status == 403
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (l9scan/2.0.931313e20333e28313e2430313; +https://leakix.net)"
+    rxresp
+    expect resp.status == 403
     txreq -url "/" -hdr "User-Agent: l9explore/1.2.2"
     rxresp
     expect resp.status == 403
