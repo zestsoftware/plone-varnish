@@ -88,6 +88,8 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `b_start` | Input validation: not an integer | | CWE-20 | |
 | `b_start` | HTTP Parameter Pollution (HPP) | `attack-protocol` | CWE-235 | CAPEC-460 |
 | `sort_on` | Input validation (allowlist of characters) | | CWE-20 | |
+| `url-length` | Resource exhaustion: a URL longer than 8192 characters | `attack-protocol` | CWE-770 | |
+| `search-length` | Input validation: search text longer than 120 characters | | CWE-20 | |
 | `sort_on-text` | Input validation, virtual patch: `sort_on` on a text index, also in the JSON of `@querystring-search` | | CWE-20 | |
 | `operator` | Input validation, virtual patch: the operator of an index other than `and` or `or` | | CWE-20 | |
 | `SearchableText` | HTTP Parameter Pollution (HPP), virtual patch: `SearchableText` more than once, or as a list or record | `attack-protocol` | CWE-235 | CAPEC-460 |
@@ -131,7 +133,8 @@ part of Varnish):
   header, a space in a header name, two `Host` headers: a 400.
 - **Header size**: a header over 8 KB (`http_req_hdr_len`), more than 32 KB
   of headers (`http_req_size`) or more than 64 headers (`http_max_hdr`): a
-  400.
+  400.  The request line counts only for `http_req_size`; a URL longer than
+  8192 characters gets a 414 from the rules (`url-length`).
 - **Host** (CWE-644): Traefik routes only the host names of the site, and
   Varnish caches per host.  Plone gets its host from the VirtualHostMonster
   rewrite, not from the request.  Volto builds its links from the `Host`

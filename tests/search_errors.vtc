@@ -82,6 +82,24 @@ client c1 {
     txreq -url "/++api++/@search?SearchableText=bread&sort_on:string=Description&b_size=25" -hdr "Authorization: Bearer x"
     rxresp
     expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on:utf8:ustring=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on:utf-8:ustring=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on:latin1:string=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on:xyz1=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?Subject.operator:utf8:ustring=x" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?SearchableText:utf8:list=a" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
     # Not a text index, or no index (CMFPlone drops it), or not the whole value.
     txreq -url "/++api++/@search?sort_on=sortable_title" -hdr "Authorization: Bearer x"
     rxresp
@@ -753,6 +771,12 @@ client c1 {
     expect resp.status == 400
     # A form in the body, which Zope reads like the query string: urlencoded
     # and multipart, and SearchableText once in each.
+    txreq -req POST -url "/@@search" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SearchableText=a&sort_on:utf8:ustring=Title"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SearchableText=a&Subject.query:record=a&Subject.operator:utf-8:record=x"
+    rxresp
+    expect resp.status == 400
     txreq -req POST -url "/@@search" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SearchableText=a&sort_on=Title"
     rxresp
     expect resp.status == 400
@@ -793,6 +817,12 @@ client c1 {
     rxresp
     expect resp.status == 400
     txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText:list\"\r\n\r\na\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText\"\r\n\r\na\r\n--XyZ\r\nContent-Disposition: form-data; name=\"sort_on:utf8:ustring\"\r\n\r\nTitle\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText:utf8:list\"\r\n\r\na\r\n--XyZ--\r\n"
     rxresp
     expect resp.status == 400
     txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"SearchableText\"\r\n\r\na\r\n--XyZ\r\nContent-Disposition: form-data; name=\"Subject.query:record\"\r\n\r\na\r\n--XyZ\r\nContent-Disposition: form-data; name=\"Subject.operator:record\"\r\n\r\nx\r\n--XyZ--\r\n"
