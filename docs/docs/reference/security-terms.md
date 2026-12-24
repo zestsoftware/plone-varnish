@@ -91,6 +91,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `url-length` | Resource exhaustion: a URL longer than 8192 characters | `attack-protocol` | CWE-770 | |
 | `search-length` | Input validation: search text longer than 500 characters | | CWE-20 | |
 | `sort_on-text` | Input validation, virtual patch: `sort_on` on a text index, also in the JSON of `@querystring-search` | | CWE-20 | |
+| `sort-param` | Input validation, virtual patch: `sort-on`, `sort-order`, `sort-limit`, `sort_order` or `sort_limit` with a converter, a criterion on a sort parameter | | CWE-20 | |
 | `operator` | Input validation, virtual patch: the operator of an index other than `and` or `or` | | CWE-20 | |
 | `SearchableText` | HTTP Parameter Pollution (HPP), virtual patch: `SearchableText` more than once, or as a list or record | `attack-protocol` | CWE-235 | CAPEC-460 |
 | `querystring-query` | Input validation, virtual patch: a query of `@querystring-search` that is no list of criteria | | CWE-20 | |
