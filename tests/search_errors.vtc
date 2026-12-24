@@ -861,4 +861,162 @@ client c1 {
     expect resp.status == 400
 } -run
 
+logexpect l2 -v v1 -g request {
+    expect * * ReqURL {^/\+\+api\+\+/@search\?sort-on=Title$}
+    expect * = VCL_Log {^waf:sort-param$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-20$}
+} -start
+
+client c2 {
+    # sort-param: ZCatalog's other spelling of the sort parameters.
+    txreq -url "/++api++/@search?sort-on=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort-on=sortable_title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?SearchableText=a&sort%2Don=x" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on=sortable_title&sort-order=descending" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on=sortable_title&sort-limit=abc" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort-order:list:int=1" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@search?SearchableText=a&sort-on.x:record=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort%2Don%3Alist=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    # sort_order and sort_limit with a converter or a record.
+    txreq -url "/++api++/@search?sort_on=sortable_title&sort_order:list:int=1" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on=sortable_title&sort_order:list:boolean=1" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on=sortable_title&sort_order.x:records=a" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on=sortable_title&sort_order%3Aint=1" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@querybuilder_html_results?sort_on=sortable_title&sort_order:int=1" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on=sortable_title&sort_limit:int=5" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on=sortable_title&sort_order%2Ex:record=a" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    # A criterion on a sort parameter, in Classic UI's querybuilder views.
+    txreq -url "/@@querybuilder_html_results?query.i:records=portal_type&query.o:records=plone.app.querystring.operation.selection.any&query.v:records:list=Document&query.i:records=sort-on&query.o:records=plone.app.querystring.operation.string.is&query.v:records=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@querybuildernumberofresults?query.i:records=portal_type&query.o:records=plone.app.querystring.operation.selection.any&query.v:records:list=Document&query.i:records=sort_limit&query.o:records=plone.app.querystring.operation.string.is&query.v:records=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/@@querybuilder_html_results?query.i:records=portal_type&query.o:records=plone.app.querystring.operation.selection.any&query.v:records:list=Document&query.i%3Arecords=sort%2Dorder&query.o:records=plone.app.querystring.operation.string.is&query.v:records=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    # sort_limit that is not a number in the REST API.
+    txreq -url "/++api++/@search?sort_on=sortable_title&sort_limit=abc" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@search?sort_on=sortable_title&sort_limit=" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    # In the JSON of @querystring-search, body and GET, also for a visitor.
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},{\"i\":\"sort-on\",\"o\":\"plone.app.querystring.operation.string.is\",\"v\":\"Title\"}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},{\"i\":\"sort_limit\",\"o\":\"plone.app.querystring.operation.string.is\",\"v\":\"Title\"}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},{\"i\":\"sort-limit\",\"o\":\"plone.app.querystring.operation.string.is\",\"v\":\"Title\"}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},{\"i\":\"sort_on\",\"o\":\"plone.app.querystring.operation.string.is\",\"v\":\"Title\"}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},{\"i\":\"sort_order\",\"o\":\"plone.app.querystring.operation.string.is\",\"v\":\"Title\"}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}, { \"i\" : \"sort\\u002don\",\"o\":\"plone.app.querystring.operation.string.is\",\"v\":\"Title\"}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"sort-on\",\"o\":\"plone.app.querystring.operation.string.is\",\"v\":\"Title\"}]}"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%2C%7B%22i%22%3A%22sort-on%22%2C%22o%22%3A%22plone.app.querystring.operation.string.is%22%2C%22v%22%3A%22Title%22%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%2C%20%7B%22i%22%3A%20%22sort_limit%22%2C%22o%22%3A%22plone.app.querystring.operation.string.is%22%2C%22v%22%3A%22x%22%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22sort%2Don%22%7D%5D%7D" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 400
+    # In a form in the body.
+    txreq -req POST -url "/@@search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/x-www-form-urlencoded" -body "SearchableText=a&sort-on=Title"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@querybuilder_html_results" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/x-www-form-urlencoded" -body "sort_on=sortable_title&sort_order%3Aint=1"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@querybuilder_html_results" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/x-www-form-urlencoded" -body "query.i:records=sort-on&query.o:records=x"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"sort-on\"\r\n\r\nTitle\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"sort_order:list\"\r\n\r\na\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@querybuilder_html_results" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"query.i:records\"\r\n\r\nsort_limit\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    # What Plone and Volto send, and names and values that only look alike.
+    txreq -url "/++api++/@search?sort_on=sortable_title&sort_order=descending&sort_limit=100" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=a&sort_on=sortable_title&sort_order=reverse" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?sort_on=sortable_title&sort_order=ascending&sort_order=descending" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?my-sort-on=Title&sort_on_x:list=Title&sort=1" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?SearchableText=sort-on%3Dx" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@querybuilder_html_results?query.i:records=portal_type&query.o:records=plone.app.querystring.operation.selection.any&query.v:records:list=Document&query.i:records=sortable_title&query.o:records=plone.app.querystring.operation.string.is&query.v:records=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@querybuilder_html_results?sort_on=sortable_title&sort_order=descending&query.i:records=portal_type&query.o:records=plone.app.querystring.operation.selection.any&query.v:records:list=Document&query.i:records=Subject&query.o:records=plone.app.querystring.operation.string.is&query.v:records=Title" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?Title=sort-on&sort_on=effective" -hdr "Authorization: Bearer x"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},{\"i\":\"SearchableText\",\"o\":\"plone.app.querystring.operation.string.contains\",\"v\":\"\\\"i\\\":\\\"sort-on\\\"\"}],\"sort_on\":\"sortable_title\",\"sort_order\":\"descending\",\"limit\":10}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]},{\"i\":\"sortable_title\",\"o\":\"plone.app.querystring.operation.string.is\",\"v\":\"a\"}]}"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/@@search?SearchableText=a" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"sort_on\"\r\n\r\nsort-on\r\n--XyZ\r\nContent-Disposition: form-data; name=\"sort_order\"\r\n\r\nreverse\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 200
+} -run
+
 logexpect l1 -wait
+logexpect l2 -wait

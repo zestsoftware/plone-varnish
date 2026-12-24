@@ -403,6 +403,25 @@ sub plone_block_junk {
         call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
+    # The other sort parameters that the catalog fails on.  ZCatalog also
+    # reads sort-on, sort-order and sort-limit, before sort_on and the
+    # others, and CMFPlone filters only sort_on: plone.restapi's @search
+    # passes them on (a CatalogError for an index that can't sort or does
+    # not exist).  sort_order or sort_limit with a converter or a record
+    # (sort_order:list:int=1, sort_order.x:records=a, sort_limit:int=x):
+    # ZCatalog takes only text as an order, and a number as a limit
+    # (@search, @@querybuilder_html_results).  And a criterion on a sort
+    # parameter (query.i:records=sort-on), which plone.app.querystring
+    # passes to the catalog as a record: @@querybuilder_html_results and
+    # @@querybuildernumberofresults.  plone/Products.CMFPlone#4441.
+    # The JSON of @querystring-search: plone_block_junk_json and
+    # plone_block_api_query.
+    if (req.url ~ "[?&]sort(?:(?:-|%2[dD])(?:on|order|limit)(?:[:.=&]|%3[aA]|%2[eE]|$)|_(?:order|limit)(?:[:.]|%3[aA]|%2[eE]))" ||
+        req.url ~ "[?&]query(?:\.|%2[eE])i(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+=sort(?:[-_]|%2[dD])(?:on|order|limit)(?:&|$)") {
+        set req.http.x-plone-waf = "sort-param CWE-20";
+        call plone_waf_log;
+        return (synth(400, "Bad Request"));
+    }
     # The operator of an index (Subject.operator=x, also as a record,
     # Subject.operator:record=x) other than and or or: ZCatalog takes only
     # those (in any case), and raises a ValueError for anything else, also
@@ -678,8 +697,9 @@ sub plone_block_junk_body {
         }
     }
     # The virtual patches of plone_block_junk for sort_on (sort_on-text),
-    # the operator of an index (operator) and SearchableText, in a form in
-    # the body: Zope reads it like the query string (a POST to @@search).
+    # the other sort parameters (sort-param), the operator of an index
+    # (operator) and SearchableText, in a form in the body: Zope reads it
+    # like the query string (a POST to @@search).
     # SearchableText also counts once in the query string (x-plone-text).
     # In multipart, Zope decodes nothing in a name.
     if (req.http.x-plone-waf) {
@@ -687,6 +707,9 @@ sub plone_block_junk_body {
         if (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?sort_on(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?:Title|Description|SearchableText)\r?\n--") == 1 ||
             bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?sort_on(?::[A-Za-z0-9_-]+)*?:(?:tokens|lines)(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?:(?:(?!\r?\n--)[\s\S])*?\s)?(?:Title|Description|SearchableText)\s") == 1) {
             set req.http.x-plone-waf = "sort_on-text CWE-20";
+        } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?sort(?:-(?:on|order|limit)(?=[\x22;\s:.]|$)|_(?:order|limit)[:.])") == 1 ||
+                  bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?query\.i(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\nsort[-_](?:on|order|limit)\r?\n--") == 1) {
+            set req.http.x-plone-waf = "sort-param CWE-20";
         } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?[A-Za-z0-9_]++\.operator(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?!(?i:and|or)\r?\n--)") == 1) {
             set req.http.x-plone-waf = "operator CWE-20";
         } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?SearchableText(?:(?::[A-Za-z0-9_-]+)*?:(?:list|tokens|lines)|\.[^\x22;\s]*?:records?)(?=[\x22;\s]|$)") == 1 ||
@@ -698,6 +721,9 @@ sub plone_block_junk_body {
         if (bodyaccess.rematch_req_body("(?:\A|&)sort_on(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+=(?:Title|Description|SearchableText)(?:&|\z)") == 1 ||
             bodyaccess.rematch_req_body("(?:\A|&)sort_on(?:(?::|%3[aA])[A-Za-z0-9_-]+)*?(?::|%3[aA])(?:tokens|lines)(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+=(?:[^&]*?(?:\+|%20|%09|%0[aAdD]))?(?:Title|Description|SearchableText)(?:\+|%20|%09|%0[aAdD]|&|\z)") == 1) {
             set req.http.x-plone-waf = "sort_on-text CWE-20";
+        } elseif (bodyaccess.rematch_req_body("(?:\A|&)sort(?:(?:-|%2[dD])(?:on|order|limit)(?:[:.=&]|%3[aA]|%2[eE]|\z)|_(?:order|limit)(?:[:.]|%3[aA]|%2[eE]))") == 1 ||
+                  bodyaccess.rematch_req_body("(?:\A|&)query(?:\.|%2[eE])i(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+=sort(?:[-_]|%2[dD])(?:on|order|limit)(?:&|\z)") == 1) {
+            set req.http.x-plone-waf = "sort-param CWE-20";
         } elseif (bodyaccess.rematch_req_body("(?:\A|&)[A-Za-z0-9_]++(?:\.|%2[eE])operator(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+(?:=(?!(?i:and|or)(?:&|\z))|&|\z)") == 1) {
             set req.http.x-plone-waf = "operator CWE-20";
         } elseif (bodyaccess.rematch_req_body("(?:\A|&)SearchableText(?:(?:(?::|%3[aA])[A-Za-z0-9_-]+)*?(?::|%3[aA])(?:list|tokens|lines)(?::|%3[aA]|=|&|\z)|(?:\.|%2[eE])[^&=]*?(?::|%3[aA])records?(?::|%3[aA]|=|&|\z))") == 1 ||
@@ -861,6 +887,9 @@ sub plone_block_junk_json {
     # string a quote is escaped).
     # - sort_on-text: "sort_on" on a text index, also in a list
     #   (["sortable_title", "Title"]).  plone/Products.CMFPlone#4440.
+    # - sort-param: a criterion on a sort parameter ("i": "sort-on",
+    #   "sort_limit"), which the catalog gets as a record, not an index.
+    #   The - may be a JSON escape (\u002d).
     # - querystring-query: a "query" that is no list of criteria ("x", 1,
     #   [1], ["x"], {"a": 1}, [{...}, 1]): a TypeError or ValueError.  Each
     #   item must be an object, read with subroutines: o for a criterion, v
@@ -883,6 +912,8 @@ sub plone_block_junk_json {
     if (!req.http.x-plone-waf && req.http.x-plone-api-keys ~ "^querystring-search") {
         if (bodyaccess.rematch_req_body("[{,]\s*+\x22sort_on\x22\s*+:\s*+(?:\[\s*+(?:(?:\x22(?:[^\x22\\]++|\\.)*+\x22|-?[0-9][0-9.eE+-]*+|true|false|null)\s*+,\s*+)*+)?\x22(?:Title|Description|SearchableText)\x22") == 1) {
             set req.http.x-plone-waf = "sort_on-text CWE-20";
+        } elseif (bodyaccess.rematch_req_body("[{,]\s*+\x22i\x22\s*+:\s*+\x22sort(?:[-_]|\\u002[dD])(?:on|order|limit)\x22") == 1) {
+            set req.http.x-plone-waf = "sort-param CWE-20";
         } elseif (bodyaccess.rematch_req_body("[{,]\s*+\x22query\x22\s*+:(?!\s*+\[\s*+(?:(?&o)(?:,(?&o))*+)?\])(?(DEFINE)(?<v>\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+|\[\s*+(?:(?&v)(?:,(?&v))*+)?\]|\{\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v)(?:,\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v))*+)?\})\s*+)(?<o>\s*+\{\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v)(?:,\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v))*+)?\}\s*+)(?<p>\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v),))") != 0) {
             set req.http.x-plone-waf = "querystring-query CWE-20";
         } elseif (bodyaccess.rematch_req_body("[{,]\s*+\x22query\x22\s*+:\s*+\[(?:(?&o),)*?(?:\s*+\{(?=(?&p)*?\s*+\x22o\x22\s*+:\s*+\x22plone(?:\.|\\u002[eE])app(?:\.|\\u002[eE])querystring(?:\.|\\u002[eE])operation(?:\.|\\u002[eE])(?:selection(?:\.|\\u002[eE])(?:any|all|none|is)|string(?:\.|\\u002[eE])(?:is|isNot|contains)|list(?:\.|\\u002[eE])contains|reference(?:\.|\\u002[eE])is|date(?:\.|\\u002[eE])(?:lessThan|largerThan|before|after)RelativeDate)\x22\s*+(?:,|\}))(?=(?&p)*?\s*+\x22v\x22\s*+:\s*+(?:\{|\[\s*+(?:(?:\x22(?:[^\x22\\]++|\\.)*+\x22|-?[0-9][0-9.eE+-]*+|true|false|null)\s*+,\s*+)*+(?:\[|\{)))|\s*+\{(?=(?&p)*?\s*+\x22o\x22\s*+:\s*+\x22plone(?:\.|\\u002[eE])app(?:\.|\\u002[eE])querystring(?:\.|\\u002[eE])operation(?:\.|\\u002[eE])(?:string(?:\.|\\u002[eE])(?:path|absolutePath))\x22\s*+(?:,|\}))(?=(?&p)*?\s*+\x22v\x22\s*+:\s*+(?:\{\s*+\x22|\[))|\s*+\{(?=(?&p)*?\s*+\x22o\x22\s*+:\s*+\x22plone(?:\.|\\u002[eE])app(?:\.|\\u002[eE])querystring(?:\.|\\u002[eE])operation(?:\.|\\u002[eE])(?:string(?:\.|\\u002[eE])relativePath)\x22\s*+(?:,|\}))(?=(?&p)*?\s*+\x22v\x22\s*+:\s*+(?:\{|\[)))(?(DEFINE)(?<v>\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+|\[\s*+(?:(?&v)(?:,(?&v))*+)?\]|\{\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v)(?:,\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v))*+)?\})\s*+)(?<o>\s*+\{\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v)(?:,\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v))*+)?\}\s*+)(?<p>\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v),))") != 0) {
@@ -1290,7 +1321,7 @@ sub plone_block_api_query {
               # it; elsewhere a server error in Plone (@search).
               (req.http.x-plone-query ~ "&b_size=-" &&
                req.http.x-plone-api !~ " @(vocabularies|sources)$") ||
-              req.http.x-plone-query ~ "&(b_start|limit|path\.depth|expand\.navigation\.depth|expand\.contextnavigation\.(bottom|top)Level)=(?![0-9]{1,9}(&|$))" ||
+              req.http.x-plone-query ~ "&(b_start|limit|sort_limit|path\.depth|expand\.navigation\.depth|expand\.contextnavigation\.(bottom|top)Level)=(?![0-9]{1,9}(&|$))" ||
               req.http.x-plone-query ~ "&sort_order=(?!(ascending|descending|reverse)(&|$))" ||
               req.http.x-plone-query ~ "&(fullobjects|show_inactive|use_site_search_settings|onlyBroken|expand\.contextnavigation\.includeTop)=(?!(true|false|1|0)?(&|$))" ||
               req.http.x-plone-query ~ "&metadata_fields(:list)?=(?![A-Za-z0-9_]+(&|$))" ||
@@ -1315,7 +1346,7 @@ sub plone_block_api_query {
         set req.http.x-plone-waf = "api-batch CWE-770 OAT-015";
     }
     # The virtual patches of plone_block_junk_json for the body of
-    # @querystring-search (sort_on-text, querystring-query,
+    # @querystring-search (sort_on-text, sort-param, querystring-query,
     # querystring-value), in the JSON of its query for GET, which Volto
     # encodes with encodeURIComponent: each quote, bracket, brace, comma,
     # colon and space either encoded or not.  Without the subroutines of the
@@ -1328,6 +1359,8 @@ sub plone_block_api_query {
         req.http.x-plone-query ~ "&query=") {
         if (req.http.x-plone-query ~ "(?:%7[bB]|\{|%2[cC]|,)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22)sort_on(?:%22|\x22)(?:%20|\+|%09|%0[aAdD])*+(?:%3[aA]|:)(?:%20|\+|%09|%0[aAdD])*+(?:(?:%5[bB]|\[)(?:%20|\+|%09|%0[aAdD])*+(?:(?:(?:%22|\x22)(?:[^%\x22\\&]|%(?!22|5[cC])[0-9a-fA-F]{2}|(?:%5[cC]|\\)(?:%[0-9a-fA-F]{2}|[^%&]))*+(?:%22|\x22)|-?[0-9](?:[0-9.eE+-]|%2[bB])*+|true|false|null)(?:%20|\+|%09|%0[aAdD])*+(?:%2[cC]|,)(?:%20|\+|%09|%0[aAdD])*+)*+)?(?:%22|\x22)(?:Title|Description|SearchableText)(?:%22|\x22)") {
             set req.http.x-plone-waf = "sort_on-text CWE-20";
+        } elseif (req.http.x-plone-query ~ "(?:%7[bB]|\{|%2[cC]|,)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22)i(?:%22|\x22)(?:%20|\+|%09|%0[aAdD])*+(?:%3[aA]|:)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22)sort(?:[-_]|%2[dD])(?:on|order|limit)(?:%22|\x22)") {
+            set req.http.x-plone-waf = "sort-param CWE-20";
         } elseif (req.http.x-plone-query ~ "(?:%7[bB]|\{|%2[cC]|,)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22)query(?:%22|\x22)(?:%20|\+|%09|%0[aAdD])*+(?:%3[aA]|:)(?:%20|\+|%09|%0[aAdD])*+(?!(?:%5[bB]|\[)(?:%20|\+|%09|%0[aAdD])*+(?:%7[bB]|\{|%5[dD]|\]))") {
             set req.http.x-plone-waf = "querystring-query CWE-20";
         } elseif (req.http.x-plone-query ~ "(?:%7[bB]|\{|%2[cC]|,)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22)v(?:%22|\x22)(?:%20|\+|%09|%0[aAdD])*+(?:%3[aA]|:)(?:%20|\+|%09|%0[aAdD])*+(?:%7[bB]|\{|(?:%5[bB]|\[)(?:%20|\+|%09|%0[aAdD])*+(?:(?:(?:%22|\x22)(?:[^%\x22\\&]|%(?!22|5[cC])[0-9a-fA-F]{2}|(?:%5[cC]|\\)(?:%[0-9a-fA-F]{2}|[^%&]))*+(?:%22|\x22)|-?[0-9](?:[0-9.eE+-]|%2[bB])*+|true|false|null)(?:%20|\+|%09|%0[aAdD])*+(?:%2[cC]|,)(?:%20|\+|%09|%0[aAdD])*+)*+(?:%5[bB]|\[|%7[bB]|\{))") {

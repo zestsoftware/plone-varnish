@@ -106,7 +106,7 @@ myst:
     Hotfix 20261215).  Plone and Volto never send it.
   - 400 for searches that give a server error in every current Plone
     release, until the fixes upstream are released (virtual patches).
-    Plone and Volto never send them.  The first three also in a form in the
+    Plone and Volto never send them.  The first four also in a form in the
     body (urlencoded or multipart, as a POST to `@@search`), which Zope reads
     like the query string:
     - `waf:sort_on-text`: `sort_on` on a text index, `Title`,
@@ -116,6 +116,18 @@ myst:
       `@querystring-search` (`"sort_on": "Title"`, also in a list).
       Other names that are no index, such as `title`, are dropped by Plone.
       Fixed in [plone/Products.CMFPlone#4440](https://github.com/plone/Products.CMFPlone/issues/4440).
+    - `waf:sort-param`: the other sort parameters the catalog fails on, in
+      the query string of any URL.  ZCatalog's other spelling `sort-on`,
+      `sort-order` and `sort-limit`, which the catalog reads before
+      `sort_on` (`@search` passes it on; a `CatalogError` for any name that
+      can't sort).  `sort_order` or `sort_limit` with a converter or a record
+      (`sort_order:list:int=1`, `sort_order.x:records=a`): the catalog takes
+      only text as an order.  And a criterion on a sort parameter
+      (`query.i:records=sort-on` for `@@querybuilder_html_results`, and
+      `"i": "sort-on"`, `"sort_limit"` and the like in the JSON of
+      `@querystring-search`).  Fixed in part in
+      [plone/Products.CMFPlone#4441](https://github.com/plone/Products.CMFPlone/pull/4441),
+      see [#127](https://github.com/zestsoftware/plone-varnish/issues/127).
     - `waf:operator`: `<index>.operator` (also `:record`) with a value other
       than `and` or `or`, a `ValueError` in the catalog.
       Fixed in [plone/plone.restapi#2116](https://github.com/plone/plone.restapi/issues/2116).
@@ -238,7 +250,7 @@ myst:
     `@groups` take any name, as Volto puts the typed text in the URL without encoding
     it, so `tom & jerry` turns `jerry` into a name; an encoded letter, digit
     or `_.:-` in a name is blocked everywhere), and none on a POST, PUT, PATCH or DELETE; integers for
-    `b_size`, `b_start`, `limit` and depths, only `block_id` for `@form-data`
+    `b_size`, `b_start`, `limit`, `sort_limit` and depths, only `block_id` for `@form-data`
     and `@form-data-export`, only `publicUrl` for `GET @login-authomatic`,
     once, only `expand.inherit.behaviors` for `@inherit`,
     once (plone.restapi gives a server error on a list), with names of
