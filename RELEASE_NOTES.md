@@ -16,6 +16,41 @@ A pre-release, such as `2.0.0b1`, is only published under its own version,
 to try on a test server: `:2` and `:2.0` follow with the final release.
 
 
+## 2.1.1, 2026-12-24
+
+**Summary:** fewer errors from scanners in your logs and error tracker.
+Searches that make every current Plone release fail with a server error are
+stopped by Varnish. This doesn't make your site safer: these searches give
+an error, nothing more.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:2.1.1`, also `:2.1` and `:2`
+
+### Before you update
+
+- **Nothing to do.** Plone and Volto never send these searches, so visitors
+  and editors notice no difference.
+
+### New
+
+- **Searches that Plone can't handle get "Bad Request" from Varnish,** until
+  Plone itself is fixed. Before, they reached Plone and showed up as a
+  server error. This covers sorting on a text field such as the title,
+  sort settings that Plone doesn't read, a search term sent more than once,
+  and listing queries that Plone can't read. This applies to the search
+  page, the REST API and the listings of Volto and Classic UI.
+- **Very long addresses get "URI Too Long",** as in Apache and nginx. A
+  search text longer than 500 characters gets "Bad Request". Before, a very
+  long search text could make Varnish itself fail.
+- **`:latest` is the newest release.** It used to be an old build from
+  before 1.1.0. It also moves to the next major version, so keep your site
+  on `:2` or on a fixed release.
+
+Details: [#121](https://github.com/zestsoftware/plone-varnish/issues/121),
+[#123](https://github.com/zestsoftware/plone-varnish/issues/123),
+[#125](https://github.com/zestsoftware/plone-varnish/issues/125),
+[#127](https://github.com/zestsoftware/plone-varnish/issues/127).
+
+
 ## 2.1.0, 2026-12-23
 
 **Summary:** REST API endpoints that your site or an add-on adds now work
