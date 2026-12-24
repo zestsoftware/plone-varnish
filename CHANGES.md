@@ -7,6 +7,19 @@ are news fragments in `news/`, see
 
 <!-- towncrier release notes start -->
 
+## 2.1.1 (2026-12-24)
+
+### Added
+
+- The newest final release is also published as `:latest`, at a release and after the nightly rebuild. That tag was a build of `main` from before 1.1.0. It moves to a new major version too, so keep a site on `:2` or a pinned release. ([#121](https://github.com/zestsoftware/plone-varnish/issues/121))
+- Searches that give a server error in every current Plone release get a 400 from Varnish, until the fixes upstream are released (virtual patches): `sort_on` on a text index (`Title`, `Description`, `SearchableText`; `waf:sort_on-text`), an `<index>.operator` other than `and` or `or` (`waf:operator`), and `SearchableText` more than once or as a list or record (`waf:SearchableText`), in the query string and in a form in the body; and in `@querystring-search` a `query` that is no list of criteria (`waf:querystring-query`) or a criterion value that its operation can't use (`waf:querystring-value`). Plone and Volto never send them. ([#123](https://github.com/zestsoftware/plone-varnish/issues/123))
+- More sort parameters that give a server error in Plone get a 400 from Varnish (`waf:sort-param`, a virtual patch): ZCatalog's other spelling `sort-on`, `sort-order` and `sort-limit`, which `@search` passes to the catalog and the catalog reads before `sort_on`; `sort_order` or `sort_limit` with a converter or a record (`sort_order:list:int=1`); and a criterion on a sort parameter (`"i": "sort-on"` in `@querystring-search`, `query.i:records=sort-on` in Classic UI's querybuilder views). In the query string, in a form in the body and in the JSON of `@querystring-search`. A `sort_limit` that is not a number gets a 400 in the REST API (`waf:api-query`). Plone and Volto never send them. ([#127](https://github.com/zestsoftware/plone-varnish/issues/127))
+
+### Fixed
+
+- A long search text no longer makes the VCL fail. A URL longer than 8192 characters gets a 414 (`waf:url-length`), as in Apache and nginx; before, from about 6000 characters of search text, the copies of the query string ran out of `workspace_client` (a 500) or a regular expression reached `pcre2_match_limit` (a 503). Search text longer than 500 characters gets a 400 (`waf:search-length`), in the query string and in `@querystring-search`. The virtual patches of issue 123 also no longer reach `pcre2_match_limit` for a long query of GET, and the converters in their names may have a digit or `-` (`sort_on:utf8:ustring=Title`), as Zope reads them. ([#125](https://github.com/zestsoftware/plone-varnish/issues/125))
+
+
 ## 2.1.0 (2026-12-23)
 
 ### Added
