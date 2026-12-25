@@ -648,6 +648,63 @@ client c1 {
     txreq -url "/@@search?SearchableText=|id"
     rxresp
     expect resp.status == 200
+    # Event handlers and alert without a call, and searches for them.
+    txreq -url "/x?region=london&note=alert+document.domain"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?mode=online&q=prompt+(beta)"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=%22onmouseover=%22alert(document.domain)"
+    rxresp
+    expect resp.status == 200
+    # union and select with a tab between them, without a value after them.
+    txreq -url "/x?title=European+Union+select+committee"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=union%09select%09members"
+    rxresp
+    expect resp.status == 200
+    # Names like the system files of /etc, and a search for them.
+    txreq -url "/x?came_from=/projects/etc/hostsfile"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?path=/etcetera/shadow"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=/etc/shadow"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/about/etc/hosts-list"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/etc/shadows"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/etcetera/shadow"
+    rxresp
+    expect resp.status == 200
+    # Paths with alert or prompt without a handler or document.domain, and
+    # with a semicolon before a longer word than a command.
+    txreq -url "/news/london-alert(s)"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/docs/javascript-prompt(document-domain)"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/a;identity"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/%3Bcatalog"
+    rxresp
+    expect resp.status == 200
+    # sslmgr deeper in the site or as part of a longer name.
+    txreq -url "/sslmgr-notes"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/docs/sslmgr"
+    rxresp
+    expect resp.status == 200
 } -run
 
 # One or more of each kind of junk.
@@ -1226,6 +1283,15 @@ client c2 {
     txreq -url "/sslvpn/Login/Login"
     rxresp
     expect resp.status == 404
+    txreq -url "/sslmgr"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/SSLMGR/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/sslmgr?scep-profile-name=x"
+    rxresp
+    expect resp.status == 404
     txreq -url "/gitlab/api/v4/application/settings"
     rxresp
     expect resp.status == 404
@@ -1330,6 +1396,33 @@ client c2 {
     rxresp
     expect resp.status == 400
     txreq -url "/x?a=b&u=file:///etc/hosts"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?fileName=/etc/shadow"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?f=%2Fetc%2Fhosts"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?f=%252Fetc%252Fgroup"
+    rxresp
+    expect resp.status == 400
+
+    # XSS without a tag, and union select with a tab or an encoded comment,
+    # in other parameters.
+    txreq -url "/?xmlcontrol=body%20onload=alert(document.domain)"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?cat=x&bhl4n%2522%253e%253cScRiPt%253ealert%2528'document_domain'%2529%253c%252fScRiPt%253eiyehb=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?filter_keyword=pihil%22onmouseover=%22alert(document.domain)%22style=%22position:absolute&option=x&view=x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?id`%3D520)%2f**%2funion%2f**%2fselect%2f**%2f1%2C2%2C3%2C4%2C5"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?q=%27)%09UNION%09SELECT%09*%09FROM%09(SELECT%09null)%09AS%09a1"
     rxresp
     expect resp.status == 400
 
@@ -1439,6 +1532,32 @@ client c2 {
     rxresp
     expect resp.status == 400
     txreq -url "/x'OR(EXP(~(SELECT*FROM(SELECT(SLEEP(8)))a)))OR'/"
+    rxresp
+    expect resp.status == 400
+
+    # System files of /etc, XSS and shell commands in the path.
+    txreq -url "/x/etc/hosts?a=1"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/etc/shadow"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x/etc/hosts/"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x/help'onmouseover=alert(document.domain)/'/beta/license"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x/onerror%3Dprompt%281%29"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x/%3Bcurl%20x.oast.pro"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x/page;cat/x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x/%24%28id%20x"
     rxresp
     expect resp.status == 400
 
