@@ -9,6 +9,18 @@ myst:
 
 # `plone/protection.vcl`
 
+A site includes only `plone/protection.vcl`.  It has the allow list and the
+log, and includes the rules from `plone/waf/`:
+
+| File | Subroutines |
+|---|---|
+| `junk.vcl` | `plone_block_junk` |
+| `path.vcl` | `plone_detect_software`, `plone_block_junk_system`, `plone_block_junk_path` |
+| `api.vcl` | `plone_block_api`, `plone_block_api_anonymous`, `plone_block_api_query`, `plone_block_api_body` |
+| `query.vcl` | `plone_block_junk_query` |
+| `body.vcl` | `plone_block_junk_multipart`, `plone_block_junk_body`, `plone_block_junk_json_parse`, `plone_block_junk_json` |
+| `ratelimit.vcl` | `plone_ratelimit`, `plone_ratelimit_log` |
+
 - `plone_block_junk`: answers scanners and junk without the backend.  It looks
   at the path, and in the query string at `b_start` and `sort_on`, which Plone
   itself parses, and at the syntax of attacks.

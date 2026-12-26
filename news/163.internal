@@ -1,0 +1,1 @@
+`plone/protection.vcl` is split into files per part of the request in `plone/waf/`, which it includes: `junk.vcl`, `path.vcl`, `api.vcl`, `query.vcl`, `body.vcl` and `ratelimit.vcl`. The rules and their comments are unchanged, and a site still includes only `plone/protection.vcl`.
