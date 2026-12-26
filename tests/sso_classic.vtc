@@ -94,7 +94,7 @@ client c1 {
     txreq -url "/news/acl_users/oidc/login"
     rxresp
     expect resp.status == 404
-    txreq -url "/acl_users/oidc/./callback"
+    txreq -url "/acl_users/oidc//callback"
     rxresp
     expect resp.status == 404
     txreq -url "/acl_users/oidc/Callback"

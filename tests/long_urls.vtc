@@ -161,7 +161,7 @@ client c3 {
     expect resp.status == 400
     txreq -url "/metrics${string,repeat,3500,/.}"
     rxresp
-    expect resp.status == 404
+    expect resp.status == 400
     txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "form.save:action=metrics${string,repeat,3500,/.}"
     rxresp
     expect resp.status == 400

@@ -26,8 +26,10 @@ myst:
     `SearchableText` of `@querystring-search` (its body, and the query of
     GET, with `"i"` before `"v"` as Volto sends it).  Characters, not bytes:
     a UTF-8 character or JSON escape counts as one.
-  - 400: invalid UTF-8 (a server error in Zope), path traversal (also
-    encoded twice, `%252e%252e%252f` or `%252e%252e/`), SQL injection after
+  - 400: invalid UTF-8 (a server error in Zope), a dot segment in the path
+    (`/./` or `/../`, also as `%2e`, and also after an allowed path or
+    software: Zope resolves it, browsers never send one), path traversal
+    (also encoded twice, `%252e%252e%252f` or `%252e%252e/`), SQL injection after
     an apostrophe in the path (`'%20union%20select%201`, `'OR(SLEEP(8))`),
     characters that are never in a Plone path (quotes, `<>`, backslash, `{}`,
     `|`, `==`, `&&`: JavaScript and escaped JSON cut out of bundles and Volto

@@ -122,7 +122,7 @@ logexpect l1 -v v1 -g request {
     expect 0 = VCL_Log {^waf-oat:OAT-014$}
     expect 0 = VCL_Log {^waf-client:127\.0\.0\.1$}
     expect * * ReqURL {^/a/\.\./b$}
-    expect * = VCL_Log {^waf:characters$}
+    expect * = VCL_Log {^waf:dot-segment$}
     expect 0 = VCL_Log {^waf-attack:attack-lfi$}
     expect 0 = VCL_Log {^waf-cwe:CWE-22$}
     expect 0 = VCL_Log {^waf-capec:CAPEC-126$}

@@ -51,6 +51,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `api-namespace` | Interpretation conflict: a name after `++api++`, which plone.rest ignores | `attack-protocol` | CWE-436 | |
 | `xmlrpc` | Attack surface reduction: XML-RPC | `attack-protocol` | CWE-749 | OAT-007 Credential Cracking |
 | `utf-8` | Protocol enforcement: UTF-8 encoding abuse | `attack-protocol` | CWE-176 | |
+| `dot-segment` | Path traversal: a `.` or `..` segment in the path, also encoded | `attack-lfi` | CWE-22 | CAPEC-126 |
 | `encoded` | Protocol enforcement: URL encoding abuse | `attack-protocol` | CWE-177 | |
 | `characters` | Path traversal in the path, also double encoded | `attack-lfi` | CWE-22 | CAPEC-126 |
 | `characters` | SQL injection in the path | `attack-sqli` | CWE-89 | CAPEC-66 |

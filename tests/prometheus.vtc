@@ -60,28 +60,32 @@ client c1 {
     rxresp
     expect resp.status == 404
 
-    # A / or /. that Zope drops.
+    # A / that Zope drops.
     txreq -url "//metrics"
-    rxresp
-    expect resp.status == 404
-    txreq -url "/./metrics"
     rxresp
     expect resp.status == 404
     txreq -url "/metrics//"
     rxresp
     expect resp.status == 404
+    txreq -url "/++api++//metrics"
+    rxresp
+    expect resp.status == 404
+    # A /. that Zope drops: the 400 of dot-segment.
+    txreq -url "/./metrics"
+    rxresp
+    expect resp.status == 400
     txreq -url "/metrics/."
     rxresp
-    expect resp.status == 404
+    expect resp.status == 400
     txreq -url "/metrics/%2E/"
     rxresp
-    expect resp.status == 404
+    expect resp.status == 400
     txreq -url "/++api++/./metrics"
     rxresp
-    expect resp.status == 404
+    expect resp.status == 400
     txreq -url "/@@metrics/."
     rxresp
-    expect resp.status == 404
+    expect resp.status == 400
     # A parameter that names what Zope publishes.
     txreq -url "/?metrics:method=1"
     rxresp
@@ -252,10 +256,10 @@ client c4 {
     txreq -url "/a/b/metrics?x=1"
     rxresp
     expect resp.status == 404
-    txreq -url "/news/metrics/."
+    txreq -url "/news/metrics//"
     rxresp
     expect resp.status == 404
-    txreq -url "/news/./metrics"
+    txreq -url "/news//metrics"
     rxresp
     expect resp.status == 404
     txreq -url "/++api++/news/metrics"
