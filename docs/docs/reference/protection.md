@@ -57,16 +57,23 @@ myst:
   - 404 anywhere: segments starting with a dot, also encoded as `%2e` (except
     `/.well-known/`),
     extensions that are never Plone content (`.php`, `.yml`, `.env`, `.log`,
-    `.tfstate`, `.pem`, `.axd`, backups, ...), `node_modules`, `phpinfo`,
-    secrets such as `id_rsa`, Postman collections, the cloud metadata address
+    `.conf`, `.tfstate`, `.pem`, `.axd`, backups, ...), copies of such files
+    (`index.php.txt`, `database.sql.gz`) and rotated logs (`mail.log.1`),
+    `node_modules`, `phpinfo`, secrets such as `id_rsa`, `htpasswd`,
+    `web.config`, `kubeconfig`, key files (`production.key`), SQLite
+    databases (`db.sqlite`) and Django settings (`settings/production.py`),
+    Postman collections, the cloud metadata address
     `169.254.169.254` (SSRF probes), and "links" that crawlers cut out of CSS, SVG
     and fonts (SVG path data, glyph names, comma lists), and a segment that
     is only `*` or `%2A`, which Zope replaces with the first part of the host
     name.
-  - 404 only in the root: archives, `package.json` and other build files,
-    `Makefile` and friends, `*.config.js`, the runtime configuration of
-    JavaScript apps (`env.js`, `config.js`, `aws-exports.js`), credential
-    files (`auth.json`, `client_secrets.json`, `env.txt`), and paths of
+  - 404 only in the root: archives and compressed files (but the sitemaps,
+    `sitemap.xml.gz`), shell scripts, `package.json` and other build files,
+    `Makefile` and friends, `*.config.js`, source maps, the runtime
+    configuration of JavaScript apps (`env.js`, `config.js`, `settings.js`,
+    `aws-exports.js`), credential files (`auth.json`, `client_secrets.json`,
+    `env.txt`, `serviceAccountKey.json`, `GoogleService-Info.plist`), code
+    and configuration below `/config/`, and paths of
     software that is not known (`/evox/`, `/odinhttpcall…`).  Deeper in the
     site such files may be uploads by editors.
   - 404 for other software that scanners look for: its login pages, admin
@@ -512,13 +519,15 @@ answers these paths with a 404, logged as
 `waf:software:<name>`.  A site that runs that software next to Plone, behind
 this Varnish, allows it with `^software:<name>$ -> allow` (see
 {doc}`/how-to-guides/false-positives`).  Paths are in the root of the site,
-except those of WordPress, which are blocked anywhere.  A path is blocked
+except those of WordPress, which are blocked anywhere.  Parameters in the
+query string count on any path.  A path is blocked
 with all below it.  One that ends in `/` needs that `/`: `/telescope/` is
 blocked, `/telescope` is not.
 
 | Name | Software | Paths |
 |---|---|---|
-| `wordpress` | WordPress | `wp-admin`, `wp-content`, `wp-includes`, `wp-login`, `wp-json` and `xmlrpc`, also with `.php`, anywhere; `/wordpress`, `/wp` |
+| `wordpress` | WordPress | `wp-admin`, `wp-content`, `wp-includes`, `wp-login`, `wp-json` and `xmlrpc`, also with `.php`, and `wp-config` (also with an extension), anywhere; `/wordpress`, `/wp`; the parameters `rest_route`, `postie` and `em_ajax` |
+| `roundcube` | Roundcube | `/roundcube`, `/webmail/installer`; the parameter `_task` |
 | `tomcat` | Apache Tomcat, JBoss | `/manager/html`, `/jmx-console` |
 | `nacos` | Nacos | `/nacos` |
 | `druid` | Druid | `/druid/submitLogin`, `/druid/index.html`, `/druid/indexer/` |
@@ -527,22 +536,28 @@ blocked, `/telescope` is not.
 | `struts` | Apache Struts | `/index.action`, `/index.do`, `/login.action`, `/login.do` |
 | `router` | Routers | `/goform/`, `/boaform/`, `/gponform/`, `/webui/` |
 | `exchange` | Microsoft Exchange | `/owa`, `/autodiscover` |
-| `vpn` | SSL VPN: GlobalProtect, Cisco, Fortinet, Pulse Secure, Citrix NetScaler | `/global-protect/login.esp`, `/global-protect/prelogin.esp`, `/global-protect/portal/`, `/+CSCOE+/`, `/remote/login`, `/dana-na`, `/vpn/index.html`, `/sslvpn/login.html` |
+| `vpn` | SSL VPN: GlobalProtect, Cisco, Fortinet, Pulse Secure, Citrix NetScaler | `/global-protect/login.esp`, `/global-protect/prelogin.esp`, `/global-protect/portal/`, `/+CSCOE+/`, `/+CSCOT+/`, `/remote/login`, `/dana-na`, `/vpn/index.html`, `/vpns/`, `/sslvpn/login.html` |
 | `umbraco` | Umbraco | `/umbraco` |
 | `sitecore` | Sitecore | `/sitecore` |
 | `docker` | Docker API, container registries | `/containers/json`, `/images/json`, `/v2/_catalog` |
-| `elasticsearch` | Elasticsearch, CouchDB | `/_search`, `/_cat`, `/_all_dbs` |
+| `elasticsearch` | Elasticsearch, CouchDB | `/_search`, `/_cat`, `/_all_dbs`, `/_cluster`, `/_snapshot`, `/_nodes`, `/_node`, `/_config`, `/_users` |
 | `pprof` | Go's pprof | `/debug/pprof` |
-| `jenkins` | Jenkins, Hudson | `/jenkins`; `/hudson/` with `script`, `scriptText`, `credentials`, `api`, `asynchPeople`, `systemInfo`, `computer`, `configure`, `job`, `jobs` or `view/all` |
+| `jenkins` | Jenkins, Hudson | `/jenkins`; `/hudson/` with `script`, `scriptText`, `credentials`, `api`, `asynchPeople`, `systemInfo`, `computer`, `configure`, `job`, `jobs` or `view/all`; `/systemInfo`, `/computer/(…)/systemInfo` |
 | `sharepoint` | SharePoint, FrontPage | `/_vti_…` (`/_vti_bin`, `/_vti_pvt`), `/_layouts` |
 | `grafana` | Grafana | `/grafana` |
 | `phpmyadmin` | phpMyAdmin | `/phpmyadmin`, `/mysql`, `/dbadmin` |
 | `adminer` | Adminer | `/adminer` |
 | `atlassian` | Atlassian (Jira, Confluence) | `/rest/applinks/` |
 | `apache` | Apache HTTP Server | `/server-status`, `/server-info` |
-| `laravel` | Laravel Telescope | `/telescope/` |
+| `laravel` | Laravel Telescope, Laravel Debugbar | `/telescope/`, `/_debugbar` |
+| `symfony` | Symfony profiler | `/_profiler` |
+| `jolokia` | Jolokia | `/jolokia` |
+| `sidekiq` | Sidekiq | `/sidekiq` |
+| `rails` | Ruby on Rails | `/rails/info` |
+| `consul` | Consul | `/v1/kv`, `/v1/agent`, `/v1/catalog`, `/v1/acl` |
+| `minio` | MinIO, S3 | `/minio/`; the parameter `list-type=2` |
 | `vmware` | VMware vSphere | `/sdk/`; a POST to `/sdk` (a site may have a page `/sdk`) |
-| `spring` | Spring Boot Actuator | `/actuator` |
+| `spring` | Spring Boot Actuator | `/actuator`, `/heapdump` |
 | `solr` | Apache Solr | `/solr` |
 | `geoserver` | GeoServer | `/geoserver` |
 | `sap` | SAP NetWeaver | `/developmentserver` |

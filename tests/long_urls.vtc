@@ -271,6 +271,32 @@ client c4 {
 # a repeat that backtracks reaches the JIT stack or pcre2_match_limit
 # (a 503 without a waf: line).
 client c5 {
+    # Copies of server side files, root credentials, code below /config/ and
+    # parameters of other software, at 8 kB.
+    txreq -url "/x${string,repeat,1636,.php.}/y"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/${string,repeat,2726,aws}.jso"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/config/${string,repeat,1363,.json;}/y"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/config/${string,repeat,1636,.php;x}/y"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/settings/${string,repeat,8170,x}/"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/${string,repeat,2725,a.}gz"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/?${string,repeat,8180,&}x"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/?${string,repeat,4090,a&}"
+    rxresp
+    expect resp.status < 500
     # A quote and spaces before or/and (query-attack).
     txreq -url "/x?q=%27${string,repeat,1016,+}"
     rxresp
