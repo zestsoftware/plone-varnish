@@ -135,6 +135,32 @@ client c2 {
     expect resp.status == 200
 } -run
 
+# A Content-Type with a byte above 7F: Zope strips A0 and 85 from the type, as
+# Python does, and reads the form that the rules would skip (body-type).
+client c18 {
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded\xa0" -body "plone_utils/deleteObjectsByPaths:method=1&paths:list=/Plone"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/" -hdr "Content-Type: \x85application/x-www-form-urlencoded" -body "plone_utils/deleteObjectsByPaths:method=1&paths:list=/Plone"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data\xa0; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"plone_utils/deleteObjectsByPaths:method\"\r\n\r\n1\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/@@querybuilder_html_results" -hdr "Content-Type: application/x-www-form-urlencoded\xa0" -body "query.i:records=allowedRolesAndUsers_range&query.o:records=plone.app.querystring.operation.string.is&query.v:records=min"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/@@search" -hdr "Content-Type: application/x-www-form-urlencoded\xa0" -body "SearchableText=a&sort_on=Title"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/login" -hdr "Content-Type: application/x-www-form-urlencoded\xa0" -body "__ac_name=admin&__ac_password=x"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/++api++/@login" -hdr "Content-Type: application/json\xa0" -body "{\"login\": \"admin\", \"password\": \"x\"}"
+    rxresp
+    expect resp.status == 415
+} -run
+
 # A charset that hides the names of the fields.
 client c3 {
     txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded; charset=utf-7" -body "plone+AF8-utils/deleteObjectsByPaths+ADo-method=1"

@@ -71,6 +71,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `query-catalog`, `body-catalog` | Authorization bypass: the security filter of the catalog in a query, also in the JSON of the REST API | | CWE-639 | |
 | `query-encoded`, `body-encoded` | Protocol enforcement: URL encoding abuse in a value, and JSON escapes in the query string and in JSON | `attack-protocol` | CWE-177 | |
 | `body-charset` | Protocol enforcement: the charset of a form, JSON in UTF-16 or UTF-32 | `attack-protocol` | CWE-172 | |
+| `body-type` | Protocol enforcement: a `Content-Type` with a byte above `7F` | `attack-protocol` | CWE-172 | |
 | `body-size` | A form or JSON body too big to read | `attack-protocol` | CWE-770 | |
 | `body-multipart` | Protocol enforcement: a multipart form without a boundary or a body, or with other text right around a boundary | `attack-protocol` | CWE-20 | |
 | `body-multipart-header` | Protocol enforcement: the headers of a part of a multipart form | `attack-protocol` | CWE-20 | |
