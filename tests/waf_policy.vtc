@@ -135,10 +135,10 @@ client c1 {
     txreq -url "/++api++x/@my-service"
     rxresp
     expect resp.status == 404
-    # Up a level hides an endpoint (@x/../@system is @system).
+    # Up a level hides an endpoint (@x/../@system is @system): a dot segment.
     txreq -url "/allowed/x/../../++api++/@my-service/../@system" -hdr "Authorization: Bearer x"
     rxresp
-    expect resp.status == 404
+    expect resp.status == 400
     # A line in the allow list limits an endpoint of the site.
     txreq -req DELETE -url "/++api++/@my-methods" -hdr "Authorization: Bearer x"
     rxresp

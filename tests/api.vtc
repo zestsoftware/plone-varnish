@@ -84,14 +84,14 @@ client c1 {
     txreq -url "/++api++/@unknown/@search"
     rxresp
     expect resp.status == 404
-    # Up a level: blocked by the path rules, and by this rule where the path
-    # is in the allow list (Zope makes @search/../@system @system).
+    # Up a level (Zope makes @search/../@system @system): a dot segment, also
+    # where the path is in the allow list.
     txreq -url "/++api++/@search/../@system"
     rxresp
     expect resp.status == 400
     txreq -url "/allowed/x/../../++api++/@search/../@system" -hdr "Authorization: Bearer x"
     rxresp
-    expect resp.status == 404
+    expect resp.status == 400
 
     # Methods per endpoint: a 405.
     txreq -req PUT -url "/++api++/page" -hdr "Authorization: Bearer x"

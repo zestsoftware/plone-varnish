@@ -33,7 +33,8 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
     sub vcl_deliver { call plone_deliver; }
 } -start
 
-# @login/ and @login/. are @login for Zope.
+# @login/ and //@login are @login for Zope.  (@login/. gets the 400 of
+# dot-segment.)
 client c1 {
     loop 5 {
         txreq -req POST -url "/++api++/@login/" -hdr "X-Forwarded-For: 192.0.2.41" -hdr "Content-Type: application/json" -body "{\"login\": \"x\", \"password\": \"y\"}"
@@ -41,7 +42,7 @@ client c1 {
         expect resp.status == 401
     }
     loop 5 {
-        txreq -req POST -url "/++api++/@login/." -hdr "X-Forwarded-For: 192.0.2.41" -hdr "Content-Type: application/json" -body "{\"login\": \"x\", \"password\": \"y\"}"
+        txreq -req POST -url "/++api++//@login" -hdr "X-Forwarded-For: 192.0.2.41" -hdr "Content-Type: application/json" -body "{\"login\": \"x\", \"password\": \"y\"}"
         rxresp
         expect resp.status == 401
     }

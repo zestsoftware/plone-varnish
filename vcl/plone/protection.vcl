@@ -344,6 +344,17 @@ sub plone_block_junk {
         return (synth(400, "Bad Request"));
     }
 
+    # Path traversal (CWE-22): a dot segment, . or .. (also %2e, and after
+    # %2f, which the WSGI server decodes to /).  Zope resolves them itself
+    # (BaseRequest.traverse): /umbraco/../portal_catalog/manage_main is
+    # /portal_catalog/manage_main, behind the allow list of /umbraco.
+    # Browsers and HTTP libraries remove dot segments before they send a URL.
+    if (req.http.x-plone-path ~ "(?i)(?:/|%2f)(?:\.|%2e){1,2}(?:/|%2f|$)") {
+        set req.http.x-plone-waf = "dot-segment attack-lfi CWE-22 CAPEC-126";
+        call plone_waf_log;
+        return (synth(400, "Bad Request"));
+    }
+
     # The path rules, unless an exclusion for a false positive applies: the
     # other software that the path belongs to is in the allow list, and is
     # then behind this Varnish too, where the names of Plone mean something
@@ -1189,12 +1200,7 @@ sub plone_block_api {
         call plone_waf_log;
         return (synth(403, "Forbidden"));
     }
-    if (req.http.x-plone-path ~ "(?i)/(\.|%2e){2}(/|$)") {
-        # Zope removes /x/.. from the path: @search/../@system is @system.
-        # Blocked by the path rules (characters), unless the path is in the
-        # allow list.
-        set req.http.x-plone-api = "..";
-    } elseif (req.http.x-plone-path ~ "/(@|%40)(?!@|%40)") {
+    if (req.http.x-plone-path ~ "/(@|%40)(?!@|%40)") {
         set req.http.x-plone-api = regsub(req.http.x-plone-path,
             "^.*?/(?:@|%40)(?!@|%40)([^/]*).*$", "@\1");
     } elseif (req.http.x-plone-path ~ "/(\+|%2[bB]){2}api(\+|%2[bB]){2}(/|$)" &&
@@ -1295,8 +1301,7 @@ sub plone_block_api {
     # DELETE), @redirects-import (POST of a CSV file) and
     # @redirects-statistics of eea.api.redirector.
     if (req.http.x-plone-api !~ "^(content|@(actions|addons|aliases|banner|bbcodesnippets_enabled|blocks-schema|blocktypes|bookmark|bookmarks|breadcrumbs|captchakey|captchaverify|comments|connector-data|content-rules|contextnavigation|controlpanels|copy|database|dropdown-menu|eea\.versions|email-notification|form-data|form-data-clear|form-data-export|genai-settings|geodata|geolocation|glossary_terms|groups|hcaptcha|header-settings|history|image-alt|image-editor-settings|image-metadata|image-metadata-regenerate|inherit|linkintegrity|lock|login|login-authomatic|login-oidc|login-renew|logout|logout-oidc|move|navigation|navroot|plotly_settings|querystring|querystring-search|redirects|redirects-import|redirects-statistics|relations|remove-background|roles|search|secondary-menu|sharing|site|social-links|sources|subfooter|submit-form|system|taxonomy|taxonomySchema|tooltip_terms|transactions|translation-locator|translations|types|upgrade|users|userschema|validate-email-address|visualization|vocabularies|workflow|workflow\.progress|workingcopy|zotero))$") {
-        # With the policy basic, Plone answers it.  Not "..", which hides an
-        # endpoint.
+        # With the policy basic, Plone answers it.
         if (req.http.x-plone-api ~ "^@" &&
             var.global_get("plone_waf_policy") ~ "(?i)^(basic)?$") {
             unset req.http.x-plone-api;
@@ -1594,7 +1599,7 @@ sub plone_block_api_body {
     if (req.http.x-plone-api ~ "^POST @login$") {
         set req.http.x-plone-api-keys = "login";
     } elseif (req.http.x-plone-api ~ "^POST @users$" &&
-              req.http.x-plone-path ~ "(?i)/reset-password(/(\.|%2e)?)*$") {
+              req.http.x-plone-path ~ "(?i)/reset-password/*+$") {
         set req.http.x-plone-api-keys = "reset-password";
     } elseif (req.http.x-plone-api ~ "^POST @email-notification$") {
         set req.http.x-plone-api-keys = "email-notification";
@@ -2030,9 +2035,10 @@ sub plone_block_junk_path {
     #
     #     ^addon:prometheus$ -> allow
     #
-    # Only the view itself, not what is below it; a /. or / at the end is
-    # nothing to Zope.  In a parameter (/?metrics:method=1) they are blocked in
-    # plone_block_junk_query and plone_block_junk_body.
+    # Only the view itself, not what is below it; a / at the end is nothing
+    # to Zope (a /. gets the 400 of dot-segment).  In a parameter
+    # (/?metrics:method=1) they are blocked in plone_block_junk_query and
+    # plone_block_junk_body.
     #
     # - prometheus: metrics of collective.prometheus.  The objects the database
     #   loaded in the last 15 seconds tell which URLs cost the most.
@@ -2041,15 +2047,15 @@ sub plone_block_junk_path {
     # - kitkat: captcha-verify of eea.kitkat, which asks the captcha service
     #   whether a solution is right.  It does the same as POST @captchaverify,
     #   which its form uses and plone_block_api limits; nothing calls the view.
-    if (req.http.x-plone-path ~ "^(?:/(?:\.|%2[eE])?(?=/))*+(/(\+|%2[bB]){2}api(\+|%2[bB]){2}(?:/(?:\.|%2[eE])?(?=/))*+)?/metrics(?:/(?:\.|%2[eE])?)*+$|/((@|%40){2}|(\+|%2[bB]){2}view(\+|%2[bB]){2})metrics(?:/(?:\.|%2[eE])?)*+$" ||
-        (req.http.x-plone-path ~ "/metrics(?:/(?:\.|%2[eE])?)*+$" &&
+    if (req.http.x-plone-path ~ "^(?:/(?=/))*+(/(\+|%2[bB]){2}api(\+|%2[bB]){2}(?:/(?=/))*+)?/metrics/*+$|/((@|%40){2}|(\+|%2[bB]){2}view(\+|%2[bB]){2})metrics/*+$" ||
+        (req.http.x-plone-path ~ "/metrics/*+$" &&
          var.global_get("plone_waf_policy") !~ "(?i)^(basic)?$")) {
         if (plone_allow.get("addon:prometheus") != "allow") {
             set req.http.x-plone-waf = "addon:prometheus CWE-425 CAPEC-87 OAT-014";
             call plone_waf_log;
             return (synth(404, "Not Found"));
         }
-    } elseif (req.http.x-plone-path ~ "/((@|%40){2}|(\+|%2[bB]){2}view(\+|%2[bB]){2})?captcha(-|%2[dD])verify(?:/(?:\.|%2[eE])?)*+$") {
+    } elseif (req.http.x-plone-path ~ "/((@|%40){2}|(\+|%2[bB]){2}view(\+|%2[bB]){2})?captcha(-|%2[dD])verify/*+$") {
         if (plone_allow.get("addon:kitkat") != "allow") {
             set req.http.x-plone-waf = "addon:kitkat CWE-425 CAPEC-87 OAT-014";
             call plone_waf_log;

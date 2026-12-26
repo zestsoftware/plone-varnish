@@ -44,6 +44,11 @@ logexpect l1 -v v1 -g request {
     expect * = VCL_Log {^waf:system$}
     expect * * ReqURL "^/formulas\\?:action=acl_users/manage_main$"
     expect * = VCL_Log {^waf:query-system$}
+    expect * * ReqURL "^/umbraco/\\.\\./portal_catalog/manage_main$"
+    expect * = VCL_Log {^waf:dot-segment$}
+    expect 0 = VCL_Log {^waf-attack:attack-lfi$}
+    expect 0 = VCL_Log {^waf-cwe:CWE-22$}
+    expect 0 = VCL_Log {^waf-capec:CAPEC-126$}
 } -start
 
 client c1 {
@@ -174,6 +179,40 @@ client c1 {
     txreq -url "/backup.zip?f=%7B%7B7*7%7D%7D"
     rxresp
     expect resp.status == 400
+
+    # A dot segment, before the allow list is read: Zope resolves it, past
+    # the allowed software or path.
+    txreq -url "/umbraco/../portal_catalog/manage_main"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/umbraco/%2e%2e/acl_users/manage_main"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/reports/../metrics"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/reports/%2E%2e/@@captcha-verify"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/reports/../.env"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/reports/./x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/reports/x/."
+    rxresp
+    expect resp.status == 400
+    txreq -url "/reports/x%2f.%2E%2fy"
+    rxresp
+    expect resp.status == 400
+    # Not a dot segment: a name with dots, and dots in the query string.
+    txreq -url "/reports/.../x..y/.z"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/reports/x?f=/../y"
+    rxresp
+    expect resp.status == 200
 } -run
 
 logexpect l1 -wait

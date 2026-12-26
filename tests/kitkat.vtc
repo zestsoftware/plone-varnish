@@ -37,12 +37,13 @@ client c1 {
     txreq -url "/captcha-verify/"
     rxresp
     expect resp.status == 404
+    # A dot segment: the 400 of dot-segment.
     txreq -url "/captcha-verify/."
     rxresp
-    expect resp.status == 404
+    expect resp.status == 400
     txreq -url "/news/@@captcha-verify/./"
     rxresp
-    expect resp.status == 404
+    expect resp.status == 400
     txreq -url "/%40%40captcha-verify"
     rxresp
     expect resp.status == 404
@@ -130,12 +131,13 @@ client c2 {
     txreq -url "/captcha-verify/"
     rxresp
     expect resp.status == 404
+    # A dot segment: the 400 of dot-segment.
     txreq -url "/captcha-verify/."
     rxresp
-    expect resp.status == 404
+    expect resp.status == 400
     txreq -url "/news/@@captcha-verify/./"
     rxresp
-    expect resp.status == 404
+    expect resp.status == 400
     txreq -url "/%40%40captcha-verify"
     rxresp
     expect resp.status == 404
