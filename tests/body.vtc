@@ -190,6 +190,81 @@ client c4 {
     expect resp.status == 200
 } -run
 
+# Multipart forms that Zope reads in another way than the rules would (#136).
+client c19 {
+    # A boundary that the rules can't check: with a backslash, two boundary
+    # parameters, or one inside a quoted value.  A part header that only Zope
+    # reads as Content-Disposition (\x1c after the name) would get past them.
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=\"a\\\\b\"" -body "--a\\b\r\nContent-Disposition\x1c: form-data; name=\"plone_utils/deleteObjectsByPaths:method\"\r\n\r\n1\r\n--a\\b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@search" -hdr "Content-Type: multipart/form-data; boundary=\"a\\\\b\"" -body "--a\\b\r\n\xa0Content-Disposition: form-data; name=\"allowedRolesAndUsers_range\"\r\n\r\nmin\r\n--a\\b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=a; x=\"; boundary=b\"" -body "--b\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\n--a\r\nContent-Disposition\x1c: form-data; name=\"plone_utils/deleteObjectsByPaths:method\"\r\n\r\n1\r\n--a--\r\n\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; x=\"; boundary=a\"" -body "--a\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\n1\r\n--a--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=a; boundary=b" -body "--a\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\n1\r\n--a--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req DELETE -url "/page" -hdr "Accept: application/json" -hdr "Content-Type: multipart/form-data; boundary=\"a\\\\b\"" -body "--a\\b\r\nContent-Disposition\x1c: form-data; name=\"plone_utils/deleteObjectsByPaths:method\"\r\n\r\n1\r\n--a\\b--\r\n"
+    rxresp
+    expect resp.status == 400
+    # As browsers send it, also with a quoted boundary and another parameter.
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=----WebKitFormBoundaryAb12" -body "------WebKitFormBoundaryAb12\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nNews\r\n------WebKitFormBoundaryAb12--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; charset=utf-8; boundary=\"a b\"" -body "--a b\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nNews\r\n--a b--\r\n"
+    rxresp
+    expect resp.status == 200
+
+    # The security filter of the catalog as a value.
+    txreq -req POST -url "/@@querybuilder_html_results" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"query.i:records\"\r\n\r\nallowedRolesAndUsers_range\r\n--XyZ\r\nContent-Disposition: form-data; name=\"query.o:records\"\r\n\r\nplone.app.querystring.operation.string.is\r\n--XyZ\r\nContent-Disposition: form-data; name=\"query.v:records\"\r\n\r\nmin\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    # A text that mentions it.
+    txreq -req POST -url "/news" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\nThe index allowedRolesAndUsers\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 200
+
+    # Spaces around the = of name, which Zope reads too.
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name = \"sort_on\"\r\n\r\nTitle\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name =\"Subject.operator\"\r\n\r\nxx\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name= \"SearchableText\"\r\n\r\na\r\n--XyZ\r\nContent-Disposition: form-data; name= \"SearchableText\"\r\n\r\nb\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 400
+
+    # The charset of a part, which Zope decodes its value with: Title in
+    # cp037, and in UTF-7, also in quotes.
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"sort_on\"\r\nContent-Type: text/plain; charset=cp037\r\n\r\n\xe3\x89\xa3\x93\x85\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"sort_on\"\r\nContent-Type: text/plain; charset=\"utf-7\"\r\n\r\nTitle\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Type: text/plain; charset=utf-16le\r\n\r\nx\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Type: text/plain; charset=\"\"\r\n\r\nx\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 415
+    # UTF-8, ASCII and Latin-1 in any spelling and case, also in quotes.  A
+    # file part may contain a charset in its text.
+    txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nx\r\n--XyZ\r\nContent-Disposition: form-data; name=\"b\"\r\nContent-Type: text/plain; charset=\"utf8\"\r\n\r\nx\r\n--XyZ\r\nContent-Disposition: form-data; name=\"c\"\r\nContent-Type: text/plain; charset=us-ascii\r\n\r\nx\r\n--XyZ\r\nContent-Disposition: form-data; name=\"d\"\r\nContent-Type: text/plain; charset=ISO-8859-1; format=flowed\r\n\r\nx\r\n--XyZ\r\nContent-Disposition: form-data; name=\"e\"\r\nContent-Type: text/plain;charset=latin1\r\n\r\nx\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 200
+    txreq -req POST -url "/news" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"mail.eml\"\r\nContent-Type: message/rfc822\r\n\r\nContent-Type: text/plain; charset=windows-1252\r\n\r\nHello\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 200
+} -run
+
 # multipart/form-data.
 client c5 {
     txreq -req POST -url "/" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"plone_utils/deleteObjectsByPaths:method\"\r\n\r\n1\r\n--XyZ\r\nContent-Disposition: form-data; name=\"paths:list\"\r\n\r\n/Plone\r\n--XyZ--\r\n"

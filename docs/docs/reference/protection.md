@@ -175,14 +175,18 @@ myst:
     {ref}`protection-addon-views` or an encoded letter (Plone's
     portlet and content rule forms use `:action` with a view; in multipart:
     any part named with `:method` or `:action`), and for
-    `allowedRolesAndUsers`; 415 for a
-    charset other than UTF-8, ASCII or Latin-1, which would hide the names of
-    the fields.
+    `allowedRolesAndUsers` (in multipart: as the name of a part, or at the
+    start of its value); 415 for a charset other than UTF-8, ASCII or
+    Latin-1, of the form or of a part of a multipart form, which would hide
+    the names and values of the fields.
   - 400 for a multipart form that Zope can't read, which gives a
     `BadRequest` or a server error in Plone:
-    - `waf:body-multipart`: no `boundary` in its `Content-Type`, no body, the
-      first boundary not at the start of the body or right after a CRLF, or
-      something else than a CRLF after a boundary (such as only a line feed).
+    - `waf:body-multipart`: not one `boundary` in its `Content-Type` that
+      the rules can read as Zope does (a token, or printable ASCII in quotes
+      without a backslash, with no quote in front of the parameter), no
+      body, the first boundary not at the start of the body or right after a
+      CRLF, or something else than a CRLF after a boundary (such as only a
+      line feed).
       Other lines in front of the first boundary are fine.
     - `waf:body-multipart-header`: a part without
       `Content-Disposition: form-data`, a line that is no header, a control

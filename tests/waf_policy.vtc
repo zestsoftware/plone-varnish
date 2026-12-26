@@ -161,6 +161,12 @@ client c1 {
     rxresp
     expect resp.status == 200
     expect resp.reason == "login"
+    # A password in a multipart form, also with spaces around the = of name,
+    # which Zope reads too (#136).
+    txreq -req POST -url "/news" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"__ac_name\"\r\n\r\nadmin\r\n--XyZ\r\nContent-Disposition: form-data; name =\"__ac_password\"\r\n\r\nx\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 200
+    expect resp.reason == "login"
 } -run
 
 # Strict: only what Volto and the supported add-ons use, and the allow list.
