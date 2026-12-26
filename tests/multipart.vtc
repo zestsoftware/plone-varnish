@@ -4,7 +4,7 @@ varnishtest "plone_block_junk: a multipart form that Zope can't read"
 # 6.4 (with multipart 2.0), except the one with more than 32 lines of headers.
 # s1 only gets the forms that are right.
 
-server s1 -repeat 5 {
+server s1 -repeat 6 {
     rxreq
     txresp -body "from Plone"
 } -start
@@ -297,6 +297,24 @@ client c3 {
     expect resp.status == 200
 } -run
 
-varnish v1 -expect backend_req == 5
+# A regular expression that fails (match limit, JIT stack) blocks: a value
+# of sort_on:tokens that is too long for the rule gets the 400 that its
+# rule gives (sort_on-text).  Without Title it is a form like any other.
+client c4 {
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"sort_on:tokens\"\r\n\r\n${string,repeat,8000,x} Title\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"sort_on:tokens\"\r\n\r\n${string,repeat,100000,x} Title\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"sort_on:tokens\"\r\n\r\n${string,repeat,50000,x\x20}Title\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/@@search" -hdr "Content-Type: multipart/form-data; boundary=b" -body "--b\r\nContent-Disposition: form-data; name=\"sort_on:tokens\"\r\n\r\n${string,repeat,100000,x}\r\n--b--\r\n"
+    rxresp
+    expect resp.status == 200
+} -run
+
+varnish v1 -expect backend_req == 6
 
 server s1 -wait

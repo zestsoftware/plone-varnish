@@ -307,6 +307,10 @@ myst:
         var.global_set("plone_body_limit", "100MB");
     }
     ```
+
+    A body that makes a rule's regular expression fail (its match limit
+    or JIT stack) gets that rule's answer, as if it matched: an error
+    never lets a body past a rule.
   - 400 for Log4j lookups, Shellshock and SQL injection in the `Referer`,
     as in the user agent.  SQL injection only with whitespace, or `sleep(`
     after an apostrophe: a visitor who searched for `sleep(5)` in Volto has
