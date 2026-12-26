@@ -671,6 +671,12 @@ sub plone_block_junk_multipart {
 #     sub vcl_init {
 #         var.global_set("plone_body_limit", "100MB");
 #     }
+#
+# bodyaccess.rematch_req_body gives 1 for a match, 0 for none, and -1 when
+# the regular expression fails (match limit, JIT stack: a body made for
+# that).  So an error blocks: a rule that blocks on a match tests != 0, a
+# positive model (the body must match) != 1.  Only a signal for a limit or
+# another rule (x-plone-login, x-plone-nomail, x-plone-fts) tests == 1.
 sub plone_block_junk_body {
     unset req.http.x-plone-json;
     # Protocol enforcement: a multipart form without a body, or without one
@@ -846,31 +852,31 @@ sub plone_block_junk_body {
     # In multipart, Zope decodes nothing in a name.
     if (req.http.x-plone-waf) {
     } elseif (req.http.x-plone-form == "multipart/form-data") {
-        if (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?sort_on(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?:Title|Description|SearchableText)\r?\n--") == 1 ||
-            bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?sort_on(?::[A-Za-z0-9_-]+)*?:(?:tokens|lines)(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?:(?:(?!\r?\n--)[\s\S])*?\s)?(?:Title|Description|SearchableText)\s") == 1) {
+        if (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?sort_on(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?:Title|Description|SearchableText)\r?\n--") != 0 ||
+            bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?sort_on(?::[A-Za-z0-9_-]+)*?:(?:tokens|lines)(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?:(?!(?:Title|Description|SearchableText)\s)\S*+\s++(?!(?<=\n)--))*+(?:Title|Description|SearchableText)\s") != 0) {
             set req.http.x-plone-waf = "sort_on-text CWE-20";
-        } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?sort(?:-(?:on|order|limit)(?=[\x22;\s:.]|$)|_(?:order|limit)[:.])") == 1 ||
-                  bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?query\.i(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\nsort[-_](?:on|order|limit)\r?\n--") == 1) {
+        } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?sort(?:-(?:on|order|limit)(?=[\x22;\s:.]|$)|_(?:order|limit)[:.])") != 0 ||
+                  bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?query\.i(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\nsort[-_](?:on|order|limit)\r?\n--") != 0) {
             set req.http.x-plone-waf = "sort-param CWE-20";
-        } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?[A-Za-z0-9_]++\.operator(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?!(?i:and|or)\r?\n--)") == 1) {
+        } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?[A-Za-z0-9_]++\.operator(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?!(?i:and|or)\r?\n--)") != 0) {
             set req.http.x-plone-waf = "operator CWE-20";
-        } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?SearchableText(?:(?::[A-Za-z0-9_-]+)*?:(?:list|tokens|lines)|\.[^\x22;\s]*?:records?)(?=[\x22;\s]|$)") == 1 ||
-                  bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?SearchableText(?!:default(?=[\x22;\s]|$))(?=[\x22;\s:]|$)[\s\S]*?(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?SearchableText(?!:default(?=[\x22;\s]|$))(?=[\x22;\s:]|$)") == 1 ||
-                  (req.http.x-plone-text && bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?SearchableText(?!:default(?=[\x22;\s]|$))(?=[\x22;\s:]|$)") == 1)) {
+        } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?SearchableText(?:(?::[A-Za-z0-9_-]+)*?:(?:list|tokens|lines)|\.[^\x22;\s]*?:records?)(?=[\x22;\s]|$)") != 0 ||
+                  bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?SearchableText(?!:default(?=[\x22;\s]|$))(?=[\x22;\s:]|$)[\s\S]*?(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?SearchableText(?!:default(?=[\x22;\s]|$))(?=[\x22;\s:]|$)") != 0 ||
+                  (req.http.x-plone-text && bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?SearchableText(?!:default(?=[\x22;\s]|$))(?=[\x22;\s:]|$)") != 0)) {
             set req.http.x-plone-waf = "SearchableText attack-protocol CWE-235 CAPEC-460";
         }
     } elseif (req.http.x-plone-form ~ "^(application/x-www-form-urlencoded|application/x-url-encoded)?$") {
-        if (bodyaccess.rematch_req_body("(?:\A|&)sort_on(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+=(?:Title|Description|SearchableText)(?:&|\z)") == 1 ||
-            bodyaccess.rematch_req_body("(?:\A|&)sort_on(?:(?::|%3[aA])[A-Za-z0-9_-]+)*?(?::|%3[aA])(?:tokens|lines)(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+=(?:[^&]*?(?:\+|%20|%09|%0[aAdD]))?(?:Title|Description|SearchableText)(?:\+|%20|%09|%0[aAdD]|&|\z)") == 1) {
+        if (bodyaccess.rematch_req_body("(?:\A|&)sort_on(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+=(?:Title|Description|SearchableText)(?:&|\z)") != 0 ||
+            bodyaccess.rematch_req_body("(?:\A|&)sort_on(?:(?::|%3[aA])[A-Za-z0-9_-]+)*?(?::|%3[aA])(?:tokens|lines)(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+=(?:[^&]*?(?:\+|%20|%09|%0[aAdD]))?(?:Title|Description|SearchableText)(?:\+|%20|%09|%0[aAdD]|&|\z)") != 0) {
             set req.http.x-plone-waf = "sort_on-text CWE-20";
-        } elseif (bodyaccess.rematch_req_body("(?:\A|&)sort(?:(?:-|%2[dD])(?:on|order|limit)(?:[:.=&]|%3[aA]|%2[eE]|\z)|_(?:order|limit)(?:[:.]|%3[aA]|%2[eE]))") == 1 ||
-                  bodyaccess.rematch_req_body("(?:\A|&)query(?:\.|%2[eE])i(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+=sort(?:[-_]|%2[dD])(?:on|order|limit)(?:&|\z)") == 1) {
+        } elseif (bodyaccess.rematch_req_body("(?:\A|&)sort(?:(?:-|%2[dD])(?:on|order|limit)(?:[:.=&]|%3[aA]|%2[eE]|\z)|_(?:order|limit)(?:[:.]|%3[aA]|%2[eE]))") != 0 ||
+                  bodyaccess.rematch_req_body("(?:\A|&)query(?:\.|%2[eE])i(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+=sort(?:[-_]|%2[dD])(?:on|order|limit)(?:&|\z)") != 0) {
             set req.http.x-plone-waf = "sort-param CWE-20";
-        } elseif (bodyaccess.rematch_req_body("(?:\A|&)[A-Za-z0-9_]++(?:\.|%2[eE])operator(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+(?:=(?!(?i:and|or)(?:&|\z))|&|\z)") == 1) {
+        } elseif (bodyaccess.rematch_req_body("(?:\A|&)[A-Za-z0-9_]++(?:\.|%2[eE])operator(?:(?::|%3[aA])[A-Za-z0-9_-]+)*+(?:=(?!(?i:and|or)(?:&|\z))|&|\z)") != 0) {
             set req.http.x-plone-waf = "operator CWE-20";
-        } elseif (bodyaccess.rematch_req_body("(?:\A|&)SearchableText(?:(?:(?::|%3[aA])[A-Za-z0-9_-]+)*?(?::|%3[aA])(?:list|tokens|lines)(?::|%3[aA]|=|&|\z)|(?:\.|%2[eE])[^&=]*?(?::|%3[aA])records?(?::|%3[aA]|=|&|\z))") == 1 ||
-                  bodyaccess.rematch_req_body("(?:\A|&)SearchableText(?!(?::|%3[aA])default(?::|%3[aA]|=|&|\z))(?=[:=&]|%3[aA]|\z)[\s\S]*?&SearchableText(?!(?::|%3[aA])default(?::|%3[aA]|=|&|\z))(?=[:=&]|%3[aA]|\z)") == 1 ||
-                  (req.http.x-plone-text && bodyaccess.rematch_req_body("(?:\A|&)SearchableText(?!(?::|%3[aA])default(?::|%3[aA]|=|&|\z))(?=[:=&]|%3[aA]|\z)") == 1)) {
+        } elseif (bodyaccess.rematch_req_body("(?:\A|&)SearchableText(?:(?:(?::|%3[aA])[A-Za-z0-9_-]+)*?(?::|%3[aA])(?:list|tokens|lines)(?::|%3[aA]|=|&|\z)|(?:\.|%2[eE])[^&=]*?(?::|%3[aA])records?(?::|%3[aA]|=|&|\z))") != 0 ||
+                  bodyaccess.rematch_req_body("(?:\A|&)SearchableText(?!(?::|%3[aA])default(?::|%3[aA]|=|&|\z))(?=[:=&]|%3[aA]|\z)[\s\S]*?&SearchableText(?!(?::|%3[aA])default(?::|%3[aA]|=|&|\z))(?=[:=&]|%3[aA]|\z)") != 0 ||
+                  (req.http.x-plone-text && bodyaccess.rematch_req_body("(?:\A|&)SearchableText(?!(?::|%3[aA])default(?::|%3[aA]|=|&|\z))(?=[:=&]|%3[aA]|\z)") != 0)) {
             set req.http.x-plone-waf = "SearchableText attack-protocol CWE-235 CAPEC-460";
         }
     }
@@ -1016,7 +1022,7 @@ sub plone_block_junk_json {
             set req.http.x-plone-waf = "api-body-keys CWE-915";
         }
     } elseif (req.http.x-plone-api-keys == "querystring-search-visitor" &&
-              bodyaccess.rematch_req_body("\x22b_size\x22\s*+:\s*+(?!\x22?0*(?:[0-9]{1,3}|1000)\x22?\s*+[,}\]])") == 1 &&
+              bodyaccess.rematch_req_body("\x22b_size\x22\s*+:\s*+(?!\x22?0*(?:[0-9]{1,3}|1000)\x22?\s*+[,}\]])") != 0 &&
               # Volto's image gallery without criteria asks for all the
               # children of its page so: that request exactly, with only the
               # gallery's criterion as its query.
@@ -1055,9 +1061,9 @@ sub plone_block_junk_json {
     # about 200 criteria (Volto sends a few) bodyaccess gives an error
     # instead of an answer, and that counts as a match.
     if (!req.http.x-plone-waf && req.http.x-plone-api-keys ~ "^querystring-search") {
-        if (bodyaccess.rematch_req_body("[{,]\s*+\x22sort_on\x22\s*+:\s*+(?:\[\s*+(?:(?:\x22(?:[^\x22\\]++|\\.)*+\x22|-?[0-9][0-9.eE+-]*+|true|false|null)\s*+,\s*+)*+)?\x22(?:Title|Description|SearchableText)\x22") == 1) {
+        if (bodyaccess.rematch_req_body("[{,]\s*+\x22sort_on\x22\s*+:\s*+(?:\[\s*+(?:(?:\x22(?:[^\x22\\]++|\\.)*+\x22|-?[0-9][0-9.eE+-]*+|true|false|null)\s*+,\s*+)*+)?\x22(?:Title|Description|SearchableText)\x22") != 0) {
             set req.http.x-plone-waf = "sort_on-text CWE-20";
-        } elseif (bodyaccess.rematch_req_body("[{,]\s*+\x22i\x22\s*+:\s*+\x22sort(?:[-_]|\\u002[dD])(?:on|order|limit)\x22") == 1) {
+        } elseif (bodyaccess.rematch_req_body("[{,]\s*+\x22i\x22\s*+:\s*+\x22sort(?:[-_]|\\u002[dD])(?:on|order|limit)\x22") != 0) {
             set req.http.x-plone-waf = "sort-param CWE-20";
         } elseif (bodyaccess.rematch_req_body("[{,]\s*+\x22query\x22\s*+:(?!\s*+\[\s*+(?:(?&o)(?:,(?&o))*+)?\])(?(DEFINE)(?<v>\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22|null|true|false|-?[0-9][0-9.eE+-]*+|\[\s*+(?:(?&v)(?:,(?&v))*+)?\]|\{\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v)(?:,\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v))*+)?\})\s*+)(?<o>\s*+\{\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v)(?:,\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v))*+)?\}\s*+)(?<p>\s*+\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:(?&v),))") != 0) {
             set req.http.x-plone-waf = "querystring-query CWE-20";
@@ -1069,7 +1075,7 @@ sub plone_block_junk_json {
     # with more than 500 characters.  A JSON escape (\u00e9) and a UTF-8
     # character count as one.
     if (!req.http.x-plone-waf && req.http.x-plone-api-keys ~ "^querystring-search" &&
-        (bodyaccess.rematch_req_body("\x22i\x22\s*+:\s*+\x22SearchableText\x22[^{}]*?\x22v\x22\s*+:\s*+\x22(?>(?&c)){501}(?(DEFINE)(?<c>(?>[\xc0-\xff][\x80-\xbf]*+|\\u[0-9a-fA-F]{4}|\\[^u]|[^\x22\\])))") == 1)) {
+        (bodyaccess.rematch_req_body("\x22i\x22\s*+:\s*+\x22SearchableText\x22[^{}]*?\x22v\x22\s*+:\s*+\x22(?>(?&c)){501}(?(DEFINE)(?<c>(?>[\xc0-\xff][\x80-\xbf]*+|\\u[0-9a-fA-F]{4}|\\[^u]|[^\x22\\])))") != 0)) {
         set req.http.x-plone-waf = "search-length CWE-20";
     }
     # A full-text search in a query of @querystring-search, which Volto's
