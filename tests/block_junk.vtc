@@ -650,7 +650,7 @@ client c1 {
     expect resp.status == 200
     # A parameter name that starts with "on", and a link to an article about
     # alert(document.domain).
-    txreq -url "/x?onderwerp=evaluatie+(2024)"
+    txreq -url "/x?onderwerp=eval(2024)"
     rxresp
     expect resp.status == 200
     txreq -url "/x?came_from=/news/xss-alert-document-domain"

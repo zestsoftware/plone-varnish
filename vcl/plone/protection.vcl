@@ -1609,8 +1609,9 @@ sub plone_block_junk_query {
     # - time-based blind SQL injection (CWE-89): a delay whatever comes before
     #   it (sleep(if(1=1,6,0)), ||pg_sleep(1));
     # - cross-site scripting (XSS, CWE-79) without a tag: an event handler
-    #   that calls something (onload=alert(, "onmouseover="alert(), or
-    #   alert(document.domain), also encoded twice;
+    #   after a quote, space or slash that calls something (onload=alert(,
+    #   "onmouseover="alert(), or alert(document.domain), also encoded twice;
+    #   a parameter name such as onderwerp=eval(2024) is no handler;
     # - server-side template injection (SSTI, CWE-1336): {{7*7}}, ${7*7},
     #   #{7*7} and {{groovy}} or {{async}} blocks;
     # - PHP-CGI argument injection (RCE, CVE-2024-4577): a parameter name that
@@ -1630,7 +1631,7 @@ sub plone_block_junk_query {
         set req.http.x-plone-waf = "query-attack attack-sqli CWE-89 CAPEC-66";
     } elseif (req.http.x-plone-query ~ "(?i)(<|%(25)?3c)(svg|img|iframe|body)(/|%2f|\+|%20)[^&]{0,100}on(load|error)(=|%3d)" ||
               req.http.x-plone-query ~ "(?i)(<|%(25)?3c)script[^&]{0,100}(alert|confirm|prompt|eval)(\(|%28)" ||
-              req.http.x-plone-params ~ "(?i)on[a-z]{4,20}(?:=|%(?:25)?3d)(?:%(?:25)?2[27]|'|\+|%(?:25)?20){0,5}(?:alert|confirm|prompt|eval)(?:\(|%(?:25)?28|`|%(?:25)?60)|(?:alert|confirm|prompt)(?:\(|%(?:25)?28)(?:%(?:25)?2[27]|')?document(?:\.|_)(?:domain|cookie)") {
+              req.http.x-plone-params ~ "(?i)(?:['\x22 +/]|%(?:25)?(?:2[027f]|09|0a|0d))on[a-z]{4,20}(?:=|%(?:25)?3d)(?:%(?:25)?2[27]|'|\+|%(?:25)?20){0,5}(?:alert|confirm|prompt|eval)(?:\(|%(?:25)?28|`|%(?:25)?60)|(?:alert|confirm|prompt)(?:\(|%(?:25)?28)(?:%(?:25)?2[27]|')?document(?:\.|_)(?:domain|cookie)") {
         set req.http.x-plone-waf = "query-attack attack-xss CWE-79 CAPEC-63";
     } elseif (req.http.x-plone-query ~ "(?i)(\$|%24)(\{|%7b)(jndi(:|%3a)|[^}&]{0,20}?(\$|%24)(\{|%7b)|(:|%3a){2}-)") {
         set req.http.x-plone-waf = "query-attack attack-rce CWE-917 CVE-2021-44228";
