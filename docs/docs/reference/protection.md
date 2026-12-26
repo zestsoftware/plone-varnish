@@ -49,7 +49,9 @@ myst:
     `` `id` ``, `;sleep 5`, `|echo ...`, also with `$IFS` or a redirect after
     the name, not a word such as `;idea`) in every other parameter.  Visitors can search for words that
     attacks use too, such as `union select`, `<script>` or
-    `../../etc/passwd`.
+    `../../etc/passwd`, in `SearchableText` and in a criterion
+    `SearchableText` of GET `@querystring-search` (Volto's search block with
+    `querystringSearchGet`).
   - 404 anywhere: segments starting with a dot, also encoded as `%2e` (except
     `/.well-known/`),
     extensions that are never Plone content (`.php`, `.yml`, `.env`, `.log`,
@@ -95,7 +97,8 @@ myst:
     HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT, PATCH, DELETE and
     OPTIONS outside the REST API (`/++api++`, or a request with
     `Accept: application/json`).  A CORS preflight, which is OPTIONS with both
-    `Origin` and `Access-Control-Request-Method`, is open on every path.  A
+    `Origin` and `Access-Control-Request-Method`, is open on every path, also
+    with the query string of the request it is for.  A
     load balancer that checks the site with a plain OPTIONS (the default of
     `option httpchk` in HAProxy) gets a 405 too: let it use GET or HEAD.
   - 400 for a request with a `Next-Action` header: React2Shell
