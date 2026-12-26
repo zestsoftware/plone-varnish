@@ -65,7 +65,8 @@ WebDAV and XML-RPC have a name too, for a site that needs them:
 For a false positive of `query-attack`, `query-files` or `query-encoded`,
 put `query:` before the path.  This skips those three only: `query-system`,
 `query-catalog`, `b_start`, `sort_on` and the rules on the path still
-apply:
+apply, and so does `query-encoded` in the value of a sort parameter or a
+criterion (`query.i:records`), where it would hide the value from them:
 
 ```
 ^query:/formulas$ -> allow
