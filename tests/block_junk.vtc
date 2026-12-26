@@ -1236,6 +1236,27 @@ client c2 {
     txreq -url "/x?a=;sleep+10"
     rxresp
     expect resp.status == 400
+    # Whatever follows the name, if it is no letter, digit or _: $IFS
+    # for a space, a redirect.
+    txreq -url "/x?q=%3Bwget%24%7BIFS%7Dhttp://x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?q=;wget$IFS"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?q=%7Cid%3E/tmp/x"
+    rxresp
+    expect resp.status == 400
+    # A word that starts with a command is none.
+    txreq -url "/x?q=;sleepy"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=|echoes"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?q=;idea"
+    rxresp
+    expect resp.status == 200
     txreq -url "/x?a=%60sleep%205%60"
     rxresp
     expect resp.status == 400
@@ -1309,6 +1330,12 @@ client c2 {
     rxresp
     expect resp.status == 400
     txreq -url "/x/page;cat/x"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x/;wget$IFS"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x/;wget+http"
     rxresp
     expect resp.status == 400
     txreq -url "/x/%24%28id%20x"
