@@ -110,14 +110,21 @@ client c2 {
     expect resp.status == 415
 } -run
 
-# Too deep with text, numbers or keys between the opens, and on any page with
-# application/json: Python's json gives a RecursionError (a server error) at
-# about 50000 levels.  The default body limit (10 MB).
+# Too deep with text, numbers, keys or closed arrays and objects between the
+# opens, and on any page with application/json: Python's json gives a
+# RecursionError (a server error) at about 1000 levels with Python 3.11 and
+# 10000 with 3.12 and 3.13.  The default body limit (10 MB).
 shell {head -c 20000 /dev/zero | tr '\0' '[' > ${tmpdir}/a20k}
 shell {head -c 50000 /dev/zero | tr '\0' '[' > ${tmpdir}/a50k}
 shell {printf '\173"a":0,"b":' > ${tmpdir}/o; yes "$(cat ${tmpdir}/o)" | head -n 20000 | tr -d '\n' > ${tmpdir}/o20k}
 shell {yes '[0,' | head -n 20000 | tr -d '\n' > ${tmpdir}/n20k}
 shell {yes '["]",' | head -n 20000 | tr -d '\n' > ${tmpdir}/s20k}
+shell {yes '[[],' | head -n 20000 | tr -d '\n' > ${tmpdir}/e20k}
+shell {printf '[\173\175,' > ${tmpdir}/eo; yes "$(cat ${tmpdir}/eo)" | head -n 20000 | tr -d '\n' > ${tmpdir}/eo20k}
+shell {printf '[\173"a":0\175,' > ${tmpdir}/ek; yes "$(cat ${tmpdir}/ek)" | head -n 20000 | tr -d '\n' > ${tmpdir}/ek20k}
+shell {{ yes '[[1],' | head -n 98; printf '[1]'; yes ']' | head -n 98; } | tr -d '\n' > ${tmpdir}/l99}
+shell {{ yes '[[1],' | head -n 99; printf '[1]'; yes ']' | head -n 99; } | tr -d '\n' > ${tmpdir}/l100}
+shell {{ printf -- '--x\r\nContent-Disposition: form-data; name="data"\r\n\r\n'; cat ${tmpdir}/e20k; printf '\r\n--x--\r\n'; } > ${tmpdir}/mp}
 shell {printf '\173"blocks":\173"a":\173"@type":"gridBlock","columns":[\173"blocks":\173"b":\173"@type":"slate","value":[\173"type":"p","children":[\173"text":"x"\175]\175]\175\175,"blocks_layout":\173"items":["b"]\175\175]\175\175,"blocks_layout":\173"items":["a"]\175\175' > ${tmpdir}/grid}
 
 varnish v2 -arg "-p vcc_feature=-err_unref" -vcl+backend {
@@ -155,6 +162,30 @@ client c3 -connect ${v2_sock} {
     txreq -req POST -url "/news" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/a50k
     rxresp
     expect resp.status == 400
+    # Closed arrays and objects between the levels: [[],[[], [{},[{}, and
+    # [{"a":0},[.  On a page too, and in the field data of a multipart form.
+    txreq -req POST -url "/++api++/news" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/e20k
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/news" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/e20k
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/news" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/eo20k
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/news" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/ek20k
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/@my-addon" -hdr "Authorization: Bearer x" -hdr "Content-Type: multipart/form-data; boundary=x" -bodyfrom ${tmpdir}/mp
+    rxresp
+    expect resp.status == 400
+    # 100 levels with a closed array before each next one, not 99.
+    txreq -req POST -url "/++api++/news" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/l100
+    rxresp
+    expect resp.status == 400
+    txreq -req POST -url "/++api++/news" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/l99
+    rxresp
+    expect resp.status == 200
     # A grid block in Volto: two levels of blocks.
     txreq -req PATCH -url "/++api++/news" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/grid
     rxresp
