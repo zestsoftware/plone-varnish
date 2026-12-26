@@ -16,6 +16,93 @@ A pre-release, such as `2.0.0b1`, is only published under its own version,
 to try on a test server: `:2` and `:2.0` follow with the final release.
 
 
+## 2.1.2, 2026-12-26
+
+**Summary:** ways around the rules are closed, and more requests of
+scanners get "Not found". Two searches that real visitors make no longer
+get "Bad Request". The rules are now in several files; your `default.vcl`
+stays the same.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:2.1.2`, also `:2.1` and `:2`
+
+### Before you update
+
+- **Does your site have a page `/sslmgr`, directly under the site root?**
+  After the update, visitors get "Not found" for it: VPN scanners probe that
+  address. To keep it, add this line to your allow list:
+
+  ```
+  ^/sslmgr(/|$) -> allow
+  ```
+
+  A site with GlobalProtect behind this Varnish allows the software instead:
+  `^software:vpn$ -> allow`.
+
+- **Do you have files in your site whose names look like those of a
+  server?** After the update these get "Not found": in the root a
+  compressed file (`.gz`, `.bz2`, `.xz`, `.zst`, except the sitemaps), a
+  shell script (`.sh`), `settings.js` or a source map (`.js.map`), and code
+  or configuration below `/config/`; anywhere a `.conf` or `.cnf` file, a
+  copy of a server file such as `index.php.txt`, or a rotated log
+  (`error.log.1`). Visitors of an ordinary Plone site never ask for these.
+  To keep one, add its path to your allow list, as in
+  [Allow what is blocked by mistake](https://zestsoftware.github.io/plone-varnish/how-to-guides/false-positives.html).
+
+- **Nothing else to do.** Browsers, Plone and Volto never send the other
+  requests that are now refused.
+
+### New
+
+- **More scanners get "Not found":** backup copies and configuration files,
+  key files, databases and logs, and the login pages and debug tools of other
+  software (Roundcube, WordPress, Elasticsearch, Consul, MinIO, Jenkins,
+  Symfony, Laravel, Spring, Rails and more), from a scan that got past 2.1.1.
+- **More attacks get "Bad Request":** scripts and shell commands in the
+  address of a page, scripts without a tag and SQL injection with tabs or
+  comments in a parameter of the address (not in a search text), and system
+  files such as `/etc/shadow`.
+- **The rules are split into files,** one for each part of the request, in
+  `plone/waf/`. Your `default.vcl` still includes only
+  `plone/protection.vcl`. If you read or copy the rules yourself, look there.
+
+### Fixed
+
+- **Ways around the rules are closed.** A `..` in the address after an
+  allowed path, repeated headers, an unusual `Content-Type`, multipart forms
+  that Zope reads differently than Varnish, encoded values on a path with
+  `query:` in the allow list, and bodies that made a check fail could each get
+  a request past a rule. A `..` in the address now gets "Bad Request", also
+  on an allowed path.
+- **JSON nested very deep gets "Bad Request" on every page,** not only in
+  the REST API. Before, a body of 10 KB posted to any page gave a server
+  error in Plone.
+- **The limit on logging in** now also counts a login and password sent in
+  any JSON body, whatever the method, and no longer lets a login key take a
+  request out of the limit for registering or forms.
+- **No more "Service Unavailable" from Varnish** for long addresses of the
+  REST API, up to the limit of 8192 characters, and for long runs of one
+  character in an address.
+- **Two false positives:** a browser's check before a search in the REST API
+  from another address (a CORS preflight with a query), and a search for text
+  such as `sleep(5)` in Volto's search block with `querystringSearchGet`.
+
+Details: [#129](https://github.com/zestsoftware/plone-varnish/issues/129),
+[#131](https://github.com/zestsoftware/plone-varnish/issues/131),
+[#135](https://github.com/zestsoftware/plone-varnish/issues/135),
+[#136](https://github.com/zestsoftware/plone-varnish/issues/136),
+[#137](https://github.com/zestsoftware/plone-varnish/issues/137),
+[#138](https://github.com/zestsoftware/plone-varnish/issues/138),
+[#139](https://github.com/zestsoftware/plone-varnish/issues/139),
+[#140](https://github.com/zestsoftware/plone-varnish/issues/140),
+[#141](https://github.com/zestsoftware/plone-varnish/issues/141),
+[#142](https://github.com/zestsoftware/plone-varnish/issues/142),
+[#143](https://github.com/zestsoftware/plone-varnish/issues/143),
+[#144](https://github.com/zestsoftware/plone-varnish/issues/144),
+[#145](https://github.com/zestsoftware/plone-varnish/issues/145),
+[#160](https://github.com/zestsoftware/plone-varnish/issues/160),
+[#163](https://github.com/zestsoftware/plone-varnish/issues/163).
+
+
 ## 2.1.1, 2026-12-24
 
 **Summary:** fewer errors from scanners in your logs and error tracker.
