@@ -95,10 +95,11 @@ myst:
     the query string.
   - 405 for CONNECT, TRACE and TRACK, and for WebDAV: every method but GET,
     HEAD, POST, OPTIONS, PUT, PATCH and DELETE, and PUT, PATCH, DELETE and
-    OPTIONS outside the REST API (`/++api++`, or a request with
-    `Accept: application/json`).  A CORS preflight, which is OPTIONS with both
-    `Origin` and `Access-Control-Request-Method`, is open on every path, also
-    with the query string of the request it is for.  A
+    OPTIONS outside the REST API (`/++api++`, or a request whose `Accept`
+    has `application/json` as its only media type, as plone.rest decides:
+    case-sensitive, parameters allowed).  A CORS preflight, which is OPTIONS
+    with both `Origin` and `Access-Control-Request-Method`, is open on every
+    path, also with the query string of the request it is for.  A
     load balancer that checks the site with a plain OPTIONS (the default of
     `option httpchk` in HAProxy) gets a 405 too: let it use GET or HEAD.
   - 400 for a request with a `Next-Action` header: React2Shell
@@ -326,7 +327,9 @@ myst:
   - A `Range` with more than one range is removed: Varnish serves one range
     from the cache, but on a pass Zope answers every range, also
     overlapping ones (`bytes=0-,0-,0-` sends the file three times).
-    Browsers and video players ask for one.
+    Browsers and video players ask for one.  Two `Range` headers count as
+    one with both values, as the WSGI server joins them; so do two
+    `Content-Type` or `Accept` headers.
   - 403 for one truncated scraper user agent
     (`Mozilla/5.0 (Windows NT 10.0; Win64; x64)` and nothing more), for user
     agents cut off after `AppleWebKit/537.36` or with `Chrome/` right after
