@@ -297,6 +297,18 @@ sub plone_block_junk {
         return (synth(405, "Method Not Allowed"));
     }
 
+    # Protocol enforcement: a Content-Type with a byte above 7F (CWE-172).
+    # Zope takes the type with Python's strip(), which also removes the bytes
+    # A0 (no-break space) and 85 (next line) that waitress lets through: for
+    # Zope "application/x-www-form-urlencoded\xa0" is a form, while the rules
+    # below, which trim only ASCII whitespace, would skip the body.  Browsers
+    # and HTTP libraries send the type in ASCII.
+    if (req.http.Content-Type ~ "[^\x00-\x7f]") {
+        set req.http.x-plone-waf = "body-type attack-protocol CWE-172";
+        call plone_waf_log;
+        return (synth(415, "Unsupported Media Type"));
+    }
+
     # XML-RPC (CWE-749): calls any method of Zope that can be published, and is
     # used to guess passwords (OAT-007 Credential Cracking).  Zope takes every
     # POST of text/xml for it.  Plone 6.2 refuses it by default, older versions

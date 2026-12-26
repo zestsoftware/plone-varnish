@@ -99,6 +99,9 @@ myst:
   - 404 for `++api++` followed by a name (`/++api++x/@search`): plone.rest
     ignores it and takes the request for the API, but the rules for the API
     would not.
+  - 415 for a `Content-Type` with a byte above `7F`: Zope strips the bytes
+    `A0` and `85` from the type, as Python does, and would read a form that
+    the rules for the body skip.  Browsers send the type in ASCII.
   - 415 for XML-RPC: a POST with `Content-Type: text/xml`.
   - 400 for `allowedRolesAndUsers` in the query string (except in
     `SearchableText`): the security filter of the catalog, which
