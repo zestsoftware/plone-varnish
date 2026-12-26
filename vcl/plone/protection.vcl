@@ -486,11 +486,8 @@ sub plone_block_junk {
 # crashes.  One that can't be compiled matches nothing, without an error: every
 # line has a test in tests/multipart.vtc.
 sub plone_block_junk_multipart {
-    # A boundary with other characters than printable ASCII, or with a
-    # backslash, is left to Zope.
-    if (req.http.Content-Type !~ "(?i); *boundary *= *(?:[A-Za-z0-9!#$%&'*+.^_`|~-]|\x22[ !#-\[\]-~]+\x22)") {
-        return;
-    }
+    # plone_block_junk_body has checked the boundary: there is one, a token or
+    # printable ASCII in quotes without a backslash.
     set req.http.x-plone-boundary = regsub(req.http.Content-Type,
         "(?i)^.*; *boundary *= *(?:([A-Za-z0-9!#$%&'*+.^_`|~-]+)|\x22([ !#-\[\]-~]+)\x22).*$", "\1\2");
     set req.http.x-plone-boundary = regsuball(req.http.x-plone-boundary,
@@ -538,6 +535,114 @@ sub plone_block_junk_multipart {
             set req.http.x-plone-waf = "body-multipart attack-protocol CWE-20";
         }
     }
+    # Protocol enforcement: the charset of a part (CWE-172).  Zope decodes the
+    # value of a part with the charset of its own Content-Type, and in UTF-7,
+    # UTF-16 or EBCDIC (cp037) the rules for the fields don't see it.  The
+    # same charsets as for the request: UTF-8, ASCII and Latin-1, written out
+    # letter by letter.  Browsers send none.
+    elseif (plone_multipart.capture_req_body("(?-u)(?:\A|\r\n)--" + req.http.x-plone-boundary +
+        "\r\n(?:[^\r\n]+\r\n)*?(?i:content-type)[ \t]*:(?:[^\r\n]|\r\n[ \t])*?(?i:charset)[ \t]*=[ \t]*(?i:\x22\x22|\x22?(?:" +
+            "[-0-9A-Za-z!#$%&'*+.^_`|~&&[^ailu]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "[; \t\r]|" +
+            "a[-0-9A-Za-z!#$%&'*+.^_`|~&&[^s]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "a[\x22; \t\r]|" +
+            "i[-0-9A-Za-z!#$%&'*+.^_`|~&&[^s]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "i[\x22; \t\r]|" +
+            "l[-0-9A-Za-z!#$%&'*+.^_`|~&&[^a]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "l[\x22; \t\r]|" +
+            "u[-0-9A-Za-z!#$%&'*+.^_`|~&&[^st]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "u[\x22; \t\r]|" +
+            "as[-0-9A-Za-z!#$%&'*+.^_`|~&&[^c]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "as[\x22; \t\r]|" +
+            "is[-0-9A-Za-z!#$%&'*+.^_`|~&&[^o]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "is[\x22; \t\r]|" +
+            "la[-0-9A-Za-z!#$%&'*+.^_`|~&&[^t]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "la[\x22; \t\r]|" +
+            "us[-0-9A-Za-z!#$%&'*+.^_`|~&&[^-]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "us[\x22; \t\r]|" +
+            "ut[-0-9A-Za-z!#$%&'*+.^_`|~&&[^f]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "ut[\x22; \t\r]|" +
+            "asc[-0-9A-Za-z!#$%&'*+.^_`|~&&[^i]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "asc[\x22; \t\r]|" +
+            "iso[-0-9A-Za-z!#$%&'*+.^_`|~&&[^-8_]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso[\x22; \t\r]|" +
+            "lat[-0-9A-Za-z!#$%&'*+.^_`|~&&[^i]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "lat[\x22; \t\r]|" +
+            "us-[-0-9A-Za-z!#$%&'*+.^_`|~&&[^a]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "us-[\x22; \t\r]|" +
+            "utf[-0-9A-Za-z!#$%&'*+.^_`|~&&[^-8_]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "utf[\x22; \t\r]|" +
+            "asci[-0-9A-Za-z!#$%&'*+.^_`|~&&[^i]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "asci[\x22; \t\r]|" +
+            "iso-[-0-9A-Za-z!#$%&'*+.^_`|~&&[^8]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso-[\x22; \t\r]|" +
+            "iso8[-0-9A-Za-z!#$%&'*+.^_`|~&&[^8]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso8[\x22; \t\r]|" +
+            "iso_[-0-9A-Za-z!#$%&'*+.^_`|~&&[^8]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso_[\x22; \t\r]|" +
+            "lati[-0-9A-Za-z!#$%&'*+.^_`|~&&[^n]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "lati[\x22; \t\r]|" +
+            "us-a[-0-9A-Za-z!#$%&'*+.^_`|~&&[^s]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "us-a[\x22; \t\r]|" +
+            "utf-[-0-9A-Za-z!#$%&'*+.^_`|~&&[^8]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "utf-[\x22; \t\r]|utf8[-0-9A-Za-z!#$%&'*+.^_`|~]+|" +
+            "utf_[-0-9A-Za-z!#$%&'*+.^_`|~&&[^8]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "utf_[\x22; \t\r]|ascii[-0-9A-Za-z!#$%&'*+.^_`|~]+|" +
+            "iso-8[-0-9A-Za-z!#$%&'*+.^_`|~&&[^8]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso-8[\x22; \t\r]|" +
+            "iso88[-0-9A-Za-z!#$%&'*+.^_`|~&&[^5]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso88[\x22; \t\r]|" +
+            "iso_8[-0-9A-Za-z!#$%&'*+.^_`|~&&[^8]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso_8[\x22; \t\r]|" +
+            "latin[-0-9A-Za-z!#$%&'*+.^_`|~&&[^-1_]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "latin[\x22; \t\r]|" +
+            "us-as[-0-9A-Za-z!#$%&'*+.^_`|~&&[^c]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "us-as[\x22; \t\r]|utf-8[-0-9A-Za-z!#$%&'*+.^_`|~]+|" +
+            "utf_8[-0-9A-Za-z!#$%&'*+.^_`|~]+|" +
+            "iso-88[-0-9A-Za-z!#$%&'*+.^_`|~&&[^5]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso-88[\x22; \t\r]|" +
+            "iso885[-0-9A-Za-z!#$%&'*+.^_`|~&&[^9]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso885[\x22; \t\r]|" +
+            "iso_88[-0-9A-Za-z!#$%&'*+.^_`|~&&[^5]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso_88[\x22; \t\r]|" +
+            "latin-[-0-9A-Za-z!#$%&'*+.^_`|~&&[^1]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "latin-[\x22; \t\r]|latin1[-0-9A-Za-z!#$%&'*+.^_`|~]+|" +
+            "latin_[-0-9A-Za-z!#$%&'*+.^_`|~&&[^1]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "latin_[\x22; \t\r]|" +
+            "us-asc[-0-9A-Za-z!#$%&'*+.^_`|~&&[^i]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "us-asc[\x22; \t\r]|" +
+            "iso-885[-0-9A-Za-z!#$%&'*+.^_`|~&&[^9]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso-885[\x22; \t\r]|" +
+            "iso8859[-0-9A-Za-z!#$%&'*+.^_`|~&&[^-_]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso8859[\x22; \t\r]|" +
+            "iso_885[-0-9A-Za-z!#$%&'*+.^_`|~&&[^9]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso_885[\x22; \t\r]|latin-1[-0-9A-Za-z!#$%&'*+.^_`|~]+|" +
+            "latin_1[-0-9A-Za-z!#$%&'*+.^_`|~]+|" +
+            "us-asci[-0-9A-Za-z!#$%&'*+.^_`|~&&[^i]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "us-asci[\x22; \t\r]|" +
+            "iso-8859[-0-9A-Za-z!#$%&'*+.^_`|~&&[^-_]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso-8859[\x22; \t\r]|" +
+            "iso8859-[-0-9A-Za-z!#$%&'*+.^_`|~&&[^1]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso8859-[\x22; \t\r]|" +
+            "iso8859_[-0-9A-Za-z!#$%&'*+.^_`|~&&[^1]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso8859_[\x22; \t\r]|" +
+            "iso_8859[-0-9A-Za-z!#$%&'*+.^_`|~&&[^-_]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso_8859[\x22; \t\r]|us-ascii[-0-9A-Za-z!#$%&'*+.^_`|~]+|" +
+            "iso-8859-[-0-9A-Za-z!#$%&'*+.^_`|~&&[^1]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso-8859-[\x22; \t\r]|" +
+            "iso-8859_[-0-9A-Za-z!#$%&'*+.^_`|~&&[^1]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso-8859_[\x22; \t\r]|iso8859-1[-0-9A-Za-z!#$%&'*+.^_`|~]+|" +
+            "iso8859_1[-0-9A-Za-z!#$%&'*+.^_`|~]+|" +
+            "iso_8859-[-0-9A-Za-z!#$%&'*+.^_`|~&&[^1]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso_8859-[\x22; \t\r]|" +
+            "iso_8859_[-0-9A-Za-z!#$%&'*+.^_`|~&&[^1]][-0-9A-Za-z!#$%&'*+.^_`|~]*|" +
+            "iso_8859_[\x22; \t\r]|iso-8859-1[-0-9A-Za-z!#$%&'*+.^_`|~]+|" +
+            "iso-8859_1[-0-9A-Za-z!#$%&'*+.^_`|~]+|" +
+            "iso_8859-1[-0-9A-Za-z!#$%&'*+.^_`|~]+|" +
+            "iso_8859_1[-0-9A-Za-z!#$%&'*+.^_`|~]+" +
+        "))")) {
+        set req.http.x-plone-waf = "body-charset attack-protocol CWE-172";
+    }
     unset req.http.x-plone-boundary;
     # A match keeps a copy of the whole body until the end of the request:
     # another match replaces it.
@@ -567,13 +672,20 @@ sub plone_block_junk_multipart {
 #     }
 sub plone_block_junk_body {
     unset req.http.x-plone-json;
-    # Protocol enforcement: a multipart form without a boundary or a body
-    # (CWE-20), see plone_block_junk_multipart.  This is the way Zope reads the
-    # parameter: a token, or a value in quotes.
-    if (req.method ~ "^(POST|PUT|PATCH)$" &&
+    # Protocol enforcement: a multipart form without a body, or without one
+    # boundary that the rules can check (CWE-20), see
+    # plone_block_junk_multipart.  Zope reads the parameters from left to
+    # right ("; *name *= *"), so the rules take the same boundary only when
+    # there is one boundary parameter, with no quote in front of it (a
+    # "; boundary=" inside a quoted value is no parameter for Zope), and it is
+    # a token or printable ASCII in quotes without a backslash.  Browsers and
+    # HTTP libraries send one token (----WebKitFormBoundary...).
+    if (req.method ~ "^(POST|PUT|PATCH|DELETE)$" &&
         req.http.Content-Type ~ "(?i)^\s*multipart/form-data\s*(;|$)" &&
-        ((!req.http.Transfer-Encoding && std.integer(req.http.Content-Length, 0) == 0) ||
-         req.http.Content-Type !~ "(?i); *boundary *= *(?:[A-Za-z0-9!#$%&'*+.^_`|~-]|\x22(?:[^\\\x22]++|\\.)++\x22)")) {
+        ((req.method != "DELETE" && !req.http.Transfer-Encoding && std.integer(req.http.Content-Length, 0) == 0) ||
+         req.http.Content-Type !~ "(?i); *boundary *= *(?:[A-Za-z0-9!#$%&'*+.^_`|~-]+|\x22[ !#-\[\]-~]+\x22) *(?:;|$)" ||
+         req.http.Content-Type ~ "(?i); *boundary *=[\s\S]*; *boundary *=" ||
+         req.http.Content-Type ~ "\x22[\s\S]*; *(?i:boundary) *=")) {
         set req.http.x-plone-waf = "body-multipart attack-protocol CWE-20";
         call plone_waf_log;
         return (synth(400, "Bad Request"));
@@ -611,10 +723,12 @@ sub plone_block_junk_body {
     }
 
     # Protocol enforcement: the charset of a form (CWE-172, encoding error).
-    # Zope decodes the names of the fields with the charset of the
-    # Content-Type, and in UTF-7, UTF-16 or EBCDIC (cp037) the rules below
-    # don't find them.  Browsers send none, or UTF-8.  Not for JSON:
-    # plone.restapi takes the encoding from the body (plone_block_junk_json).
+    # Zope decodes an urlencoded form with the charset of the Content-Type,
+    # and in UTF-7, UTF-16 or EBCDIC (cp037) the rules below don't find the
+    # names.  A multipart form is decoded part by part, with the charset of
+    # each part (plone_block_junk_multipart); the one of the request counts
+    # too.  Browsers send none, or UTF-8.  Not for JSON: plone.restapi takes
+    # the encoding from the body (plone_block_junk_json).
     if (req.http.x-plone-form ~ "^(multipart/form-data|application/x-www-form-urlencoded|application/x-url-encoded)?$" &&
         req.http.Content-Type ~ "(?i)charset\s*+=\s*+\x22?+(?!(utf[-_]?8|(us-)?ascii|iso[-_]?8859[-_]1|latin[-_]?1)\x22?\s*(;|,|$))") {
         set req.http.x-plone-waf = "body-charset attack-protocol CWE-172";
@@ -659,8 +773,11 @@ sub plone_block_junk_body {
         if (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:(?:[^\r\n]|\r?\n[ \t])*:(default_)?(method|action)\b") != 0) {
             set req.http.x-plone-waf = "body-system CWE-749 CAPEC-1";
         }
-        # The security filter of the catalog (CWE-639), as a field name.
-        elseif (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:(?:[^\r\n]|\r?\n[ \t])*allowedRolesAndUsers") != 0) {
+        # The security filter of the catalog (CWE-639), as a field name, and
+        # as the start of a value (query.i:records=allowedRolesAndUsers_range
+        # for @@querybuilder_html_results), as for an urlencoded form.
+        elseif (bodyaccess.rematch_req_body("(?im)^content-disposition\s*:(?:[^\r\n]|\r?\n[ \t])*allowedRolesAndUsers") != 0 ||
+                bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?i:allowedRolesAndUsers)") != 0) {
             set req.http.x-plone-waf = "body-catalog CWE-639";
         }
         else {
@@ -716,17 +833,17 @@ sub plone_block_junk_body {
     # In multipart, Zope decodes nothing in a name.
     if (req.http.x-plone-waf) {
     } elseif (req.http.x-plone-form == "multipart/form-data") {
-        if (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?sort_on(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?:Title|Description|SearchableText)\r?\n--") == 1 ||
-            bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?sort_on(?::[A-Za-z0-9_-]+)*?:(?:tokens|lines)(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?:(?:(?!\r?\n--)[\s\S])*?\s)?(?:Title|Description|SearchableText)\s") == 1) {
+        if (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?sort_on(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?:Title|Description|SearchableText)\r?\n--") == 1 ||
+            bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?sort_on(?::[A-Za-z0-9_-]+)*?:(?:tokens|lines)(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?:(?:(?!\r?\n--)[\s\S])*?\s)?(?:Title|Description|SearchableText)\s") == 1) {
             set req.http.x-plone-waf = "sort_on-text CWE-20";
-        } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?sort(?:-(?:on|order|limit)(?=[\x22;\s:.]|$)|_(?:order|limit)[:.])") == 1 ||
-                  bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?query\.i(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\nsort[-_](?:on|order|limit)\r?\n--") == 1) {
+        } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?sort(?:-(?:on|order|limit)(?=[\x22;\s:.]|$)|_(?:order|limit)[:.])") == 1 ||
+                  bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?query\.i(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\nsort[-_](?:on|order|limit)\r?\n--") == 1) {
             set req.http.x-plone-waf = "sort-param CWE-20";
-        } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?[A-Za-z0-9_]++\.operator(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?!(?i:and|or)\r?\n--)") == 1) {
+        } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?[A-Za-z0-9_]++\.operator(?::[A-Za-z0-9_-]+)*+(?=[\x22;\s]|$)(?:[^\r\n]|\r?\n[ \t])*\r?\n(?:[^\r\n]++\r?\n)*?\r?\n(?!(?i:and|or)\r?\n--)") == 1) {
             set req.http.x-plone-waf = "operator CWE-20";
-        } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?SearchableText(?:(?::[A-Za-z0-9_-]+)*?:(?:list|tokens|lines)|\.[^\x22;\s]*?:records?)(?=[\x22;\s]|$)") == 1 ||
-                  bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?SearchableText(?!:default(?=[\x22;\s]|$))(?=[\x22;\s:]|$)[\s\S]*?(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?SearchableText(?!:default(?=[\x22;\s]|$))(?=[\x22;\s:]|$)") == 1 ||
-                  (req.http.x-plone-text && bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)=\x22?SearchableText(?!:default(?=[\x22;\s]|$))(?=[\x22;\s:]|$)") == 1)) {
+        } elseif (bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?SearchableText(?:(?::[A-Za-z0-9_-]+)*?:(?:list|tokens|lines)|\.[^\x22;\s]*?:records?)(?=[\x22;\s]|$)") == 1 ||
+                  bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?SearchableText(?!:default(?=[\x22;\s]|$))(?=[\x22;\s:]|$)[\s\S]*?(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?SearchableText(?!:default(?=[\x22;\s]|$))(?=[\x22;\s:]|$)") == 1 ||
+                  (req.http.x-plone-text && bodyaccess.rematch_req_body("(?m)^(?i:content-disposition)\s*:(?:[^\r\n]|\r?\n[ \t])*?[;\s](?i:name)[ \t]*=[ \t]*\x22?SearchableText(?!:default(?=[\x22;\s]|$))(?=[\x22;\s:]|$)") == 1)) {
             set req.http.x-plone-waf = "SearchableText attack-protocol CWE-235 CAPEC-460";
         }
     } elseif (req.http.x-plone-form ~ "^(application/x-www-form-urlencoded|application/x-url-encoded)?$") {
@@ -749,7 +866,7 @@ sub plone_block_junk_body {
     # converter, its : URL encoded too (Zope decodes the name).
     if (!req.http.x-plone-waf &&
         ((req.http.x-plone-form == "multipart/form-data" &&
-          bodyaccess.rematch_req_body("(?im)^content-disposition\s*:(?:[^\r\n]|\r?\n[ \t])*name=\x22?__ac_password") != 0) ||
+          bodyaccess.rematch_req_body("(?im)^content-disposition\s*:(?:[^\r\n]|\r?\n[ \t])*name[ \t]*=[ \t]*\x22?__ac_password") != 0) ||
          (req.http.x-plone-form ~ "^(application/x-www-form-urlencoded|application/x-url-encoded)?$" &&
           bodyaccess.rematch_req_body("(?:^|&)__ac_password(?:(?:[:.]|%3[aA]|%2[eE])[^=&]*)?=") != 0))) {
         set req.http.x-plone-login = "1";
@@ -757,7 +874,10 @@ sub plone_block_junk_body {
     unset req.http.x-plone-form;
     unset req.http.x-plone-json;
     unset req.http.x-plone-api-keys;
-    if (req.http.x-plone-waf) {
+    if (req.http.x-plone-waf ~ "^body-charset ") {
+        call plone_waf_log;
+        return (synth(415, "Unsupported Media Type"));
+    } elseif (req.http.x-plone-waf) {
         call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
