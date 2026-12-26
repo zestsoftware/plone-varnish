@@ -1,0 +1,104 @@
+varnishtest "plone_ratelimit: a login and password in a JSON body, with the limits of the endpoints"
+
+# The login of plone.restapi (JWT) reads a login and password from any JSON
+# body, whatever the method but GET (plone_block_junk_body sets
+# x-plone-login).  Such a body counts for the login limit, and on POST @users
+# or @submit-form for the limit of that endpoint too: either one gives a 429.
+# Allowed requests get a 204 from Varnish itself.
+
+server s1 {
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_ratelimit_users", "2/1h");
+        var.global_set("plone_ratelimit_form", "2/1h");
+        var.global_set("plone_ratelimit_login", "3/1h");
+    }
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (pass);
+    }
+    sub vcl_pass {
+        call plone_ratelimit;
+        return (synth(204));
+    }
+} -start
+
+logexpect l1 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.1' and RespStatus == 429 and ReqURL eq '/++api++/@users'" {
+    expect * * VCL_Log {^waf:ratelimit-users$}
+} -start
+logexpect l2 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.2' and RespStatus == 429 and ReqURL eq '/++api++/form/@submit-form'" {
+    expect * * VCL_Log {^waf:ratelimit-form$}
+} -start
+logexpect l3 -v v1 -g request -q "ReqHeader:X-Forwarded-For eq '192.0.2.3' and RespStatus == 429" {
+    expect * * VCL_Log {^waf:ratelimit-login$}
+} -start
+
+client c1 {
+    # A new user with a login key: the users limit, and the login limit.
+    loop 2 {
+        txreq -req POST -url "/++api++/@users" -hdr "X-Forwarded-For: 192.0.2.1" -hdr "Content-Type: application/json" -body {{"username": "u1", "email": "u1@example.org", "password": "secret123", "login": "x"}}
+        rxresp
+        expect resp.status == 204
+    }
+    txreq -req POST -url "/++api++/@users" -hdr "X-Forwarded-For: 192.0.2.1" -hdr "Content-Type: application/json" -body {{"username": "u1", "email": "u1@example.org", "password": "secret123", "login": "x"}}
+    rxresp
+    expect resp.status == 429
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 192.0.2.1" -hdr "Content-Type: application/json" -body {{"login": "admin", "password": "x"}}
+    rxresp
+    expect resp.status == 429
+
+    # A form with a login and password as data.
+    loop 2 {
+        txreq -req POST -url "/++api++/form/@submit-form" -hdr "X-Forwarded-For: 192.0.2.2" -hdr "Content-Type: application/json" -body {{"block_id": "b1", "data": [{"login": "x", "password": "y"}]}}
+        rxresp
+        expect resp.status == 204
+    }
+    txreq -req POST -url "/++api++/form/@submit-form" -hdr "X-Forwarded-For: 192.0.2.2" -hdr "Content-Type: application/json" -body {{"block_id": "b1", "data": [{"login": "x", "password": "y"}]}}
+    rxresp
+    expect resp.status == 429
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 192.0.2.2" -hdr "Content-Type: application/json" -body {{"login": "admin", "password": "x"}}
+    rxresp
+    expect resp.status == 429
+
+    # Another method than POST, on the REST API and on another path (there
+    # only the preflight of CORS gets through).
+    loop 2 {
+        txreq -req OPTIONS -url "/++api++/@search" -hdr "X-Forwarded-For: 192.0.2.3" -hdr "Content-Type: application/json" -body {{"login": "admin", "password": "x"}}
+        rxresp
+        expect resp.status == 204
+    }
+    txreq -req OPTIONS -url "/news" -hdr "X-Forwarded-For: 192.0.2.3" -hdr "Origin: https://example.org" -hdr "Access-Control-Request-Method: POST" -hdr "Content-Type: application/json" -body {{"login": "admin", "password": "x"}}
+    rxresp
+    expect resp.status == 204
+    txreq -req OPTIONS -url "/news" -hdr "X-Forwarded-For: 192.0.2.3" -hdr "Origin: https://example.org" -hdr "Access-Control-Request-Method: POST" -hdr "Content-Type: application/json" -body {{"login": "admin", "password": "x"}}
+    rxresp
+    expect resp.status == 429
+
+    # Not counted: GET (Zope drops its body), a body of another type, and
+    # JSON without a password.
+    loop 4 {
+        txreq -url "/news" -hdr "X-Forwarded-For: 192.0.2.4" -hdr "Content-Type: application/json" -body {{"login": "admin", "password": "x"}}
+        rxresp
+        expect resp.status == 204
+        txreq -req OPTIONS -url "/news" -hdr "X-Forwarded-For: 192.0.2.4" -hdr "Origin: https://example.org" -hdr "Access-Control-Request-Method: POST" -hdr "Content-Type: text/plain" -body {{"login": "admin", "password": "x"}}
+        rxresp
+        expect resp.status == 204
+        txreq -req OPTIONS -url "/++api++/news" -hdr "X-Forwarded-For: 192.0.2.4" -hdr "Content-Type: application/json" -body {{"login": "admin"}}
+        rxresp
+        expect resp.status == 204
+    }
+} -run
+
+logexpect l1 -wait
+logexpect l2 -wait
+logexpect l3 -wait

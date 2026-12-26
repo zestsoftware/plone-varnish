@@ -346,8 +346,8 @@ myst:
     login form of Classic UI (also as `++view++login`), `__ac_password` in
     the query string or a form of any page, and a JSON body with a login and
     a password anywhere (the JWT login of plone.restapi reads it; a JSON body
-    on any path is read for that, up to the limit of the body, also of a
-    DELETE).  HTTP
+    on any path is read for that, up to the limit of the body, with every
+    method but `GET`, also `OPTIONS`).  HTTP
     Basic authentication is refused once ten failed in a minute: Plone
     answers 401.  On a public page Plone answers a wrong Basic password with
     the page, as to a visitor, so those guesses only count for the general
@@ -369,6 +369,10 @@ myst:
     listing block with a full-text criterion counts too, on every page
     view.  Only `SearchableText`: a search in `Title` or `Description`
     doesn't count.
+
+  A request counts for the login limit and the one of its endpoint apart: a
+  login and password in the body of `POST @users` or `@submit-form` count
+  for both, and either one used up gives the 429.
 
   The path counts as Zope reads it (`@login/` is `@login`), and an IPv6
   client counts per /64 of its address (`x-client-key` of

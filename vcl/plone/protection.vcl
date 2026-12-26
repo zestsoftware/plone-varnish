@@ -690,7 +690,11 @@ sub plone_block_junk_body {
         call plone_waf_log;
         return (synth(400, "Bad Request"));
     }
-    if (req.method !~ "^(POST|PUT|PATCH|DELETE)$" ||
+    # Zope keeps the body of every method but GET, and the login of
+    # plone.restapi (JWT) reads a login and password from a JSON body
+    # whatever the method: for the other methods (OPTIONS, HEAD, ...) only
+    # that is read, below.
+    if (req.method == "GET" ||
         (!req.http.Transfer-Encoding && std.integer(req.http.Content-Length, 0) == 0)) {
         return;
     }
@@ -714,6 +718,14 @@ sub plone_block_junk_body {
         }
     } elseif (req.http.x-plone-form == "application/json") {
         # Only for the login and password below.
+        set req.http.x-plone-json = "login";
+    }
+    if (req.method !~ "^(POST|PUT|PATCH|DELETE)$") {
+        if (req.http.x-plone-form != "application/json") {
+            unset req.http.x-plone-form;
+            unset req.http.x-plone-json;
+            return;
+        }
         set req.http.x-plone-json = "login";
     }
     if (req.http.x-plone-form !~ "^(multipart/form-data|application/x-www-form-urlencoded|application/x-url-encoded)?$" &&
@@ -2123,31 +2135,36 @@ sub plone_ratelimit {
         # above used up the limit.  A script with the right password isn't
         # counted.
         set req.http.x-plone-waf = "ratelimit-login CWE-307 OAT-008";
-    } elseif (req.method == "POST" && !req.http.x-plone-nomail &&
+    }
+    # The limits of the endpoints count apart from the login limit: a login
+    # and password in the JSON of POST @users or @submit-form (the login of
+    # plone.restapi reads them from any JSON body) count for both, and a 429
+    # comes when either is used up.  The first one names the rule.
+    if (req.method == "POST" && !req.http.x-plone-nomail &&
               req.http.x-plone-rl ~ "^[^?]*/(@|%40)(email-notification|validate-email-address|users/[^/?]+/reset-password)(\?|$)") {
         # A password change has a body, and sends no mail.  The form block
         # mails a code to any address typed in (@validate-email-address).
         var.set("plone_ratelimit", "mail");
         call plone_ratelimit_setting;
-        if (vsthrottle.is_denied("mail:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
+        if (vsthrottle.is_denied("mail:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period")) && !req.http.x-plone-waf) {
             set req.http.x-plone-waf = "ratelimit-mail CWE-799 OAT-017";
         }
     } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)submit-form(\?|$)") {
         var.set("plone_ratelimit", "form");
         call plone_ratelimit_setting;
-        if (vsthrottle.is_denied("form:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
+        if (vsthrottle.is_denied("form:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period")) && !req.http.x-plone-waf) {
             set req.http.x-plone-waf = "ratelimit-form CWE-799 OAT-017";
         }
     } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)users(\?|$)") {
         var.set("plone_ratelimit", "users");
         call plone_ratelimit_setting;
-        if (vsthrottle.is_denied("users:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
+        if (vsthrottle.is_denied("users:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period")) && !req.http.x-plone-waf) {
             set req.http.x-plone-waf = "ratelimit-users CWE-799 OAT-019";
         }
     } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)comments(/[^/?]*)?(\?|$)") {
         var.set("plone_ratelimit", "comments");
         call plone_ratelimit_setting;
-        if (vsthrottle.is_denied("comments:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
+        if (vsthrottle.is_denied("comments:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period")) && !req.http.x-plone-waf) {
             set req.http.x-plone-waf = "ratelimit-comments CWE-799 OAT-017";
         }
     } elseif (req.http.Cookie !~ "(^|;\s*)(__ac|auth_token)=" && !req.http.Authorization &&
@@ -2159,7 +2176,7 @@ sub plone_ratelimit {
         # x-plone-fts, set by plone_block_junk_json).
         var.set("plone_ratelimit", "search");
         call plone_ratelimit_setting;
-        if (vsthrottle.is_denied("search:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period"))) {
+        if (vsthrottle.is_denied("search:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period")) && !req.http.x-plone-waf) {
             set req.http.x-plone-waf = "ratelimit-search CWE-770 OAT-015";
         }
     }
