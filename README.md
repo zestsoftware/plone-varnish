@@ -38,7 +38,7 @@ and what you may have to do before you update.
 
 - ✅ **Stops vulnerability scans** (forced browsing, restricted file access).
   `.php`, `wp-login`, `.env`, `.git`,
-  `node_modules`, `/etc/passwd`, private keys, the login pages of other
+  `node_modules`, `/etc/passwd` and other system files, private keys, the login pages of other
   software: answered by Varnish, never by Plone.  Of 2,257 scanner requests
   in one day on a production site, Varnish answered 1,753 itself.
 - ✅ **Prevents access to management views and internal components** (admin

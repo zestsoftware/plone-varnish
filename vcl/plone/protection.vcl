@@ -1496,11 +1496,12 @@ sub plone_detect_software {
         # Outlook on the web, Autodiscover, and the Exchange Control Panel:
         # the acronym ecp only with the paths of Exchange below it.
         set req.http.x-plone-software = "exchange";
-    } elseif (req.http.x-plone-path ~ "(?i)^/(global-protect/((pre)?login\.esp$|portal/)|(\+|%2b)cscoe(\+|%2b)/|remote/login(/|$)|dana-na(/|$)|vpn/(index\.html$|js/rdx/|pluginlist\.xml$)|sslvpn/(login\.html|login/login)$)") {
-        # GlobalProtect, Cisco, Fortinet, Pulse Secure (/dana-na), Citrix
-        # NetScaler (/vpn), SonicWall (/sslvpn) and other SSL VPN appliances.
-        # The ordinary words vpn and sslvpn only with the files of the
-        # appliances.
+    } elseif (req.http.x-plone-path ~ "(?i)^/(global-protect/((pre)?login\.esp$|portal/)|sslmgr(/|$)|(\+|%2b)cscoe(\+|%2b)/|remote/login(/|$)|dana-na(/|$)|vpn/(index\.html$|js/rdx/|pluginlist\.xml$)|sslvpn/(login\.html|login/login)$)") {
+        # GlobalProtect (also its SSL manager /sslmgr, CVE-2019-1579), Cisco,
+        # Fortinet, Pulse Secure (/dana-na), Citrix NetScaler (/vpn),
+        # SonicWall (/sslvpn) and other SSL VPN appliances.  The ordinary
+        # words vpn and sslvpn only with the files of the appliances; sslmgr
+        # is no word, and is blocked by itself.
         set req.http.x-plone-software = "vpn";
     } elseif (req.http.x-plone-path ~ "(?i)^/umbraco(/|$)") {
         set req.http.x-plone-software = "umbraco";
@@ -1602,8 +1603,15 @@ sub plone_block_junk_query {
     #
     # More attacks, in every parameter but SearchableText (x-plone-params),
     # where a visitor may search for such text:
+    # - UNION-based SQL injection (CWE-89) with a tab, a line break or an
+    #   encoded comment between the words (UNION%09SELECT%09*,
+    #   %2f**%2funion%2f**%2fselect);
     # - time-based blind SQL injection (CWE-89): a delay whatever comes before
     #   it (sleep(if(1=1,6,0)), ||pg_sleep(1));
+    # - cross-site scripting (XSS, CWE-79) without a tag: an event handler
+    #   after a quote, space or slash that calls something (onload=alert(,
+    #   "onmouseover="alert(), or alert(document.domain), also encoded twice;
+    #   a parameter name such as onderwerp=eval(2024) is no handler;
     # - server-side template injection (SSTI, CWE-1336): {{7*7}}, ${7*7},
     #   #{7*7} and {{groovy}} or {{async}} blocks;
     # - PHP-CGI argument injection (RCE, CVE-2024-4577): a parameter name that
@@ -1615,13 +1623,15 @@ sub plone_block_junk_query {
     #
     # One chain: the first match names the attack.
     if (req.http.x-plone-query ~ "(?i)(\b|%[0-9a-f]{2})union(\s|\+|%20|/\*\*/)+(all(\s|\+|%20|/\*\*/)+)?select(\s|\+|%20|/\*\*/)+([0-9*]+(,|%2c)|null(,|%2c)|'|%27|[a-z_]+(\(|%28)|(\(|%28)select)" ||
+        req.http.x-plone-params ~ "(?i)(?:\b|%[0-9a-f]{2})union(?:\s|\+|%(?:25)?(?:09|0a|0d|20)|(?:/|%2f)(?:\*|%2a){2}(?:/|%2f)){1,10}(?:all(?:\s|\+|%(?:25)?(?:09|0a|0d|20)|(?:/|%2f)(?:\*|%2a){2}(?:/|%2f)){1,10})?select(?:\s|\+|%(?:25)?(?:09|0a|0d|20)|(?:/|%2f)(?:\*|%2a){2}(?:/|%2f)){1,10}(?:[0-9]+(?:,|%2c)|null|\*|%2a|'|%27|[a-z_]+(?:\(|%28)|(?:\(|%28)select)" ||
         req.http.x-plone-query ~ "(?i)(select|and|or|if|[(,;'*/]|%2[789ac]|%3b)(\+|%20|\(|%28)*(pg_)?sleep(\(|%28)[0-9]+(\)|%29)" ||
         req.http.x-plone-query ~ "(?i)(waitfor(\+|%20)+delay(\+|%20)+('|%27)|(extractvalue|updatexml)(\(|%28)[^&]*(,|%2c))" ||
         req.http.x-plone-query ~ "(?i)('|%27)(\+|%20)*(or|and)(\+|%20)+('|%27)?([0-9]+)('|%27)?(=|%3d)('|%27)?[0-9]" ||
         req.http.x-plone-params ~ "(?i)(pg_)?sleep(\(|%28)(\+|%20)*([0-9]+(\+|%20)*(\)|%29)|if(\(|%28))") {
         set req.http.x-plone-waf = "query-attack attack-sqli CWE-89 CAPEC-66";
     } elseif (req.http.x-plone-query ~ "(?i)(<|%(25)?3c)(svg|img|iframe|body)(/|%2f|\+|%20)[^&]{0,100}on(load|error)(=|%3d)" ||
-              req.http.x-plone-query ~ "(?i)(<|%(25)?3c)script[^&]{0,100}(alert|confirm|prompt|eval)(\(|%28)") {
+              req.http.x-plone-query ~ "(?i)(<|%(25)?3c)script[^&]{0,100}(alert|confirm|prompt|eval)(\(|%28)" ||
+              req.http.x-plone-params ~ "(?i)(?:['\x22 +/]|%(?:25)?(?:2[027f]|09|0a|0d))on[a-z]{4,20}(?:=|%(?:25)?3d)(?:%(?:25)?2[27]|'|\+|%(?:25)?20){0,5}(?:alert|confirm|prompt|eval)(?:\(|%(?:25)?28|`|%(?:25)?60)|(?:alert|confirm|prompt)(?:\(|%(?:25)?28)(?:%(?:25)?2[27]|')?document(?:\.|_)(?:domain|cookie)") {
         set req.http.x-plone-waf = "query-attack attack-xss CWE-79 CAPEC-63";
     } elseif (req.http.x-plone-query ~ "(?i)(\$|%24)(\{|%7b)(jndi(:|%3a)|[^}&]{0,20}?(\$|%24)(\{|%7b)|(:|%3a){2}-)") {
         set req.http.x-plone-waf = "query-attack attack-rce CWE-917 CVE-2021-44228";
@@ -1636,10 +1646,11 @@ sub plone_block_junk_query {
     }
 
     # Path traversal (CWE-22) and local file inclusion (LFI): OS files
-    # (/etc/passwd, win.ini) and file://, in any other parameter: a visitor
-    # may search for ../../etc/passwd.
+    # (/etc/passwd, /etc/shadow, /etc/hosts, /etc/group, win.ini) and
+    # file://, in any other parameter: a visitor may search for
+    # ../../etc/passwd.
     if (req.http.x-plone-params ~ "(?i)((\.|%(25)?2e){2}(/|\\|%(25)?(2f|5c))){2}" ||
-        req.http.x-plone-params ~ "(?i)((/|%(25)?2f)etc(/|%(25)?2f)+passwd|(=|/|\\|%(25)?(2f|5c))win\.ini|=file(:|%3a)(/|%2f){2})") {
+        req.http.x-plone-params ~ "(?i)((/|%(25)?2f)etc(/|%(25)?2f)+passwd|(?:/|\\|%(?:25)?(?:2f|5c))etc(?:/|%(?:25)?2f)+(?:shadow|hosts|group)\b|(=|/|\\|%(25)?(2f|5c))win\.ini|=file(:|%3a)(/|%2f){2})") {
         set req.http.x-plone-waf = "query-files attack-lfi CWE-22 CAPEC-126";
     }
 
@@ -1775,19 +1786,29 @@ sub plone_block_junk_system {
 # ones where an editor's content can look like a scan.
 sub plone_block_junk_path {
     # - Path traversal (CWE-22), also double encoded (CWE-174: %252e%252e%252f
-    #   or %252e%252e/), and /etc/passwd;
+    #   or %252e%252e/), and /etc/passwd, /etc/shadow and /etc/hosts;
     # - SQL injection (SQLi, CWE-89) after an apostrophe (union select,
     #   sleep(8): a Plone id has neither);
+    # - cross-site scripting (XSS, CWE-79): an event handler that calls
+    #   something, or alert(document.domain)
+    #   (help'onmouseover=alert(document.domain)): a Plone id has no = and no
+    #   call;
+    # - OS command injection (RCE, CWE-78): a command after a semicolon or $(,
+    #   also encoded (%3Bcurl%20...): a Plone id has no semicolon;
     # - protocol enforcement, invalid characters: those that are never in the
     #   path of a Plone site.  Double quotes, <>, backslash, {}, |, ^, backtick,
     #   encoded control characters (the null byte, CWE-158, and the CRLF of HTTP
     #   header injection, CWE-113: %0D%0A), and == or && from JavaScript cut out
     #   of the bundles.  This includes links scraped from the JSON in Volto's
     #   pages, with escaped slashes.
-    if (req.http.x-plone-path ~ "(?i)(\.|%(25)*2e){2}(/|\\|%(25)*(2f|5c)|$)|etc(/|%(25)*2f)passwd") {
+    if (req.http.x-plone-path ~ "(?i)(\.|%(25)*2e){2}(/|\\|%(25)*(2f|5c)|$)|etc(/|%(25)*2f)passwd|(?:^|/|%(?:25)*2f)etc(?:/|%(?:25)*2f)(?:shadow|hosts)(?:/|$)") {
         set req.http.x-plone-waf = "characters attack-lfi CWE-22 CAPEC-126";
     } elseif (req.http.x-plone-path ~ "(?i)('|%27)[^/]{0,40}(union(\+|%20|/\*\*/)+(all(\+|%20)+)?select(\+|%20|\(|%28)|sleep(\(|%28)[0-9])") {
         set req.http.x-plone-waf = "characters attack-sqli CWE-89 CAPEC-66";
+    } elseif (req.http.x-plone-path ~ "(?i)on[a-z]{4,20}(?:=|%(?:25)?3d)(?:%(?:25)?27|'|%(?:25)?20){0,5}(?:alert|confirm|prompt|eval)(?:\(|%(?:25)?28)|(?:alert|confirm|prompt)(?:\(|%(?:25)?28)(?:%(?:25)?27|')?document(?:\.|_)(?:domain|cookie)") {
+        set req.http.x-plone-waf = "characters attack-xss CWE-79 CAPEC-63";
+    } elseif (req.http.x-plone-path ~ "(?i)(?:;|%(?:25)?3b|\$\(|%(?:25)?24%(?:25)?28)(?:\+|%(?:25)?20|%(?:25)?09){0,5}(?:id|whoami|uname|cat|wget|curl|ping|nslookup|sh|bash|sleep|echo|nc|python[0-9.]*|perl)(?:\+|%(?:25)?20|%(?:25)?09|;|%(?:25)?3b|/|$)") {
+        set req.http.x-plone-waf = "characters attack-rce CWE-78 CAPEC-88";
     } elseif (req.http.x-plone-path ~ "(?i)%0[ad]") {
         set req.http.x-plone-waf = "characters attack-protocol CWE-113";
     } elseif (req.http.x-plone-path ~ "(?i)%(0[0-9a-f]|1[0-9a-f]|7f)") {
