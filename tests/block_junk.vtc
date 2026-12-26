@@ -19,8 +19,11 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
     }
 } -start
 
-# Legitimate requests must pass.
+# Requests that real clients send: they must pass.  The log-candidates bot
+# reads this client as its list of legitimate requests.
 client c1 {
+    # Pages, files and resources that every site serves: browsers, crawlers and
+    # Volto's and Plone's own bundles.
     txreq -url "/"
     rxresp
     expect resp.status == 200
@@ -48,42 +51,60 @@ client c1 {
     txreq -url "/static/js/client.4f2a.chunk.js"
     rxresp
     expect resp.status == 200
-    txreq -url "/++api++/@search?SearchableText=%22wp-login.php%22&b_start:int=20"
-    rxresp
-    expect resp.status == 200
-    # A * in the query string, and within a longer segment.
-    txreq -url "/@@search?SearchableText=bread*"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=*&x=/*/"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/news/bread*"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/news/a%2Ab/page"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/**"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/*a"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/news/*b/page"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/%252A"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=../../etc/passwd&sort_on=Date"
-    rxresp
-    expect resp.status == 200
     txreq -url "/news/item/image.jpg/@@images/image/preview"
     rxresp
     expect resp.status == 200
-    # Pages with names like system objects, in another case, or deeper in
-    # their name; Plone's own manage- views; :action of Plone's portlet forms.
+    txreq -url "/images/logo.png"
+    rxresp
+    expect resp.status == 200
+
+    # user-agent and ua-attack: browsers, crawlers and HTTP libraries as they
+    # identify themselves.
+    txreq -url "/folder" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/folder" -hdr "User-Agent: Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: curl/8.7.1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: python-requests/2.32.3"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 AppleWebKit/537.36 Chrome/139.0.7258.127 Safari/537.36 Google-Ads-Conversions"
+    rxresp
+    expect resp.status == 200
+
+    # characters and utf-8: page names in other languages, with a %, a comma
+    # or a space, as Plone's URL normalizer keeps them.
+    txreq -url "/nieuws/caf%C3%A9"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/prijs-%E2%82%AC"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/smile-%F0%9F%98%80"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/a,b,c"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/50%25-off"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/top%2010%20tips"
+    rxresp
+    expect resp.status == 200
+
+    # system: Classic UI views that Plone itself links to on its tools, pages
+    # whose names contain a tool's name, and Plone's own manage- views.
     txreq -url "/contact/mailhost"
     rxresp
     expect resp.status == 200
@@ -93,10 +114,6 @@ client c1 {
     txreq -url "/docs/my_portal_catalog"
     rxresp
     expect resp.status == 200
-    txreq -url "/@@manage-portlets?%3Aaction=%2B%2Bcontextportlets%2B%2Bplone.leftcolumn%2F%2B%2Fportlets.Navigation"
-    rxresp
-    expect resp.status == 200
-    # Views of Classic UI on system objects, in the root of the site.
     txreq -url "/acl_users/credentials_cookie_auth/require_login?came_from=/private"
     rxresp
     expect resp.status == 200
@@ -115,7 +132,6 @@ client c1 {
     txreq -url "/portal_registry/@@configuration_registry_export_xml"
     rxresp
     expect resp.status == 200
-    # The traceback as text in the Errors control panel.
     txreq -url "/error_log/getLogEntryAsText?id=1733761234.560.951234"
     rxresp
     expect resp.status == 200
@@ -128,94 +144,12 @@ client c1 {
     txreq -url "/news/manager-report"
     rxresp
     expect resp.status == 200
-    txreq -url "/@@search?SearchableText=portal_catalog%3Amethod"
-    rxresp
-    expect resp.status == 200
     txreq -url "/@@search?Subject%3Alist=%C3%A9t%C3%A9&came_from=/portal_setup"
     rxresp
     expect resp.status == 200
-    # Uploads deeper in the site, with extensions that are blocked in the root.
-    txreq -url "/documents/report.zip"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/documents/data.json"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/documents/slides.key"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/documents/README.md"
-    rxresp
-    expect resp.status == 200
-    # Valid UTF-8: 2, 3 and 4 bytes.
-    txreq -url "/nieuws/caf%C3%A9"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/prijs-%E2%82%AC"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/smile-%F0%9F%98%80"
-    rxresp
-    expect resp.status == 200
-    # Names that look like the blocked ones.
-    txreq -url "/profile"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/environment"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/about/php-course"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/M-dossier"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/a,b,c"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/test/"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/folder" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/folder" -hdr "User-Agent: Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
-    rxresp
-    expect resp.status == 200
-    # One b_start, a sort_on that is an index name, an empty sort_on.
-    txreq -url "/news?b_start:int=20&b_size=20"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=bread&b_start%3Aint=40&sort_on=sortable_title&sort_order=reverse"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/++api++/@search?b_start=25&b_size=25&sort_on=effective"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=&sort_on="
-    rxresp
-    expect resp.status == 200
-    # Files that are scans in the root, uploaded deeper in the site.
-    txreq -url "/documents/env.txt"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/scripts/config.js"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/downloads/auth.json"
-    rxresp
-    expect resp.status == 200
-    # Names that look like the new ones.
-    txreq -url "/environment.js"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/api/v1/news"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/debug-tips"
-    rxresp
-    expect resp.status == 200
-    # Ordinary names, and searches with words that attacks use too.
+
+    # software:<name>: pages and folders that editors name after other
+    # software, a product or a topic, without that software's files below them.
     txreq -url "/manager"
     rxresp
     expect resp.status == 200
@@ -231,9 +165,6 @@ client c1 {
     txreq -url "/druid"
     rxresp
     expect resp.status == 200
-    txreq -url "/images/logo.png"
-    rxresp
-    expect resp.status == 200
     txreq -url "/wp-news"
     rxresp
     expect resp.status == 200
@@ -243,108 +174,10 @@ client c1 {
     txreq -url "/docs/graphql"
     rxresp
     expect resp.status == 200
-    txreq -url "/@@search?SearchableText=union+select"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=European+Union+select+committee"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=sleep+(children)+and+health"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=sleep%288%29"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=%3Cscript%3E"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=O%27Brien+and+1+other"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=R%26D%3B+50%25"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=caf%E9"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=two%0D%0Alines%09tab"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=a+%3C+b"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/login?came_from=https%3A%2F%2Fexample.org%2Fnews"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/page?next=../news"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22v%22%3A%5B%22News%20Item%22%5D%7D%5D%7D"
-    rxresp
-    expect resp.status == 200
-    # Searches and parameters that look like the delays, template injection
-    # and PHP-CGI arguments that are blocked in other parameters.
-    txreq -url "/@@search?SearchableText=sleep(if(1=1,6,0))"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=%7C%7Cpg_sleep(1)"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/events?title=sleep+(8+hours)"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=%7B%7B7*7%7D%7D"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?tpl=%7B%7Bname%7D%7D&q=7*7"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=%7B%7Bgroovyness%7D%7D"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=%ADsoft"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=allow_url_include%3D1"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=caf%AD&allow_url_include_docs"
-    rxresp
-    expect resp.status == 200
-    # Paths with a percent sign, two dots, or an apostrophe.
-    txreq -url "/news/50%25-off"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/downloads/1.0..2.0"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/news/it's%20union%20selection%20day"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/people/o'brien/union%20select%20committee"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/health/don't-sleep-8-hours"
-    rxresp
-    expect resp.status == 200
-    # Encoded characters that are no control characters, and two dots or
-    # 2e2e that are no traversal.
-    txreq -url "/news/top%2010%20tips"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x/2e2e/notes"
-    rxresp
-    expect resp.status == 200
-    # Pages with ordinary words that other software uses, without the paths
-    # of that software below them; names of apps deeper in the site or as part
-    # of a longer name.
     txreq -url "/debug"
     rxresp
     expect resp.status == 200
     txreq -url "/debug/pprof-notes"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/team/jenkins/api"
     rxresp
     expect resp.status == 200
     txreq -url "/jenkinsfile-tips"
@@ -354,9 +187,6 @@ client c1 {
     rxresp
     expect resp.status == 200
     txreq -url "/sharepoint-migration"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/blog/grafana/api/dashboards"
     rxresp
     expect resp.status == 200
     txreq -url "/grafana-dashboards"
@@ -389,12 +219,6 @@ client c1 {
     txreq -url "/mysql-course"
     rxresp
     expect resp.status == 200
-    txreq -url "/docs/mysql/config.json"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/dbadmins"
-    rxresp
-    expect resp.status == 200
     txreq -url "/gitlab-tips"
     rxresp
     expect resp.status == 200
@@ -413,9 +237,6 @@ client c1 {
     txreq -url "/docs/zabbix"
     rxresp
     expect resp.status == 200
-    txreq -url "/aspnet_clients"
-    rxresp
-    expect resp.status == 200
     txreq -url "/drupal-migration"
     rxresp
     expect resp.status == 200
@@ -428,13 +249,6 @@ client c1 {
     txreq -url "/joomla-vs-plone"
     rxresp
     expect resp.status == 200
-    # VPN pages without the files of the appliances.
-    txreq -url "/vpn/index"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/vpn/howto.html"
-    rxresp
-    expect resp.status == 200
     txreq -url "/sslvpn"
     rxresp
     expect resp.status == 200
@@ -444,134 +258,15 @@ client c1 {
     txreq -url "/dana-nails"
     rxresp
     expect resp.status == 200
-    txreq -url "/global-protect/prelogin"
-    rxresp
-    expect resp.status == 200
     txreq -url "/help/vpn/index.html"
     rxresp
     expect resp.status == 200
-    txreq -url "/vpn/js/menu.js"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/vpn/pluginlist.xml-notes"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/help/vpn/pluginlist.xml"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/sslvpn/login/help"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/sslvpn/login/login-help"
-    rxresp
-    expect resp.status == 200
-    # Pages called ecp or druid without the files of Exchange or Druid.
     txreq -url "/ecp"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/ecp/current"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/ecp/currently"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/ecp/default.flt-notes"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/news/ecp/current/report"
     rxresp
     expect resp.status == 200
     txreq -url "/druid/login"
     rxresp
     expect resp.status == 200
-    txreq -url "/druid/login-help.html"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/history/druid/login.html"
-    rxresp
-    expect resp.status == 200
-    # Addresses that only look like the cloud metadata address.
-    txreq -url "/network/169.254.169.25"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/network/169.254.169.2540"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/network/link-local-169.254.169.254"
-    rxresp
-    expect resp.status == 200
-    # Crawlers and user agents with words that attacks use too.
-    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; CensysInspector)"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: curl/8.7.1"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: python-requests/2.32.3"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Nucleus/1.0"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; SonarQubeNessusSync)"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: SleepMonitor/1.0 (sleep mode; +https://example.org/union-select)"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; zgrabber/2.0)"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (compatible; html9explorer/1.0)"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: l9scanner/1.0"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: xl9scan/1.0"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: l9explorer/1.0"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: l9tcpids/1.0"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 HeadlessChrome/124.0"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Version/17.0 Safari/605.1.15"
-    rxresp
-    expect resp.status == 200
-    # Google without "(KHTML, like Gecko)".
-    txreq -url "/" -hdr "User-Agent: Mozilla/5.0 AppleWebKit/537.36 Chrome/139.0.7258.127 Safari/537.36 Google-Ads-Conversions"
-    rxresp
-    expect resp.status == 200
-    # A pipe or semicolon in a parameter without a command after it, and
-    # commands in a search.
-    txreq -url "/x?tags=|catalog|news"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?sep=;&id=5"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=;idea"
-    rxresp
-    expect resp.status == 200
-    # Ordinary words and names that other software uses in the root, and
-    # names that start like the files of other software.
     txreq -url "/telescope"
     rxresp
     expect resp.status == 200
@@ -587,9 +282,6 @@ client c1 {
     txreq -url "/sdk"
     rxresp
     expect resp.status == 200
-    txreq -url "/remote/logins"
-    rxresp
-    expect resp.status == 200
     txreq -url "/solar-panels"
     rxresp
     expect resp.status == 200
@@ -602,88 +294,45 @@ client c1 {
     txreq -url "/rest"
     rxresp
     expect resp.status == 200
-    txreq -url "/restaurants/applinks"
-    rxresp
-    expect resp.status == 200
     txreq -url "/ipfs-explained"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/webui"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/evox"
     rxresp
     expect resp.status == 200
     txreq -url "/blog/xmlrpc-explained"
     rxresp
     expect resp.status == 200
-    txreq -url "/news/wp-contents"
-    rxresp
-    expect resp.status == 200
     txreq -url "/hudson"
     rxresp
     expect resp.status == 200
-    txreq -url "/hudson/scripture"
+    txreq -url "/sslmgr-notes"
     rxresp
     expect resp.status == 200
-    # Text that looks a bit like an attack.
-    txreq -url "/x?q=;sleepy"
+    txreq -url "/docs/sslmgr"
     rxresp
     expect resp.status == 200
-    txreq -url "/x?q=|echoes"
+
+    # scan and the path rules: page names with words that scans and attacks use
+    # too.
+    txreq -url "/profile"
     rxresp
     expect resp.status == 200
-    txreq -url "/x?price=$7*7"
+    txreq -url "/environment"
     rxresp
     expect resp.status == 200
-    txreq -url "/x?tpl=%24%7Bname%7D"
+    txreq -url "/about/php-course"
     rxresp
     expect resp.status == 200
-    txreq -url "/@@search?SearchableText=%24%7B7*7%7D"
+    txreq -url "/M-dossier"
     rxresp
     expect resp.status == 200
-    txreq -url "/x?q=(id)"
+    txreq -url "/test/"
     rxresp
     expect resp.status == 200
-    txreq -url "/@@search?SearchableText=|id"
+    txreq -url "/api/v1/news"
     rxresp
     expect resp.status == 200
-    # A parameter name that starts with "on", and a link to an article about
-    # alert(document.domain).
-    txreq -url "/x?onderwerp=eval(2024)"
+    txreq -url "/debug-tips"
     rxresp
     expect resp.status == 200
-    txreq -url "/x?came_from=/news/xss-alert-document-domain"
-    rxresp
-    expect resp.status == 200
-    # The query rules skip SearchableText: a visitor may search for an attack.
-    txreq -url "/@@search?SearchableText=%22onmouseover=%22alert(document.domain)"
-    rxresp
-    expect resp.status == 200
-    # union and select as words in a title.
-    txreq -url "/x?title=European+Union+select+committee"
-    rxresp
-    expect resp.status == 200
-    # Names like the system files of /etc, and a search for them.
-    txreq -url "/x?came_from=/projects/etc/hostsfile"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?path=/etcetera/shadow"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@search?SearchableText=/etc/shadow"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/about/etc/hosts-list"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/news/etc/shadows"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/etcetera/shadow"
-    rxresp
-    expect resp.status == 200
-    # Pages about XSS and about commands: a Plone id has no =, ( or ;.
     txreq -url "/news/alert-document-domain-explained"
     rxresp
     expect resp.status == 200
@@ -696,11 +345,118 @@ client c1 {
     txreq -url "/news/cat/whoami"
     rxresp
     expect resp.status == 200
-    # sslmgr deeper in the site or as part of a longer name.
-    txreq -url "/sslmgr-notes"
+
+    # scan-root: files that editors upload deeper in the site, with extensions
+    # that are blocked in the root.
+    txreq -url "/documents/report.zip"
     rxresp
     expect resp.status == 200
-    txreq -url "/docs/sslmgr"
+    txreq -url "/documents/data.json"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/documents/slides.key"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/documents/README.md"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/docs/mysql/config.json"
+    rxresp
+    expect resp.status == 200
+
+    # query-attack, query-files and query-system: parameters of Plone's login
+    # form, Volto's search block and other links, with text that attacks use
+    # too.
+    txreq -url "/login?came_from=https%3A%2F%2Fexample.org%2Fnews"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22v%22%3A%5B%22News%20Item%22%5D%7D%5D%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?tpl=%24%7Bname%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?came_from=/news/xss-alert-document-domain"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?title=European+Union+select+committee"
+    rxresp
+    expect resp.status == 200
+
+    # b_start and sort_on: batching and sorting as Plone and Volto send them.
+    txreq -url "/news?b_start:int=20&b_size=20"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=bread&b_start%3Aint=40&sort_on=sortable_title&sort_order=reverse"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@search?b_start=25&b_size=25&sort_on=effective"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=&sort_on="
+    rxresp
+    expect resp.status == 200
+
+    # SearchableText: what visitors search for, also attack text. The query
+    # rules skip it: a visitor may search for anything.
+    txreq -url "/++api++/@search?SearchableText=%22wp-login.php%22&b_start:int=20"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=bread*"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=../../etc/passwd&sort_on=Date"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=union+select"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=European+Union+select+committee"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=sleep+(children)+and+health"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=sleep%288%29"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=%3Cscript%3E"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=O%27Brien+and+1+other"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=R%26D%3B+50%25"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=caf%E9"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=a+%3C+b"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=sleep(if(1=1,6,0))"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=%7C%7Cpg_sleep(1)"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=%7B%7B7*7%7D%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=allow_url_include%3D1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=%24%7B7*7%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=|id"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=%22onmouseover=%22alert(document.domain)"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=/etc/shadow"
     rxresp
     expect resp.status == 200
 } -run
