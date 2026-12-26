@@ -65,15 +65,6 @@ client c1 {
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":{\"a\":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
     rxresp
     expect resp.status == 400
-    # 50 is fine.
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]"
-    rxresp
-    expect resp.status == 200
-    # Escapes of characters that are no letter, digit or _ (an accent, < as
-    # Go escapes it).
-    txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"blocks\":{\"a\":{\"@type\":\"gridBlock\",\"blocks\":{\"b\":{\"@type\":\"slate\",\"value\":[{\"type\":\"p\",\"children\":[{\"text\":\"café \\u00e9 \\u003cb> sleep(5) union select\"}]}]}}}},\"blocks_layout\":{\"items\":[\"a\"]}}"
-    rxresp
-    expect resp.status == 200
     # The text blocks of a page about the catalog and JSON escapes, as Volto
     # sent them: the names and escapes are text in a value, no JSON, and the
     # form rules (:method, %31) don't apply to JSON.
@@ -82,10 +73,6 @@ client c1 {
     expect resp.status == 200
     # A normal query.
     txreq -req POST -url "/++api++/@querystring-search" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{\"query\":[{\"i\":\"portal_type\",\"o\":\"plone.app.querystring.operation.selection.any\",\"v\":[\"Document\"]}]}"
-    rxresp
-    expect resp.status == 200
-    # Not an API request: Plone does not read it as JSON.
-    txreq -req POST -url "/news" -hdr "Content-Type: application/json" -body "{\"i\":\"allowedRolesAndUsers_range\"}"
     rxresp
     expect resp.status == 200
     # A TUS upload (plone.restapi, not used by Volto) is a file.

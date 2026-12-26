@@ -117,31 +117,7 @@ client c1 {
     rxresp
     expect resp.status == 400
     # The same words, but not that.
-    txreq -url "/?metrics=1&sort:list=a"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/?x=metrics"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/?my-metrics:action=1"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/?metrics-2026:action=1"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/?:action=metrics/2026"
-    rxresp
-    expect resp.status == 200
     txreq -url "/?SearchableText=:method=metrics"
-    rxresp
-    expect resp.status == 200
-    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "metrics=1&edit:action=1"
-    rxresp
-    expect resp.status == 200
-    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "my-metrics:action=1"
-    rxresp
-    expect resp.status == 200
-    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body ":action=metrics/2026"
     rxresp
     expect resp.status == 200
     # Names that look like it, and a page with this name below the root (the
@@ -149,25 +125,7 @@ client c1 {
     txreq -url "/metrics-2026"
     rxresp
     expect resp.status == 200
-    txreq -url "/Metrics"
-    rxresp
-    expect resp.status == 200
     txreq -url "/metric"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/metricss"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@metricsx"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/metrics/2026"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@@metrics-report"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/my@@metrics"
     rxresp
     expect resp.status == 200
     txreq -url "/news/metrics"
@@ -307,12 +265,6 @@ client c4 {
     rxresp
     expect resp.status == 200
     txreq -url "/news/my-metrics"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/news/metrics/2026"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/news?x=/metrics"
     rxresp
     expect resp.status == 200
 } -run

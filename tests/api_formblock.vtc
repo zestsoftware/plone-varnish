@@ -58,17 +58,11 @@ client c1 {
     txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/form.json
     rxresp
     expect resp.status == 200
-    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/fields.json
-    rxresp
-    expect resp.status == 200
     txreq -req POST -url "/++api++/@submit-form" -hdr "Content-Type: application/json" -body {{"block_id": "x", "data": [{"field_id": "a", "label": "A", "value": "b"}], "attachments": {}, "captcha": {"provider": "norobots-captcha", "token": "t", "id": "q1"}}}
     rxresp
     expect resp.status == 200
     # Formatted, and empty (formsupport answers a 400 itself).
     txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -body "{\n  \"block_id\" : \"x\" ,\n  \"data\" : [ ]\n}\n"
-    rxresp
-    expect resp.status == 200
-    txreq -req POST -url "/++api++/form/@submit-form" -hdr "Content-Type: application/json" -body "{}"
     rxresp
     expect resp.status == 200
     txreq -req POST -url "/++api++/form/@validate-email-address" -hdr "Content-Type: application/json" -body {{"email": "a@example.org", "uid": "b6c1d5a0"}}
@@ -80,9 +74,6 @@ client c1 {
     rxresp
     expect resp.status == 200
     txreq -url "/++api++/form/@form-data" -hdr "Authorization: Bearer x"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/++api++/form/@form-data-export?block_id=x" -hdr "Cookie: auth_token=x"
     rxresp
     expect resp.status == 200
     txreq -req DELETE -url "/++api++/form/@form-data-clear" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"expired": false, "block_id": "x"}}

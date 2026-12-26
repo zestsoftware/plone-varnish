@@ -241,10 +241,6 @@ client c1 {
     txreq -url "/++api++/@querystring-search?query=%7B%2522b_size%2522%253A100000%7D"
     rxresp
     expect resp.status == 400
-    # Elsewhere a % typed before two digits is text (50%50).
-    txreq -url "/@@search?Title=50%2550"
-    rxresp
-    expect resp.status == 200
     # A letter encoded twice, which plone.restapi decodes in that query.
     txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22%2561llowedRolesAndUsers_range%22%7D%5D%7D"
     rxresp

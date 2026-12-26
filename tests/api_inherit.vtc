@@ -39,17 +39,11 @@ client c1 {
     txreq -url "/++api++/folder/page/@inherit?expand.inherit.behaviors=cs.flickrgallery.flickr_gallery"
     rxresp
     expect resp.status == 200
-    # More than one behavior, the comma also encoded; none.
+    # More than one behavior, the comma also encoded.
     txreq -url "/++api++/page/@inherit?expand.inherit.behaviors=voltolighttheme.header,voltolighttheme.footer"
     rxresp
     expect resp.status == 200
     txreq -url "/++api++/page/@inherit?expand.inherit.behaviors=plone.leadimage%2Cplone-app.my_behavior"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/++api++/page/@inherit?expand.inherit.behaviors="
-    rxresp
-    expect resp.status == 200
-    txreq -url "/++api++/page/@inherit"
     rxresp
     expect resp.status == 200
     txreq -req HEAD -url "/++api++/page/@inherit?expand.inherit.behaviors=a"

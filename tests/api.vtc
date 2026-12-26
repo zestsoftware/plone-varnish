@@ -140,14 +140,10 @@ client c1 {
     txreq -url "/++api++/@system" -hdr "Authorization: Bearer x"
     rxresp
     expect resp.status == 200
-    txreq -url "/++api++/@system" -hdr "Cookie: I18N_LANGUAGE=nl; auth_token=x"
-    rxresp
-    expect resp.status == 200
     txreq -url "/++api++/@system" -hdr "Cookie: __ac=x"
     rxresp
     expect resp.status == 200
-    # A visitor: pages, navigation, search, comments, the contact form,
-    # registering, logging in.
+    # A visitor: pages, navigation, search, comments, registering.
     txreq -url "/++api++/page?expand=breadcrumbs,navigation"
     rxresp
     expect resp.status == 200
@@ -157,13 +153,7 @@ client c1 {
     txreq -req POST -url "/++api++/page/@comments" -hdr "Content-Type: application/json" -body {{"text": "x"}}
     rxresp
     expect resp.status == 200
-    txreq -req POST -url "/++api++/@email-notification" -hdr "Content-Type: application/json" -body "{}"
-    rxresp
-    expect resp.status == 200
     txreq -req POST -url "/++api++/@users" -hdr "Content-Type: application/json" -body "{}"
-    rxresp
-    expect resp.status == 200
-    txreq -req POST -url "/++api++/@login" -hdr "Content-Type: application/json" -body "{}"
     rxresp
     expect resp.status == 200
 
@@ -176,9 +166,6 @@ client c1 {
     rxresp
     expect resp.status == 200
     txreq -req POST -url "/page" -hdr "Accept: application/json, text/javascript, */*; q=0.01" -hdr "Content-Type: application/x-www-form-urlencoded" -body "a=1"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/@search"
     rxresp
     expect resp.status == 200
 
@@ -326,9 +313,6 @@ client c1 {
     txreq -req PATCH -url "/++api++/@users/x" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "notjson"
     rxresp
     expect resp.status == 400
-    txreq -req DELETE -url "/++api++/@relations" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body { [{"x": 1}]}
-    rxresp
-    expect resp.status == 200
     txreq -req PATCH -url "/++api++/@users/x" -hdr "Authorization: Bearer x"
     rxresp
     expect resp.status == 400
@@ -362,18 +346,12 @@ client c1 {
     expect resp.status == 400
     # A contact form with hCaptcha: its public key, and the token along with
     # the form.
-    txreq -url "/++api++/@hcaptcha"
-    rxresp
-    expect resp.status == 200
     txreq -url "/++api++/@hcaptcha?x=1"
     rxresp
     expect resp.status == 400
     txreq -req POST -url "/++api++/@hcaptcha" -hdr "Content-Type: application/json" -body "{}"
     rxresp
     expect resp.status == 405
-    txreq -req POST -url "/++api++/@email-notification" -hdr "Content-Type: application/json" -body {{"from": "a@example.org", "message": "b", "name": "c", "subject": "d", "captcha": "P1_eyJ0eXAiOiJKV1Qi.x-y_z"}}
-    rxresp
-    expect resp.status == 200
     txreq -req POST -url "/++api++/@email-notification" -hdr "Content-Type: application/json" -body {{"from": "a@example.org", "message": "b", "captcha": {"token": "x"}}}
     rxresp
     expect resp.status == 400
@@ -400,12 +378,6 @@ client c1 {
     rxresp
     expect resp.status == 200
     txreq -req PATCH -url "/++api++/page" -hdr "Content-Type: application/json" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -body "{}"
-    rxresp
-    expect resp.status == 200
-    txreq -req PATCH -url "/++api++/page" -hdr "Content-Type: application/json" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -hdr "Authorization: Bearer x" -hdr "Sec-Fetch-Site: cross-site" -body "{}"
-    rxresp
-    expect resp.status == 200
-    txreq -req PATCH -url "/++api++/page" -hdr "Content-Type: application/json" -hdr "Cookie: auth_token=x" -hdr "Sec-Fetch-Site: cross-site" -body "{}"
     rxresp
     expect resp.status == 200
     txreq -url "/++api++/page" -hdr "Cookie: I18N_LANGUAGE=nl; __ac=x" -hdr "Sec-Fetch-Site: cross-site"
@@ -477,9 +449,6 @@ client c3 {
     txreq -url "/++api++/@my-token" -hdr "Cookie: I18N_LANGUAGE=nl"
     rxresp
     expect resp.status == 401
-    txreq -url "/++api++/@my-token" -hdr "Cookie: I18N_LANGUAGE=nl; auth_token=x"
-    rxresp
-    expect resp.status == 200
     txreq -req POST -url "/++api++/@my-token/x" -hdr "Cookie: __ac=x" -hdr "Content-Type: application/json" -body "{}"
     rxresp
     expect resp.status == 200

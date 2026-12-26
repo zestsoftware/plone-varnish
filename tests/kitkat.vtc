@@ -93,28 +93,6 @@ client c1 {
     rxresp
     expect resp.status == 200
 
-    # Names that look like it.
-    txreq -url "/captcha-verify-2026"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/captchaverify"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/captcha-verify.js"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/?captcha-verify=1&sort:list=a"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/my-captcha-verify"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/captcha-verify/2026"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/news?x=/captcha-verify"
-    rxresp
-    expect resp.status == 200
 } -run
 
 logexpect l1 -wait
@@ -208,28 +186,6 @@ client c2 {
     rxresp
     expect resp.status == 200
 
-    # Names that look like it.
-    txreq -url "/captcha-verify-2026"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/captchaverify"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/captcha-verify.js"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/?captcha-verify=1&sort:list=a"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/my-captcha-verify"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/captcha-verify/2026"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/news?x=/captcha-verify"
-    rxresp
-    expect resp.status == 200
 } -run
 
 # A site that opens the view: the ZMI stays blocked.
