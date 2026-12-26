@@ -24,4 +24,8 @@ myst:
 - `plone_forward_client_ip`: sends only that client to the backend in
   `X-Forwarded-For`, so Traefik, Volto and Plone can't be given a forged one.
 - `plone_purge_allowed`: PURGE and BAN only directly from `plone_purge`, never
-  through a proxy.
+  through a proxy; otherwise a 405.
+- `plone_ratelimit_setting`: the limit `plone_ratelimit_<name>` that a site
+  sets in `vcl_init` (`<number>/<period>`), otherwise the default.  Called by
+  `plone_ratelimit` and `plone_deliver`; the names and defaults are in
+  {doc}`protection`.

@@ -41,12 +41,19 @@ log, and includes the rules from `plone/waf/`:
   - 400: invalid UTF-8 (a server error in Zope), a dot segment in the path
     (`/./` or `/../`, also as `%2e`, and also after an allowed path or
     software: Zope resolves it, browsers never send one), path traversal
-    (also encoded twice, `%252e%252e%252f` or `%252e%252e/`), SQL injection after
-    an apostrophe in the path (`'%20union%20select%201`, `'OR(SLEEP(8))`),
-    characters that are never in a Plone path (quotes, `<>`, backslash, `{}`,
-    `|`, `==`, `&&`: JavaScript and escaped JSON cut out of bundles and Volto
-    pages; encoded control characters such as the line breaks `%0D%0A` of
-    header injection), SQL delays, `union select`, Log4j lookups (also
+    (also encoded twice, `%252e%252e%252f` or `%252e%252e/`) and `/etc/passwd`,
+    `/etc/shadow` and `/etc/hosts`, SQL injection after
+    an apostrophe in the path (`'%20union%20select%201`, `'OR(SLEEP(8))`), an
+    event handler or `alert(document.domain)` that calls something
+    (`help'onmouseover=alert(document.domain)`), a shell command after a
+    semicolon or `$(`, also encoded (`%3Bcurl%20...`),
+    characters that are never in a Plone path (double quotes, `<>`, backslash,
+    `{}`, `|`, `^`, backtick, `==`, `&&`: JavaScript and escaped JSON cut out
+    of bundles and Volto pages; encoded control characters such as the line
+    breaks `%0D%0A` of header injection), a letter, digit, `_` or `/` URL
+    encoded in the path (`/%70ortal_skins`, `/x%2fmanage_main`: Zope decodes
+    them, browsers never encode them; `waf:encoded`, also on an allowed path,
+    but not for allowed software), SQL delays, `union select`, Log4j lookups (also
     nested: `${${lower:j}ndi:`) and Shellshock (`() { :; };`) in the user
     agent, a
     `b_start:int` that is not an integer, `b_start` given more than once or as
@@ -55,9 +62,14 @@ log, and includes the rules from `plone/waf/`:
   - 400 in the query string: the syntax of an attack (SQL injection, scripts,
     Log4j lookups, also nested, control characters), also in
     `SearchableText`; path
-    traversal, `/etc/passwd`, `win.ini`, `file://`, any delay such as
-    `sleep(if(...))` or `||pg_sleep(1)`, template injection (`{{7*7}}`,
-    `${7*7}`, `#{7*7}`, `{{groovy}}`), PHP-CGI arguments (CVE-2024-4577: a soft hyphen
+    traversal, `/etc/passwd`, `/etc/shadow`, `/etc/hosts`, `/etc/group`,
+    `win.ini`, `file://`, any delay such as
+    `sleep(if(...))` or `||pg_sleep(1)`, `union select` with a tab, a line
+    break or an encoded comment between the words (`UNION%09SELECT%09*`,
+    `%2f**%2funion%2f**%2fselect`), an event handler or
+    `alert(document.domain)` without a tag (`onload=alert(`), template
+    injection (`{{7*7}}`, `${7*7}`, `#{7*7}`, `{{groovy}}`, `{{async}}`),
+    PHP-CGI arguments (CVE-2024-4577: a soft hyphen
     `%AD` starting a parameter name, `allow_url_include`,
     `auto_prepend_file`) and shell commands (`|id`, `;wget`, `$(id)`,
     `` `id` ``, `;sleep 5`, `|echo ...`, also with `$IFS` or a redirect after
@@ -66,6 +78,18 @@ log, and includes the rules from `plone/waf/`:
     `../../etc/passwd`, in `SearchableText` and in a criterion
     `SearchableText` of GET `@querystring-search` (Volto's search block with
     `querystringSearchGet`).
+  - 400 for a letter, digit or `_` URL encoded in the value of a parameter,
+    or a JSON escape of one (`\u0061`, `%5Cu0061`), except in
+    `SearchableText` (`waf:query-encoded`): it hides a name from the other
+    rules (`%61llowedRolesAndUsers_range`).  A line `query:<path>` in the
+    allow list switches this off, but not in the value of a sort parameter or
+    a `query.*` criterion (`sort_on:list=%54itle`).
+  - 400 for a parameter name with `:method` or `:action` together with a
+    tool of Plone or Zope (`/?portal_setup/manage_doImport:method=1`,
+    `/?:action=acl_users/manage_main`: Zope publishes what the parameter
+    names) or with an encoded letter, digit or `_`, and for any parameter
+    name with an encoded letter, digit or `_` (`waf:query-system`).  The allow
+    list can't switch this off.
   - 404 anywhere: segments starting with a dot, also encoded as `%2e` (except
     `/.well-known/`),
     extensions that are never Plone content (`.php`, `.yml`, `.env`, `.log`,
@@ -206,7 +230,12 @@ log, and includes the rules from `plone/waf/`:
     portlet and content rule forms use `:action` with a view; in multipart:
     any part named with `:method` or `:action`), and for
     `allowedRolesAndUsers` (in multipart: as the name of a part, or at the
-    start of its value); 415 for a charset other than UTF-8, ASCII or
+    start of its value).  In an urlencoded form also 400 for a field name
+    with a letter, digit or `_` URL encoded (`waf:body-system`), for such a
+    character in a value (`waf:body-encoded`), and for a service of
+    plone.rest by its view name in a field with `:action`
+    (`POST_application_json_@workflow/publish:action=1`, `waf:api-service`);
+    415 for a charset other than UTF-8, ASCII or
     Latin-1, of the form or of a part of a multipart form, which would hide
     the names and values of the fields.
   - 400 for a multipart form that Zope can't read, which gives a
@@ -290,7 +319,9 @@ log, and includes the rules from `plone/waf/`:
     own query string; `@search`, `@vocabularies`, `@sources`, `@sharing` and
     `@groups` take any name, as Volto puts the typed text in the URL without encoding
     it, so `tom & jerry` turns `jerry` into a name; an encoded letter, digit
-    or `_.:-` in a name is blocked everywhere), and none on a POST, PUT, PATCH or DELETE; integers for
+    or `_.-` in a name is blocked everywhere; an encoded `:` counts as a `:`,
+    up to three in a name, as plone.restapi writes `b_size%3Aint` in its
+    batch links), and none on a POST, PUT, PATCH or DELETE; integers for
     `b_size`, `b_start`, `limit`, `sort_limit` and depths, only `block_id` for `@form-data`
     and `@form-data-export`, only `publicUrl` for `GET @login-authomatic`,
     once, only `expand.inherit.behaviors` for `@inherit`,
@@ -319,7 +350,8 @@ log, and includes the rules from `plone/waf/`:
     also takes `from` and `subject` from there for its mail), and
     `@validate-email-address` only `email` and `uid`, as text, and a login
     with single sign-on only `qs`, `session` and (`@login-authomatic`)
-    `publicUrl`, as text: 400.  Also
+    `publicUrl`, with text, numbers, `true`, `false` or `null` as values:
+    400.  Also
     with a token, as Plone takes a forged one for a visitor.
     JSON for the API is an object or an array, and a PATCH or PUT has a
     body (except PATCH `@workingcopy`), as plone.restapi gives a server
@@ -481,7 +513,7 @@ permissions decide, except two that are blocked by name, see
 | Add-on | Endpoints | Who | Query and body |
 |---|---|---|---|
 | collective.bbcodesnippets (TinyMCE in Classic UI) | `GET @bbcodesnippets_enabled` | token or login cookie | |
-| collective.bookmarks (its Classic UI, volto-bookmarks) | `GET @bookmarks`; `GET`, `PUT`, `POST` and `DELETE @bookmark` | token or login cookie | `GET @bookmarks` only `group`, `GET @bookmark` only `uid` and `group`, each once; a body only `uid`, `group`, `queryparams` and `created` (text) and `payload` (any JSON). Not `owner`: collective.bookmarks takes it from anyone, so a user would read and fill the bookmarks of someone else |
+| collective.bookmarks (its Classic UI, volto-bookmarks) | `GET @bookmarks`; `GET`, `PUT`, `POST` and `DELETE @bookmark` | token or login cookie | `GET @bookmarks` only `group`, `GET @bookmark` only `uid` and `group`, each once; a body only `uid`, `group` and `queryparams` (text or `null`), `created` (text, a number or `null`) and `payload` (any JSON). Not `owner`: collective.bookmarks takes it from anyone, so a user would read and fill the bookmarks of someone else |
 | collective.glossary (volto-slate-glossary) | `GET @glossary_terms`, `GET @tooltip_terms` | visitors too | |
 | collective.imageeditor (volto-image-editor) | `GET @image-editor-settings`, `POST @remove-background` | token | `@remove-background` only `image`, as text (a data URL), up to the body limit (10 MB) |
 | collective.taxonomy (volto-taxonomy) | `GET @taxonomy`, `GET @taxonomySchema`; `POST`, `PATCH` and `DELETE @taxonomy` | token | a taxonomy with all its terms: up to the body limit (10 MB) |
@@ -542,13 +574,13 @@ blocked, `/telescope` is not.
 | `roundcube` | Roundcube | `/roundcube`, `/webmail/installer`; the parameter `_task` |
 | `tomcat` | Apache Tomcat, JBoss | `/manager/html`, `/jmx-console` |
 | `nacos` | Nacos | `/nacos` |
-| `druid` | Druid | `/druid/submitLogin`, `/druid/index.html`, `/druid/indexer/` |
+| `druid` | Druid | `/druid/submitLogin`, `/druid/index.html`, `/druid/login.html`, `/druid/indexer/` |
 | `swagger` | Swagger, OpenAPI | `/swagger`, `/swagger-ui` (also `.json`, `.js`, `.html`), `/v2/api-docs`, `/v3/api-docs`, `/openapi.json` |
 | `graphql` | GraphQL, GraphiQL | `/graphql`, `/graphiql`, `/graphiql.html`, `/graphql.schema` |
 | `struts` | Apache Struts | `/index.action`, `/index.do`, `/login.action`, `/login.do` |
 | `router` | Routers | `/goform/`, `/boaform/`, `/gponform/`, `/webui/` |
-| `exchange` | Microsoft Exchange | `/owa`, `/autodiscover` |
-| `vpn` | SSL VPN: GlobalProtect, Cisco, Fortinet, Pulse Secure, Citrix NetScaler | `/global-protect/login.esp`, `/global-protect/prelogin.esp`, `/global-protect/portal/`, `/+CSCOE+/`, `/+CSCOT+/`, `/remote/login`, `/dana-na`, `/vpn/index.html`, `/vpns/`, `/sslvpn/login.html` |
+| `exchange` | Microsoft Exchange | `/owa`, `/autodiscover`, `/ecp/current/`, `/ecp/default.flt`, `/ecp/ddi/` |
+| `vpn` | SSL VPN: GlobalProtect, Cisco, Fortinet, Pulse Secure, Citrix NetScaler, SonicWall | `/global-protect/login.esp`, `/global-protect/prelogin.esp`, `/global-protect/portal/`, `/sslmgr`, `/+CSCOE+/`, `/+CSCOT+/`, `/remote/login`, `/dana-na`, `/vpn/index.html`, `/vpn/js/rdx/`, `/vpn/pluginlist.xml`, `/vpns/`, `/sslvpn/login.html`, `/sslvpn/login/login` |
 | `umbraco` | Umbraco | `/umbraco` |
 | `sitecore` | Sitecore | `/sitecore` |
 | `docker` | Docker API, container registries | `/containers/json`, `/images/json`, `/v2/_catalog` |

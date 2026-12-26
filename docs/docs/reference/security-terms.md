@@ -55,6 +55,8 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `encoded` | Protocol enforcement: URL encoding abuse | `attack-protocol` | CWE-177 | |
 | `characters` | Path traversal in the path, also double encoded | `attack-lfi` | CWE-22 | CAPEC-126 |
 | `characters` | SQL injection in the path | `attack-sqli` | CWE-89 | CAPEC-66 |
+| `characters` | Cross-site scripting (XSS) in the path: an event handler that calls something, `alert(document.domain)` | `attack-xss` | CWE-79 | CAPEC-63 |
+| `characters` | OS command injection in the path: a command after `;` or `$(` | `attack-rce` | CWE-78 | CAPEC-88 |
 | `characters` | HTTP header injection: CR or LF in the path | `attack-protocol` | CWE-113 | |
 | `characters` | Null byte and other control characters in the path | `attack-protocol` | CWE-158 | |
 | `characters` | Other invalid characters in the path | `attack-protocol` | CWE-20 | |
@@ -71,13 +73,13 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `body-system` | The same, hidden with URL encoding | `attack-protocol` | CWE-177 | |
 | `query-catalog`, `body-catalog` | Authorization bypass: the security filter of the catalog in a query, also in the JSON of the REST API | | CWE-639 | |
 | `query-encoded`, `body-encoded` | Protocol enforcement: URL encoding abuse in a value, and JSON escapes in the query string and in JSON | `attack-protocol` | CWE-177 | |
-| `body-charset` | Protocol enforcement: the charset of a form or of a part of a multipart form, JSON in UTF-16 or UTF-32 | `attack-protocol` | CWE-172 | |
+| `body-charset` | Protocol enforcement: the charset of a form or of a part of a multipart form, JSON in UTF-16 or UTF-32 (any JSON body) | `attack-protocol` | CWE-172 | |
 | `body-type` | Protocol enforcement: a `Content-Type` with a byte above `7F` | `attack-protocol` | CWE-172 | |
 | `body-size` | A form or JSON body too big to read | `attack-protocol` | CWE-770 | |
 | `body-multipart` | Protocol enforcement: a multipart form without one boundary that the rules can read, or without a body, or with other text right around a boundary | `attack-protocol` | CWE-20 | |
 | `body-multipart-header` | Protocol enforcement: the headers of a part of a multipart form | `attack-protocol` | CWE-20 | |
 | `body-multipart-end` | Protocol enforcement: a multipart form that is cut off | `attack-protocol` | CWE-20 | |
-| `body-depth` | Uncontrolled recursion: JSON nested too deep | | CWE-674 | CAPEC-230 |
+| `body-depth` | Uncontrolled recursion: JSON nested 100 levels or deeper (any JSON body) | | CWE-674 | CAPEC-230 |
 | `classic-ui` | Attack surface reduction: `/ClassicUI` on a Volto site | | CWE-749 | |
 | `query-attack` | SQL injection (SQLi) | `attack-sqli` | CWE-89 | CAPEC-66 |
 | `query-attack` | Cross-site scripting (XSS) | `attack-xss` | CWE-79 | CAPEC-63 |
@@ -110,7 +112,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `api-csrf` | Cross-site request forgery: a change through the REST API (also JSON in `Accept` without `++api++`) with the login cookie of Classic UI, from another site or subdomain | | CWE-352 | CAPEC-62 |
 | `api-anonymous` | Attack surface reduction: the REST API without a token or login cookie, except what a visitor uses (also an endpoint in the allow list with `allow-token`) | | CWE-306 | OAT-014 Vulnerability Scanning |
 | `ratelimit` | Rate limiting per client IP address | | CWE-770 | OAT-015 Denial of Service |
-| `ratelimit-login` | Rate limiting of logging in: the REST API, the login forms, failed HTTP Basic authentication | | CWE-307 | OAT-008 Credential Stuffing |
+| `ratelimit-login` | Rate limiting of logging in: the REST API, the login forms, a login and password in any JSON body or `__ac_password` on any page, failed HTTP Basic authentication | | CWE-307 | OAT-008 Credential Stuffing |
 | `ratelimit-mail` | Rate limiting of the contact form, password resets (not a password change) and the codes by mail of the form block | | CWE-799 | OAT-017 Spamming |
 | `ratelimit-form` | Rate limiting of the forms of the form block | | CWE-799 | OAT-017 Spamming |
 | `ratelimit-users` | Rate limiting of registering | | CWE-799 | OAT-019 Account Creation |

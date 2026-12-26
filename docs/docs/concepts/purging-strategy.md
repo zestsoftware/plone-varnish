@@ -178,6 +178,7 @@ With three levels, news items are in the menu in this test.  On a real site they
 | **Settings on the home page** | Every Volto page contains the fields of the home page (`@navroot`), and add-ons may use them for settings.  Only its title, URL and other catalog fields expire the other pages.  Otherwise each edit of the home page would empty the site | Maximum age, or a line of code in the add-on |
 | **Dates** | Publication, expiry and the start of an event are not a change | The maximum age of every page ends at the first of these dates.  For a repeated event, whose next date is not in the catalog, it is one minute |
 | **Views that don't use the catalog** | External feeds, SQL, `objectValues()` | Maximum age, or one line of code in that view |
+| **Sitemaps** | `sitemap.xml.gz` and the like list every public item, but have no `Cache-Control`.  Varnish keeps them for an hour, and a PURGE doesn't reach them | A new item is in the sitemap within an hour |
 | **Page not found** | A 404 only has the `i` of the path that does not exist, not the labels of the menu on it.  A 404 expires in Varnish after five minutes | Maximum age of a 404 |
 | **A very large change** | Moving a folder sends labels for each item in it | Many small requests; not measured yet for thousands of items |
 

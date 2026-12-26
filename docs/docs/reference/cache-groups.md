@@ -20,9 +20,12 @@ branch `magic-wand`):
 - `plone_groups_recv`: a PURGE of `/@@purge-labels/<label>,<label>`, only from
   `plone_purge`.
 - `plone_groups_backend_response`: the `Cache-Group-Invalidation` header on the
-  response to a POST, PUT, PATCH or DELETE.  The pages have expired before the
+  response to any request but GET and HEAD (on those it is ignored); the
+  header is always removed.  The pages have expired before the
   editor sees the result.
-- `plone_groups_hit`: while Plone is healthy, nobody gets an expired page.  While
+- `plone_groups_hit`: while Plone is healthy, nobody gets an expired page
+  with labels (one without labels is served stale for a minute, as in
+  `plone/caching.vcl`).  While
   it is down, or when the new page can't be fetched, an expired page is better
   than none.  Down means that a `.probe` of the backend marked it sick:
   without one, Varnish takes Plone for healthy, fetches an expired page again

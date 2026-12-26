@@ -13,8 +13,8 @@ For a false positive, such as an uploaded `backup.zip` in the root, put the
 path in the allow list `/etc/varnish/allow/plone.rules`.  Varnish rereads
 it every 10 seconds, without a reload or restart.  A path that matches
 skips the rules on the path (`characters`, `not-a-url`, `scan`,
-`scan-root`, `software`, `addon`); the other rules still apply, also `system` and
-`encoded` on the path.  One regular expression per line, matched
+`scan-root`, `software`, `addon`); the other rules still apply, also `utf-8`,
+`dot-segment`, `system` and `encoded` on the path.  One regular expression per line, matched
 against the path without the query string, followed by `-> allow`:
 
 ```
@@ -24,7 +24,8 @@ against the path without the query string, followed by `-> allow`:
 
 A site that has one of the other software next to Plone, behind this
 Varnish, allows it by name.  All its paths then skip the rules on the path,
-also `system` and `encoded`, so `/wordpress/index.php` works too:
+also `system` and `encoded`, so `/wordpress/index.php` works too.  `utf-8`
+and `dot-segment` still apply: a `..` in its path gets a 400.
 
 ```
 ^software:wordpress$ -> allow
@@ -65,8 +66,9 @@ WebDAV and XML-RPC have a name too, for a site that needs them:
 For a false positive of `query-attack`, `query-files` or `query-encoded`,
 put `query:` before the path.  This skips those three only: `query-system`,
 `query-catalog`, `b_start`, `sort_on` and the rules on the path still
-apply, and so does `query-encoded` in the value of a sort parameter or a
-criterion (`query.i:records`), where it would hide the value from them:
+apply, and so does `query-encoded` in the value of a sort parameter
+(`sort_on`, `sort-on`, `sort_order`, ...) or a criterion (`query.i:records`,
+`query.v:records`, ...), where it would hide the value from them:
 
 ```
 ^query:/formulas$ -> allow
