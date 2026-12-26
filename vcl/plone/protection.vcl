@@ -1820,6 +1820,16 @@ sub plone_block_junk_query {
     if (req.http.x-plone-params ~ "(?i)%(3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)|(\\|%5c)u00[2-7][0-9a-f]") {
         set req.http.x-plone-waf = "query-encoded attack-protocol CWE-177";
     }
+    # The allow list can switch that off (query:<path>), but not in the
+    # value of a sort parameter or a criterion of plone.app.querystring
+    # (query.i:records=%61llowedRolesAndUsers_range, sort_on:list=%54itle):
+    # there it would hide the value from query-catalog and the virtual
+    # patches for sorting (plone_block_junk).
+    if (req.http.x-plone-params ~ "(?:^|&)(?:sort(?:_|-|%2[dD])(?:on|order|limit)|query(?:\.|%2[eE]))[^&=]*+=[^&]*%(?i:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") {
+        set req.http.x-plone-waf = "query-encoded attack-protocol CWE-177";
+        call plone_waf_log;
+        return (synth(400, "Bad Request"));
+    }
 
     # Exposed dangerous methods (CWE-749): the admin interface of Zope, reached
     # through a parameter name, and its evasion with URL encoding (CWE-177).
@@ -1861,7 +1871,9 @@ sub plone_block_junk_query {
     # security filter of the catalog in a query, such as
     # allowedRolesAndUsers_range=min in /++api++/@search, shows private items
     # (Plone Security Hotfix 20261215).  Plone and Volto never send it, and
-    # the allow list can't switch this off.  Encoded, it is query-encoded.
+    # the allow list can't switch this off.  Encoded, it is query-system (in
+    # a name) or query-encoded (in the value of a criterion), which it can't
+    # switch off either.
     if (req.http.x-plone-params ~ "(?i)allowedRolesAndUsers") {
         set req.http.x-plone-waf = "query-catalog CWE-639";
         call plone_waf_log;

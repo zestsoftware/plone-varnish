@@ -153,6 +153,24 @@ client c1 {
     txreq -url "/formulas?x:method=1&y=portal_setup"
     rxresp
     expect resp.status == 400
+    # query-encoded is skipped, but not in the value of a sort parameter
+    # or a criterion: there it would hide it from query-catalog and the
+    # sort patches.
+    txreq -url "/formulas?query.i:records=%61llowedRolesAndUsers_range&query.o:records=plone.app.querystring.operation.string.is&query.v:records=min"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/formulas?sort_on:list=%54itle"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/formulas?query.i:records=sort-%6Fn"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/formulas?q=%61"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/formulas?query.i:records=portal_type&query.v:records=News%20Item&f=%61"
+    rxresp
+    expect resp.status == 200
     txreq -url "/backup.zip?f=%7B%7B7*7%7D%7D"
     rxresp
     expect resp.status == 400
