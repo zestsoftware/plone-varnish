@@ -230,10 +230,10 @@ myst:
     (`application/offset+octet-stream`), which is a file.
   - Every body that Python parses as JSON: that of an API request, and an
     `application/json` body on any path (the JWT login of plone.restapi
-    parses it).  400 for 100 or more arrays or objects opened one inside
-    the other with no `]` or `}` between them (keys, text and numbers
-    between them count: `[0,[0,`, `{"a":0,"b":{`), which give a server error
-    in Plone; 415 for JSON in UTF-16 or UTF-32.
+    parses it).  400 for arrays and objects 100 or more levels deep, read
+    from the start of the body as Python does (`[[[[`, `[0,[0,`,
+    `{"a":0,"b":{`, and with closed ones between the levels: `[[],[[],`),
+    which give a server error in Plone; 415 for JSON in UTF-16 or UTF-32.
   - The REST API (`/++api++`, or a request with `Accept: application/json`),
     on a Volto and a Classic UI site: the endpoints of Volto are open for the
     methods recorded from Volto 19 (`tests/record/volto_calls.md`), 405 for
