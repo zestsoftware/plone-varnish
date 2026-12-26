@@ -120,6 +120,11 @@ sub plone_block_junk {
     if (req.restarts == 0) {
         unset req.http.x-plone-fresh;
     }
+    # The WSGI server (waitress) joins a repeated header with ", ", and Zope
+    # reads them so: the rules below too, before the first that reads them.
+    std.collect(req.http.Content-Type);
+    std.collect(req.http.Range);
+    std.collect(req.http.Accept);
 
     # Resource exhaustion (CWE-770): a URL longer than 8 kB (8192
     # characters), the limit of a request line in Apache and nginx.  Varnish
@@ -284,14 +289,16 @@ sub plone_block_junk {
     # them, and Outlook sends OPTIONS for a link in a mail.
     # Except the preflight of CORS, an OPTIONS that browsers send to any path,
     # always with these two headers: without one of them plone.rest sees no
-    # preflight.
+    # preflight.  A request for JSON as plone.rest decides
+    # (lookup_service_id): an Accept with exactly one media type (a part
+    # with a /), application/json, case-sensitive, parameters allowed.
     # A site that needs WebDAV allows it: ^software:webdav$ -> allow
     if ((req.method !~ "^(GET|HEAD|POST|OPTIONS|PUT|PATCH|DELETE)$" ||
          (req.method ~ "^(PUT|PATCH|DELETE|OPTIONS)$" &&
           !(req.method == "OPTIONS" && req.http.Origin &&
             req.http.Access-Control-Request-Method) &&
           req.url !~ "^[^?]*/(\+|%2[bB]){2}api(\+|%2[bB]){2}(/|\?|$)" &&
-          req.http.Accept !~ "(?i)application/json")) &&
+          req.http.Accept !~ "^(?:[^,;/]*+(?:;[^,]*+)?,)*+[ \t]*application/json[ \t]*(?:;[^,]*+)?(?:,[^,;/]*+(?:;[^,]*+)?)*+$")) &&
         plone_allow.get("software:webdav") != "allow") {
         set req.http.x-plone-waf = "webdav attack-generic CWE-749";
         call plone_waf_log;
@@ -706,8 +713,7 @@ sub plone_block_junk_body {
         return;
     }
     # The type up to the ;, as Zope takes it.  Two Content-Type headers are
-    # joined, as the WSGI server does.
-    std.collect(req.http.Content-Type);
+    # joined, as the WSGI server does (std.collect in plone_block_junk).
     set req.http.x-plone-form = std.tolower(regsuball(
         regsub(req.http.Content-Type, ";.*$", ""), "^\s+|\s+$", ""));
     # An API request, as plone.rest sees it: /++api++, or JSON in Accept.

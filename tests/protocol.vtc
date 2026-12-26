@@ -144,8 +144,12 @@ client c11 {
     expect resp.status == 200
 } -run
 # A Range with more than one range is removed on a pass: the backend gets
-# no Range.  A single range stays.
+# no Range.  Also in two Range headers, which the WSGI server joins.  A single
+# range stays.
 server s2 {
+    rxreq
+    expect req.http.Range == <undef>
+    txresp -body "0123456789"
     rxreq
     expect req.http.Range == <undef>
     txresp -body "0123456789"
@@ -173,6 +177,10 @@ varnish v2 -arg "-p vcc_feature=-err_unref" -vcl {
 
 client c20 -connect ${v2_sock} {
     txreq -url "/file" -hdr "Range: bytes=0-,0-,0-"
+    rxresp
+    expect resp.status == 200
+    expect resp.bodylen == 10
+    txreq -url "/file" -hdr "Range: bytes=0-" -hdr "Range: 0-,0-,0-"
     rxresp
     expect resp.status == 200
     expect resp.bodylen == 10

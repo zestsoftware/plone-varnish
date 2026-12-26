@@ -83,6 +83,20 @@ client c1 {
     txreq -req PATCH -url "/page" -hdr "Accept: application/xml" -body "{}"
     rxresp
     expect resp.status == 405
+    # plone.rest takes an Accept with exactly one media type, case-sensitive.
+    txreq -req DELETE -url "/page" -hdr "Accept: application/json, text/html" -body "x"
+    rxresp
+    expect resp.status == 405
+    txreq -req PATCH -url "/page" -hdr "Accept: text/html, Application/JSON" -body "{}"
+    rxresp
+    expect resp.status == 405
+    txreq -req DELETE -url "/page" -hdr "Accept: application/json+x" -body "x"
+    rxresp
+    expect resp.status == 405
+    # Two Accept headers, joined as the WSGI server does.
+    txreq -req DELETE -url "/page" -hdr "Accept: application/json" -hdr "Accept: text/html" -body "x"
+    rxresp
+    expect resp.status == 405
     txreq -req PATCH -url "/page" -hdr "Origin: https://example.org" -hdr "Access-Control-Request-Method: PATCH" -body "{}"
     rxresp
     expect resp.status == 405
@@ -126,6 +140,12 @@ client c1 {
     txreq -req PATCH -url "/page" -hdr "Accept: application/json" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
     rxresp
     expect resp.http.X-Plone == "yes"
+    txreq -req DELETE -url "/page" -hdr "Accept: application/json; charset=utf-8" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
+    txreq -req DELETE -url "/page" -hdr "Accept: q=1, application/json ;q=0.9" -body "x"
+    rxresp
+    expect resp.http.X-Plone == "yes"
     txreq -req PATCH -url "/++api++/page/@tus-upload/1" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/offset+octet-stream" -body "x"
     rxresp
     expect resp.http.X-Plone == "yes"
@@ -146,6 +166,14 @@ client c1 {
     rxresp
     expect resp.status == 415
     txreq -req POST -url "/page" -hdr "Content-Type: Text/XML; charset=utf-8" -body "<methodCall/>"
+    rxresp
+    expect resp.status == 415
+    # Two Content-Type headers, joined as the WSGI server does: Zope looks
+    # for text/xml in the joined value.
+    txreq -req POST -url "/" -hdr "Content-Type: text/plain" -hdr "Content-Type: text/xml" -body "<methodCall/>"
+    rxresp
+    expect resp.status == 415
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -hdr "Content-Type: text/xml" -body "<methodCall/>"
     rxresp
     expect resp.status == 415
 
