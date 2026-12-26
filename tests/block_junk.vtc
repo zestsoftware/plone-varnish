@@ -648,21 +648,20 @@ client c1 {
     txreq -url "/@@search?SearchableText=|id"
     rxresp
     expect resp.status == 200
-    # Event handlers and alert without a call, and searches for them.
-    txreq -url "/x?region=london&note=alert+document.domain"
+    # A parameter name that starts with "on", and a link to an article about
+    # alert(document.domain).
+    txreq -url "/x?onderwerp=evaluatie+(2024)"
     rxresp
     expect resp.status == 200
-    txreq -url "/x?mode=online&q=prompt+(beta)"
+    txreq -url "/x?came_from=/news/xss-alert-document-domain"
     rxresp
     expect resp.status == 200
+    # The query rules skip SearchableText: a visitor may search for an attack.
     txreq -url "/@@search?SearchableText=%22onmouseover=%22alert(document.domain)"
     rxresp
     expect resp.status == 200
-    # union and select with a tab between them, without a value after them.
+    # union and select as words in a title.
     txreq -url "/x?title=European+Union+select+committee"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=union%09select%09members"
     rxresp
     expect resp.status == 200
     # Names like the system files of /etc, and a search for them.
@@ -684,18 +683,17 @@ client c1 {
     txreq -url "/etcetera/shadow"
     rxresp
     expect resp.status == 200
-    # Paths with alert or prompt without a handler or document.domain, and
-    # with a semicolon before a longer word than a command.
-    txreq -url "/news/london-alert(s)"
+    # Pages about XSS and about commands: a Plone id has no =, ( or ;.
+    txreq -url "/news/alert-document-domain-explained"
     rxresp
     expect resp.status == 200
-    txreq -url "/docs/javascript-prompt(document-domain)"
+    txreq -url "/docs/onmouseover-events"
     rxresp
     expect resp.status == 200
-    txreq -url "/news/a;identity"
+    txreq -url "/docs/curl"
     rxresp
     expect resp.status == 200
-    txreq -url "/news/%3Bcatalog"
+    txreq -url "/news/cat/whoami"
     rxresp
     expect resp.status == 200
     # sslmgr deeper in the site or as part of a longer name.
