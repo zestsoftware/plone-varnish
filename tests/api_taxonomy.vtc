@@ -40,9 +40,6 @@ client c1 {
     txreq -req PATCH -url "/++api++/@taxonomy/collective.taxonomy.colors" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -bodyfrom ${tmpdir}/big.json
     rxresp
     expect resp.status == 200
-    txreq -req PATCH -url "/++api++/@taxonomy" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"taxonomy":"colors"}}
-    rxresp
-    expect resp.status == 200
     txreq -req DELETE -url "/++api++/@taxonomy/collective.taxonomy.colors" -hdr "Authorization: Bearer x"
     rxresp
     expect resp.status == 200

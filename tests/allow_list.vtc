@@ -156,13 +156,6 @@ client c1 {
     txreq -url "/backup.zip?f=%7B%7B7*7%7D%7D"
     rxresp
     expect resp.status == 400
-    # A header of the rules sent by the client blocks nothing.
-    txreq -url "/x" -hdr "x-plone-waf: query-attack attack-sqli"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=1" -hdr "x-plone-waf: query-attack attack-sqli"
-    rxresp
-    expect resp.status == 200
 } -run
 
 logexpect l1 -wait

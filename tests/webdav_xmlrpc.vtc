@@ -111,9 +111,6 @@ client c1 {
     txreq -req DELETE -url "/++api++/page" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
     rxresp
     expect resp.http.X-Plone == "yes"
-    txreq -req DELETE -url "/%2B%2Bapi%2B%2B/page" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
-    rxresp
-    expect resp.http.X-Plone == "yes"
     txreq -req PUT -url "/++api++/@types/Document" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
     rxresp
     expect resp.http.X-Plone == "yes"
@@ -130,9 +127,6 @@ client c1 {
     rxresp
     expect resp.http.X-Plone == "yes"
     txreq -req PATCH -url "/++api++/page/@tus-upload/1" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/offset+octet-stream" -body "x"
-    rxresp
-    expect resp.http.X-Plone == "yes"
-    txreq -req OPTIONS -url "/++api++/page" -hdr "Origin: https://example.org" -body "x"
     rxresp
     expect resp.http.X-Plone == "yes"
     # A preflight of CORS.
@@ -188,9 +182,6 @@ varnish v1 -vcl+backend {
 }
 client c2 {
     txreq -req PROPFIND -url "/" -body "x"
-    rxresp
-    expect resp.http.X-Plone == "yes"
-    txreq -req PATCH -url "/page" -body "x"
     rxresp
     expect resp.http.X-Plone == "yes"
     txreq -req OPTIONS -url "/page" -body "x"

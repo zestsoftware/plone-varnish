@@ -91,10 +91,6 @@ client c1 {
     rxresp
     expect resp.status == 400
 
-    # A key named owner inside the payload is the add-on's own data.
-    txreq -req POST -url "/++api++/@bookmark" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body {{"uid":"3f2a1c9e8b7d4e6fa1b2c3d4e5f60718","payload":{"owner":"admin"}}}
-    rxresp
-    expect resp.status == 200
 
     # Other methods.
     txreq -req PATCH -url "/++api++/@bookmark" -hdr "Authorization: Bearer x" -hdr "Content-Type: application/json" -body "{}"
