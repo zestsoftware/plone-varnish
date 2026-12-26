@@ -127,7 +127,8 @@ sub plone_block_junk {
     # string several times, which for a longer one doesn't fit in
     # workspace_client (96k by default: a 500), and some regular expressions
     # take more than pcre2_match_limit for it (a 503).  First, before any
-    # copy.
+    # copy.  Up to 8192 the copies fit with the headers of a browser
+    # (tests/long_urls_flow.vtc): count each new copy of the query string.
     if (req.url ~ "^[\s\S]{8193}") {
         set req.http.x-plone-waf = "url-length attack-protocol CWE-770";
         call plone_waf_log;
@@ -1144,7 +1145,10 @@ sub plone_block_api {
     # and Classic UI never call a service so.  The name starts a segment or
     # a value (a file OUTPUT_text_2024.pdf is no service), and not in what a
     # visitor searches for.  In :action of a form: plone_block_junk_body.
-    if (regsuball(req.url, "(?i)([?&]SearchableText(?::[a-z][-a-z0-9_]*)*=)[^&]*", "\1") ~
+    # The copy without SearchableText only for a URL with such a name
+    # anywhere: it doesn't fit in workspace_client for the longest URLs.
+    if (req.url ~ "(GET|POST|PUT|PATCH|DELETE|OPTIONS)_(application|text|multipart|\*)_" &&
+        regsuball(req.url, "(?i)([?&]SearchableText(?::[a-z][-a-z0-9_]*)*=)[^&]*", "\1") ~
         "(?:(?<![A-Za-z0-9_])|(?<=%40|%2[bBdDfF]|%3[dD]))(GET|POST|PUT|PATCH|DELETE|OPTIONS)_(application|text|multipart|\*)_[a-z0-9.+*-]*_") {
         set req.http.x-plone-waf = "api-service attack-protocol CWE-436";
         call plone_waf_log;
@@ -1341,16 +1345,18 @@ sub plone_block_api_query {
     }
     # "&name=value&name2" for the rules below: a name is each "&" with what
     # follows, up to "=", "&" or the end.
-    set req.http.x-plone-query = regsub(req.url, "^[^?]*\?", "&");
     # A : URL encoded in a name is a : for Zope, and for the rules below
     # (b_size%3Aint is b_size:int): plone.restapi writes the links of its
     # batching so (Python's urlencode), metadata_fields%3Alist=x for
     # metadata_fields:list=x.  The first %3A of each name per pass, as long
     # as no other encoded character comes before it; what is left gets the
-    # 400 below.
-    set req.http.x-plone-query = regsuball(req.http.x-plone-query, "(?i)(&[^&=%]*)%3a", "\1:");
-    set req.http.x-plone-query = regsuball(req.http.x-plone-query, "(?i)(&[^&=%]*)%3a", "\1:");
-    set req.http.x-plone-query = regsuball(req.http.x-plone-query, "(?i)(&[^&=%]*)%3a", "\1:");
+    # 400 below.  In one set: each set copies the query string to the
+    # workspace once more, 8 kB for the longest URL (url-length).
+    set req.http.x-plone-query = regsuball(regsuball(regsuball(
+        regsub(req.url, "^[^?]*\?", "&"),
+        "(?i)(&[^&=%]*)%3a", "\1:"),
+        "(?i)(&[^&=%]*)%3a", "\1:"),
+        "(?i)(&[^&=%]*)%3a", "\1:");
     if (req.http.x-plone-query ~ "(?i)&[^&=]*%(3[0-9a]|[46][1-9a-f]|[57][0-9a]|5f|2[de])") {
         # A letter, digit, _, ., : or - URL encoded in a name, which would
         # hide it from the rules below (b%5Fsize).  Browsers and Volto never
@@ -2109,16 +2115,18 @@ sub plone_block_junk_path {
 #   varnishlog -g request -q 'VCL_Log ~ "^waf:" and RespStatus == 429'
 sub plone_ratelimit {
     # The path as Zope reads it, without empty and . segments: @login/ and
-    # @login/. are @login.
+    # @login/. are @login.  Without the query string, which the rules below
+    # read in req.url: a copy of it doesn't fit in workspace_client for the
+    # longest URLs (url-length).
     set req.http.x-plone-rl = regsuball(regsub(req.url, "\?.*$", ""),
-        "(?i)/(\.|%2e)?(?=/|$)", "") + regsub(req.url, "^[^?]*", "");
+        "(?i)/(\.|%2e)?(?=/|$)", "");
     # The login limit, for the first two branches (plone_ratelimit_setting,
     # client.vcl).
     var.set("plone_ratelimit", "login");
     call plone_ratelimit_setting;
     if ((req.method == "POST" &&
-         (req.http.x-plone-rl ~ "^[^?]*/(@|%40)login(\?|$)" ||
-          req.http.x-plone-rl ~ "(?i)^[^?]*/((@|%40){2}|(\+|%2b){2}view(\+|%2b){2})?(login|login_form|failsafe_login)(\?|$)")) ||
+         (req.http.x-plone-rl ~ "^[^?]*/(@|%40)login$" ||
+          req.http.x-plone-rl ~ "(?i)^[^?]*/((@|%40){2}|(\+|%2b){2}view(\+|%2b){2})?(login|login_form|failsafe_login)$")) ||
         req.url ~ "[?&]__ac_password(([:.]|%3[aA]|%2[eE])[^=&]*)?=" || req.http.x-plone-login) {
         # The REST API, and the login forms of Classic UI (also below
         # ++api++, where Volto sites have them too).  A password in the query
@@ -2141,7 +2149,7 @@ sub plone_ratelimit {
     # plone.restapi reads them from any JSON body) count for both, and a 429
     # comes when either is used up.  The first one names the rule.
     if (req.method == "POST" && !req.http.x-plone-nomail &&
-              req.http.x-plone-rl ~ "^[^?]*/(@|%40)(email-notification|validate-email-address|users/[^/?]+/reset-password)(\?|$)") {
+              req.http.x-plone-rl ~ "^[^?]*/(@|%40)(email-notification|validate-email-address|users/[^/?]+/reset-password)$") {
         # A password change has a body, and sends no mail.  The form block
         # mails a code to any address typed in (@validate-email-address).
         var.set("plone_ratelimit", "mail");
@@ -2149,27 +2157,29 @@ sub plone_ratelimit {
         if (vsthrottle.is_denied("mail:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period")) && !req.http.x-plone-waf) {
             set req.http.x-plone-waf = "ratelimit-mail CWE-799 OAT-017";
         }
-    } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)submit-form(\?|$)") {
+    } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)submit-form$") {
         var.set("plone_ratelimit", "form");
         call plone_ratelimit_setting;
         if (vsthrottle.is_denied("form:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period")) && !req.http.x-plone-waf) {
             set req.http.x-plone-waf = "ratelimit-form CWE-799 OAT-017";
         }
-    } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)users(\?|$)") {
+    } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)users$") {
         var.set("plone_ratelimit", "users");
         call plone_ratelimit_setting;
         if (vsthrottle.is_denied("users:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period")) && !req.http.x-plone-waf) {
             set req.http.x-plone-waf = "ratelimit-users CWE-799 OAT-019";
         }
-    } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)comments(/[^/?]*)?(\?|$)") {
+    } elseif (req.method == "POST" && req.http.x-plone-rl ~ "^[^?]*/(@|%40)comments(/[^/?]*)?$") {
         var.set("plone_ratelimit", "comments");
         call plone_ratelimit_setting;
         if (vsthrottle.is_denied("comments:" + req.http.x-client-key, var.get_int("plone_ratelimit_limit"), var.get_duration("plone_ratelimit_period")) && !req.http.x-plone-waf) {
             set req.http.x-plone-waf = "ratelimit-comments CWE-799 OAT-017";
         }
     } elseif (req.http.Cookie !~ "(^|;\s*)(__ac|auth_token)=" && !req.http.Authorization &&
-              (req.http.x-plone-rl ~ "^[^?]*/(@|%40)search\?(.*&)?SearchableText(([:.]|%3[aA]|%2[eE])[^=&]*)?=[^&]" ||
-               req.http.x-plone-rl ~ "^[^?]*/(@|%40)querystring-search\?(.*&)?query=[^&]*SearchableText" ||
+              ((req.http.x-plone-rl ~ "/(@|%40)search$" &&
+                req.url ~ "^[^?]*\?(.*&)?SearchableText(([:.]|%3[aA]|%2[eE])[^=&]*)?=[^&]") ||
+               (req.http.x-plone-rl ~ "/(@|%40)querystring-search$" &&
+                req.url ~ "^[^?]*\?(.*&)?query=[^&]*SearchableText") ||
                req.http.x-plone-fts)) {
         # Also with a converter (its : or . URL encoded too), and in a query
         # of @querystring-search (in its query string, or in its body:

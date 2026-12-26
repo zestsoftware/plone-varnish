@@ -1,0 +1,80 @@
+varnishtest "Long URLs through the full flow of example/volto: no 5xx from the workspace"
+
+# The rules copy the query string several times (plone_block_api_query,
+# plone_block_junk_query), and plone_ratelimit once more in vcl_miss and
+# vcl_pass: up to the 8192 characters of url-length that must fit in the
+# default workspace_client (96k), or the VCL fails with a 503.  A rule may
+# refuse such a URL, but with a 4xx.
+
+server s1 -repeat 9 -keepalive {
+    rxreq
+    txresp -hdr "Cache-Control: max-age=0" -hdr "Content-Type: application/json" -body "{}"
+} -start
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+    include "plone/caching.vcl";
+    include "plone/volto.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        call plone_volto_recv;
+        call plone_recv;
+    }
+    sub vcl_miss { call plone_ratelimit; }
+    sub vcl_pass { call plone_ratelimit; }
+    sub vcl_backend_fetch { call plone_forward_client_ip; }
+    sub vcl_backend_response {
+        call plone_volto_backend_response;
+        call plone_backend_response;
+    }
+    sub vcl_deliver { call plone_deliver; }
+    sub vcl_synth { call plone_synth; }
+} -start
+
+client c1 {
+    # 4000, 7000 and 8192 characters: /++api++/@search?q= is 19.
+    txreq -url "/++api++/@search?q=${string,repeat,3981,a}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/++api++/@search?q=${string,repeat,6981,a}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/++api++/@search?q=${string,repeat,8173,a}"
+    rxresp
+    expect resp.status < 500
+    # A page: /news/page?q= is 13.
+    txreq -url "/news/page?q=${string,repeat,3987,a}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/news/page?q=${string,repeat,6987,a}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/news/page?q=${string,repeat,8179,a}"
+    rxresp
+    expect resp.status < 500
+} -run
+
+# 8192 characters with the headers of a browser and a cookie of 2 kB, and
+# names with three %3A each, which plone_block_api_query decodes in three
+# copies of the query string: 20 + 510 * 16 + 12 is 8192.
+client c2 {
+    txreq -url "/++api++/@search?q=x${string,repeat,510,&a%3Ab%3Ac%3Ad=1}&q=xxxxxxxxx" -hdr "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36" -hdr "Accept: application/json" -hdr "Accept-Language: nl,en;q=0.9" -hdr "Referer: https://example.org/news" -hdr "Cookie: _pk_id=${string,repeat,2000,x}"
+    rxresp
+    expect resp.status < 500
+    # With SearchableText, which plone_block_junk_query copies once more
+    # (x-plone-params): 36 + 8156 is 8192.  Not with the names above too:
+    # that fits up to about 7000 characters.
+    txreq -url "/++api++/@search?SearchableText=x&q=${string,repeat,8156,a}" -hdr "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36" -hdr "Accept: application/json" -hdr "Accept-Language: nl,en;q=0.9" -hdr "Referer: https://example.org/news" -hdr "Cookie: _pk_id=${string,repeat,2000,x}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/news/page?q=${string,repeat,8179,a}" -hdr "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36" -hdr "Accept: text/html" -hdr "Accept-Language: nl,en;q=0.9" -hdr "Referer: https://example.org/news" -hdr "Cookie: _pk_id=${string,repeat,2000,x}"
+    rxresp
+    expect resp.status < 500
+} -run

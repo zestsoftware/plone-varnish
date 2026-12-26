@@ -16,7 +16,11 @@ myst:
     limit of a request line in Apache and nginx.  Varnish itself takes up to
     32 KB (`http_req_size`), but the rules copy the query string several
     times, and for a longer one the VCL failed: a 500 when
-    `workspace_client` (96k) ran out, a 503 at `pcre2_match_limit`.
+    `workspace_client` (96k) ran out, a 503 at `pcre2_match_limit`.  Up to
+    8192 the copies fit with the headers of a browser and 2 KB of cookies.
+    A URL made for the most copies (`SearchableText` and every name with
+    `%3A`) fits up to about 7000 characters; a longer one gets a 503, and
+    doesn't reach Plone.
   - 400 for search text longer than 500 characters (`waf:search-length`), in
     `SearchableText` in the query string of any URL and in a criterion
     `SearchableText` of `@querystring-search` (its body, and the query of
