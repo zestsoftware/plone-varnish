@@ -668,6 +668,118 @@ client c2 {
     rxresp
     expect resp.status == 404
 
+    # Copies of server side files, rotated logs, .conf and .cnf, SQLite
+    # databases, Django settings packages, key files and other secret files,
+    # also with a / at the end and in other case.
+    txreq -url "/index.php.txt"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/wp-config.php.swo"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/config/mail.php.bak2"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/database.sql.gz"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/config.yml.backup"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/INDEX.PHP.TXT"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/index.php.txt/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/mail.log.1"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/logs/mail.log.2.gz"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/maillog"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/logs/maillog"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/MAILLOG/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/pip.conf"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/redis.conf"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/my.cnf"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/config/rclone/rclone.conf"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/Redis.CONF/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/data/db.sqlite"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/storage/app/database.sqlite"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/backend/db.sqlite3"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/DATA/DB.SQLITE/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/api/appsettings.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/web/appsettings.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/web/appsettings.Production.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/settings/production.py"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/project/settings/local.py"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/Project/Settings/Local.py/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/config/credentials/production.key"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/storage/oauth-private.key"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/STORAGE/OAUTH-PUBLIC.KEY"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/api/web.config"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/htpasswd"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/kubeconfig"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/kube/config"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/Kube/Config/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/infra/terraform.tfvars.json"
+    rxresp
+    expect resp.status == 404
+
     # Only in the root.
     txreq -url "/www.zip"
     rxresp
@@ -792,6 +904,103 @@ client c2 {
     txreq -url "/actuator"
     rxresp
     expect resp.status == 404
+
+    # Compressed files but the sitemaps, cloud credentials, shell scripts,
+    # JavaScript configuration and source maps, and code and configuration
+    # below /config/, also with ;.css after it.
+    txreq -url "/site.tar.bz2"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/site_backup.tbz2"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/backup.gz"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/db.sql.gz"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/dump.xz"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/dump.zst"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/BACKUP.GZ/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/serviceAccountKey.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/firebase-adminsdk.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/terraform.tfvars.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/GoogleService-Info.plist"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/aws-credentials.json/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/deploy.sh"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/build.sh"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ci.sh"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/Deploy.SH"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/settings.js"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/config.production.js.map"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/config/mail.rb"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/config/environments/production.rb"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/config/env.js"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/config/mail.rb;.css"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/config/database.yml"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/config/app.php"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/Config/Mail.RB/"
+    rxresp
+    expect resp.status == 404
+
+    # Not a scan: numbered sitemaps, also of a language folder, and the ids
+    # that Plone makes with a date and a number.
+    txreq -url "/sitemap1.xml.gz"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/en/sitemap1.xml.gz"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/folder/news-item.2021-11-03.1234567890"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/folder/my.conference"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/laws.pdf"
+    rxresp
+    expect resp.status == 200
 
     # b_start:int that is not an integer.
     txreq -url "/search?b_start:int="
@@ -1098,6 +1307,106 @@ client c2 {
     rxresp
     expect resp.status == 404
     txreq -url "/joomla"
+    rxresp
+    expect resp.status == 404
+
+    # Roundcube, WordPress parameters on any path, Cisco +CSCOT+ and
+    # Citrix /vpns/, Elasticsearch and CouchDB, Consul, MinIO and S3, Jenkins in
+    # the root, and debug endpoints.
+    txreq -url "/roundcube/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/roundcube/installer/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/webmail/installer/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/?_task=login"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news?a=1&_task=mail"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/wp-config"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/backup/wp-config.php.old"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/?rest_route=/wp/v2/users"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/?postie=get-mail"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/news?x=1&em_ajax=1"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/+CSCOT+/translation-table?type=mst&textdomain=/%2bCSCOE%2b/portal_inc.lua"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/%2BCSCOT%2B/oem-customization?app=AnyConnect"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/vpns/cfg/smb.conf"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/_cluster/settings"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/_snapshot/_all"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/_nodes/settings"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/_node/_local/_config/admins"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/_users/_all_docs"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/v1/kv/?recurse"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/v1/agent/self"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/minio/health/live"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/?list-type=2"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/?prefix=x&list-type=2"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/systemInfo"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/computer/(built-in)/systemInfo"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/SYSTEMINFO/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/_profiler/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/_debugbar/open"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/jolokia/list"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/heapdump"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/sidekiq"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/rails/info/properties"
     rxresp
     expect resp.status == 404
 

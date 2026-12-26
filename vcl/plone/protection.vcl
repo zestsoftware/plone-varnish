@@ -1664,8 +1664,15 @@ sub plone_block_api_body {
 # path below them.
 sub plone_detect_software {
     unset req.http.x-plone-software;
-    if (req.http.x-plone-path ~ "(?i)/(wp-(admin|content|includes|login|json)|xmlrpc)(\.php|/|$)|^/(wordpress|wp)(/|$)") {
+    # The parameters of WordPress (rest_route, postie, em_ajax) and of
+    # Roundcube (_task) and S3 (list-type=2) on any path: a probe of the
+    # site's root asks them of /.
+    if (req.http.x-plone-path ~ "(?i)/(wp-(admin|content|includes|login|json)|xmlrpc)(\.php|/|$)|^/(wordpress|wp)(/|$)|/wp-config(\.|/|$)" ||
+        req.url ~ "^[^?]*\?(?:.*&)?(?:rest_route|postie|em_ajax)=") {
         set req.http.x-plone-software = "wordpress";
+    } elseif (req.http.x-plone-path ~ "(?i)^/(roundcube(/|$)|webmail/installer(/|$))" ||
+              req.url ~ "^[^?]*\?(?:.*&)?_task=") {
+        set req.http.x-plone-software = "roundcube";
     } elseif (req.http.x-plone-path ~ "(?i)^/(manager/html|jmx-console)(/|$)") {
         set req.http.x-plone-software = "tomcat";
     } elseif (req.http.x-plone-path ~ "(?i)^/nacos(/|$)") {
@@ -1684,9 +1691,10 @@ sub plone_detect_software {
         # Outlook on the web, Autodiscover, and the Exchange Control Panel:
         # the acronym ecp only with the paths of Exchange below it.
         set req.http.x-plone-software = "exchange";
-    } elseif (req.http.x-plone-path ~ "(?i)^/(global-protect/((pre)?login\.esp$|portal/)|sslmgr(/|$)|(\+|%2b)cscoe(\+|%2b)/|remote/login(/|$)|dana-na(/|$)|vpn/(index\.html$|js/rdx/|pluginlist\.xml$)|sslvpn/(login\.html|login/login)$)") {
-        # GlobalProtect (also its SSL manager /sslmgr, CVE-2019-1579), Cisco,
-        # Fortinet, Pulse Secure (/dana-na), Citrix NetScaler (/vpn),
+    } elseif (req.http.x-plone-path ~ "(?i)^/(global-protect/((pre)?login\.esp$|portal/)|sslmgr(/|$)|(\+|%2b)csco[et](\+|%2b)/|remote/login(/|$)|dana-na(/|$)|vpn/(index\.html$|js/rdx/|pluginlist\.xml$)|vpns/|sslvpn/(login\.html|login/login)$)") {
+        # GlobalProtect (also its SSL manager /sslmgr, CVE-2019-1579), Cisco
+        # (+CSCOE+, and +CSCOT+ of CVE-2020-3452), Fortinet, Pulse Secure
+        # (/dana-na), Citrix NetScaler (/vpn, and /vpns/ of CVE-2019-19781),
         # SonicWall (/sslvpn) and other SSL VPN appliances.  The ordinary
         # words vpn and sslvpn only with the files of the appliances; sslmgr
         # is no word, and is blocked by itself.
@@ -1697,11 +1705,13 @@ sub plone_detect_software {
         set req.http.x-plone-software = "sitecore";
     } elseif (req.http.x-plone-path ~ "(?i)^/((containers|images)/json$|v2/_catalog)") {
         set req.http.x-plone-software = "docker";
-    } elseif (req.http.x-plone-path ~ "^/(_search|_all_dbs|_cat)(/|$)") {
+    } elseif (req.http.x-plone-path ~ "^/(_search|_all_dbs|_cat|_cluster|_snapshot|_nodes|_node|_config|_users)(/|$)") {
+        # Elasticsearch and CouchDB.  Zope never publishes a name that starts
+        # with _.
         set req.http.x-plone-software = "elasticsearch";
     } elseif (req.http.x-plone-path ~ "(?i)^/debug/pprof(/|$)") {
         set req.http.x-plone-software = "pprof";
-    } elseif (req.http.x-plone-path ~ "(?i)^/(jenkins(/|$)|hudson/(script(text)?|credentials|api|asynchpeople|systeminfo|computer|configure|jobs?|view/all)(/|$))") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/(jenkins(/|$)|hudson/(script(text)?|credentials|api|asynchpeople|systeminfo|computer|configure|jobs?|view/all)(/|$)|(computer/\([^/)]+\)/)?systeminfo/?$)") {
         set req.http.x-plone-software = "jenkins";
     } elseif (req.http.x-plone-path ~ "(?i)^/(_vti_[a-z]+|_layouts)(/|$)") {
         set req.http.x-plone-software = "sharepoint";
@@ -1715,13 +1725,27 @@ sub plone_detect_software {
         set req.http.x-plone-software = "atlassian";
     } elseif (req.http.x-plone-path ~ "(?i)^/server-(status|info)(/|$)") {
         set req.http.x-plone-software = "apache";
-    } elseif (req.http.x-plone-path ~ "(?i)^/telescope/") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/(telescope/|_debugbar(/|$))") {
         set req.http.x-plone-software = "laravel";
+    } elseif (req.http.x-plone-path ~ "(?i)^/_profiler(/|$)") {
+        set req.http.x-plone-software = "symfony";
+    } elseif (req.http.x-plone-path ~ "(?i)^/jolokia(/|$)") {
+        set req.http.x-plone-software = "jolokia";
+    } elseif (req.http.x-plone-path ~ "(?i)^/sidekiq(/|$)") {
+        set req.http.x-plone-software = "sidekiq";
+    } elseif (req.http.x-plone-path ~ "(?i)^/rails/info(/|$)") {
+        set req.http.x-plone-software = "rails";
+    } elseif (req.http.x-plone-path ~ "(?i)^/v1/(kv|agent|catalog|acl)(/|$)") {
+        set req.http.x-plone-software = "consul";
+    } elseif (req.http.x-plone-path ~ "(?i)^/minio/" ||
+              req.url ~ "^[^?]*\?(?:.*&)?list-type=2(?:&|$)") {
+        # MinIO, and ListObjectsV2 of the S3 API.
+        set req.http.x-plone-software = "minio";
     } elseif (req.http.x-plone-path ~ "(?i)^/sdk/" ||
               (req.method == "POST" && req.http.x-plone-path ~ "(?i)^/sdk$")) {
         # A site may have a page /sdk: only a POST to it is VMware's API.
         set req.http.x-plone-software = "vmware";
-    } elseif (req.http.x-plone-path ~ "(?i)^/actuator(/|$)") {
+    } elseif (req.http.x-plone-path ~ "(?i)^/(actuator|heapdump)(/|$)") {
         set req.http.x-plone-software = "spring";
     } elseif (req.http.x-plone-path ~ "(?i)^/solr(/|$)") {
         set req.http.x-plone-software = "solr";
@@ -2089,18 +2113,26 @@ sub plone_block_junk_path {
     #   (/%2Egit/config);
     # - extensions that are never Plone content: server side scripts,
     #   configuration, backups, private keys, logs, font glyph variants;
-    # - directories and files of other software, and credentials;
+    # - copies of server side files (index.php.txt, database.sql.gz,
+    #   config.yml.backup) and rotated logs (mail.log.1);
+    # - directories and files of other software, and credentials: Django
+    #   settings packages, SQLite databases, key files, web.config, htpasswd
+    #   and kubeconfig;
     # - the cloud instance metadata address 169.254.169.254 as a segment, also
     #   encoded (server-side request forgery and open proxy probes for
     #   credentials, CWE-918).
     if (req.http.x-plone-path ~ "(?i)\.(bak|old|orig|save|swp)(/|$)" ||
-        req.http.x-plone-path ~ "[^/]~(/|$)") {
+        req.http.x-plone-path ~ "[^/]~(/|$)" ||
+        req.http.x-plone-path ~ "(?i)\.(php[0-9]?|phtml|aspx?|jsp|sql|ya?ml|ini|conf|toml)[._~-][^/]*+/?$" ||
+        req.http.x-plone-path ~ "(?i)\.log\.[0-9]++(\.gz)?/?$") {
         set req.http.x-plone-waf = "scan attack-lfi CWE-530 CAPEC-87 OAT-014";
     } elseif (req.http.x-plone-path ~ "(?i)/(\.|%2e)(?!well-known(/|$))[^/]" ||
-        req.http.x-plone-path ~ "(?i)\.(php[0-9]?|phtml|asp|aspx|asax|asa|axd|jsp|cgi|env|ini|cfg|inc|sql|ya?ml|toml|lock|tf|tfstate(\.backup)?|tfvars|pem|enc|gradle|properties|log|t?osf|ss[0-9]{2})(/|$)" ||
+        req.http.x-plone-path ~ "(?i)\.(php[0-9]?|phtml|asp|aspx|asax|asa|axd|jsp|cgi|env|ini|cfg|inc|sql|ya?ml|toml|lock|tf|tfstate(\.backup)?|tfvars(\.json)?|conf|cnf|pem|enc|gradle|properties|log|t?osf|ss[0-9]{2})(/|$)" ||
         req.http.x-plone-path ~ "(?i)/(node_modules|phpinfo|cgi-bin|_ignition|@fs|storage/logs|var/log)(/|$)" ||
-        req.http.x-plone-path ~ "(?i)/((local_)?settings(_local)?|config|wsgi|manage)\.py$" ||
-        req.http.x-plone-path ~ "(?i)/(id_(rsa|dsa|ecdsa|ed25519)|master\.key|secret_token\.rb|(aws-)?credentials(\.[a-z]+)?|appsettings\.[^/]*\.json|postman(_collection)?\.json)$") {
+        req.http.x-plone-path ~ "(?i)/((local_)?settings(_local)?|config|wsgi|manage)\.py/?$" ||
+        req.http.x-plone-path ~ "(?i)/settings/[^/]*\.py/?$" ||
+        req.http.x-plone-path ~ "(?i)/(id_(rsa|dsa|ecdsa|ed25519)|master\.key|secret_token\.rb|(aws-)?credentials(\.[a-z]+)?|appsettings(\.[^/]*)?\.json|postman(_collection)?\.json|(db|database)\.(sqlite3?|db)|(production|development|staging|test|oauth-(private|public))\.key|web\.config|htpasswd|kubeconfig|maillog)/?$" ||
+        req.http.x-plone-path ~ "(?i)^/kube/config/?$") {
         set req.http.x-plone-waf = "scan attack-lfi CWE-552 CAPEC-87 OAT-014";
     } elseif (req.http.x-plone-path ~ "(?i)(^|/|%2f)169\.254\.169\.254(/|:|%2f|%3a|$)") {
         set req.http.x-plone-waf = "scan attack-ssrf CWE-918 CAPEC-664";
@@ -2111,11 +2143,19 @@ sub plone_block_junk_path {
     }
 
     # The same, only in the root of the site: here they are scans, deeper in
-    # the site they may be files that editors uploaded.  And paths that
-    # scanners ask for, of software that is not known (other software is in
+    # the site they may be files that editors uploaded.  Compressed files
+    # but the sitemaps, cloud credentials (serviceAccountKey.json,
+    # GoogleService-Info.plist), and code and configuration below /config/
+    # (also with ;.css after it).  And paths that scanners ask for, of
+    # software that is not known (other software is in
     # plone_detect_software).
-    if (req.http.x-plone-path ~ "(?i)^/([^/]*\.(zip|tar|tgz|tar\.gz|rar|7z|py|rb|md|key|crt|db|sqlite3?|config)|(package(-lock)?|composer|tsconfig|jsconfig|angular|vercel|railway|settings|secrets|mix-manifest|appsettings|firebase|app|config)\.json|[^/]*\.config\.(js|ts|mjs|cjs)|(make|rake|cap|gem|pip|proc|vagrant|gulp|grunt|jenkins|brew|docker)file(\.lock|\.js)?|(crossdomain|clientaccesspolicy|phpunit|pom)\.xml|(requirements|build|env|wp-config)\.txt|(client_secrets|auth)\.json|(env|__env|env-config|aws-exports|config)\.js|main\.dart\.js|firebase-messaging-sw\.js|direnv|consul\.kv|env|hnap1|_debugbar)$" ||
-        req.http.x-plone-path ~ "(?i)^/(odinhttpcall|config/[^/]*\.json$|evox/)") {
+    if (req.http.x-plone-path ~ "(?i)^/([^/]*\.(zip|tar|tgz|tar\.gz|rar|7z|py|rb|sh|md|key|crt|db|sqlite3?|config)|(package(-lock)?|composer|tsconfig|jsconfig|angular|vercel|railway|settings|secrets|mix-manifest|appsettings|firebase|app|config)\.json|[^/]*\.config\.(js|ts|mjs|cjs)|(make|rake|cap|gem|pip|proc|vagrant|gulp|grunt|jenkins|brew|docker)file(\.lock|\.js)?|(crossdomain|clientaccesspolicy|phpunit|pom)\.xml|(requirements|build|env)\.txt|(client_secrets|auth)\.json|(env|__env|env-config|aws-exports|config|settings)\.js|[^/]*\.js\.map|main\.dart\.js|firebase-messaging-sw\.js|direnv|consul\.kv|env|hnap1)$" ||
+        req.http.x-plone-path ~ "(?i)^/(odinhttpcall|evox/)" ||
+        req.http.x-plone-path ~ "(?i)^/(?!sitemap[0-9]*\.xml\.gz/?$)[^/]*\.(gz|bz2|tbz2?|xz|zst)/?$" ||
+        (req.http.x-plone-path ~ "(?i)^/[^/]*\.(json|plist)/?$" &&
+         req.http.x-plone-path ~ "(?i)service-?account|firebase-|gcp-|google-?service|google-credentials|azure|aws|amplify|credentials|\.tfvars") ||
+        (req.http.x-plone-path ~ "(?i)^/config/" &&
+         req.http.x-plone-path ~ "(?i)\.(?:json|js|rb|py|conf|key|sh)(?:;[^/]*+)?/?$|\.(?:php|ya?ml)[^/]*+/?$")) {
         set req.http.x-plone-waf = "scan-root attack-lfi CWE-552 CAPEC-87 OAT-014";
         call plone_waf_log;
         return (synth(404, "Not Found"));
