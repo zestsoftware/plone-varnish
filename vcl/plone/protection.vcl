@@ -729,15 +729,16 @@ sub plone_block_junk_body {
         regsub(req.http.Content-Type, ";.*$", ""), "^\s+|\s+$", ""));
     # An API request, as plone.rest sees it: /++api++, or JSON in Accept.
     # plone.restapi reads the body as JSON whatever the type, also without
-    # one (and Zope reads that as a form: it gets both rules).  Not a view
-    # (@@): plone.rest has no service there, and Classic UI uploads files to
-    # one with JSON in Accept (pat-upload).  A body of JSON on any other path
-    # is read for a login and password only: the login of plone.restapi
-    # (JWT) reads them from it.
+    # one or as an urlencoded form (and Zope reads those as a form: they get
+    # both rules).  Not the chunks of a TUS upload, which are a file.  Not a
+    # view (@@): plone.rest has no service there, and Classic UI uploads
+    # files to one with JSON in Accept (pat-upload).  A body of JSON on any
+    # other path is read for a login and password: the login of
+    # plone.restapi (JWT) parses it (plone_block_junk_json_parse).
     if (req.url ~ "^[^?]*/(\+|%2[bB]){2}api(\+|%2[bB]){2}(/|\?|$)" ||
         (req.http.Accept ~ "(?i)application/json" &&
          req.url !~ "^[^?]*/(@|%40){2}")) {
-        if (req.http.x-plone-form !~ "^(application/x-www-form-urlencoded|application/x-url-encoded|application/offset\+octet-stream)$") {
+        if (req.http.x-plone-form != "application/offset+octet-stream") {
             set req.http.x-plone-json = "1";
         }
     } elseif (req.http.x-plone-form == "application/json") {
@@ -785,19 +786,20 @@ sub plone_block_junk_body {
 
     if (req.http.x-plone-json == "1") {
         call plone_block_junk_json;
+    } elseif (req.http.x-plone-json == "login") {
+        call plone_block_junk_json_parse;
     }
     # A login and a password anywhere but in POST @login: the login of
     # plone.restapi (JWT) reads them from any JSON body (ratelimit-login).
-    # On another path a body with a letter as an escape (\u0070assword) or
-    # in UTF-16 or UTF-32 counts too: the rules of plone_block_junk_json,
-    # which refuse those, are for the REST API only.
+    # On another path a body with a letter as an escape (\u0070assword)
+    # counts too: the rule of plone_block_junk_json that refuses it is for
+    # the REST API only.
     if (req.http.x-plone-json && !req.http.x-plone-waf &&
         req.http.x-plone-api-keys != "login" &&
         ((bodyaccess.rematch_req_body("\x22login\x22\s*+:") == 1 &&
           bodyaccess.rematch_req_body("\x22password\x22\s*+:") == 1) ||
          (req.http.x-plone-json == "login" &&
-          (bodyaccess.rematch_req_body("(?i)(?<!\\)(?:\\\\)*+\\u00(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") == 1 ||
-           bodyaccess.rematch_req_body("\A(?:\xfe\xff|\xff\xfe|\x00|[^\x00]\x00)") == 1)))) {
+          bodyaccess.rematch_req_body("(?i)(?<!\\)(?:\\\\)*+\\u00(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") == 1))) {
         set req.http.x-plone-login = "1";
     }
     if (req.http.x-plone-waf) {
@@ -919,17 +921,40 @@ sub plone_block_junk_body {
     }
 }
 
-# The rules for JSON in a body that plone_block_junk_body has read.  Sets
-# x-plone-waf, or returns a 415.  Regular expressions on the raw body: a
-# name may be anywhere in it, also more than once (Python keeps the last).
-sub plone_block_junk_json {
+# The rules for any body that Python parses as JSON: on the REST API, and
+# application/json on any path (the login of plone.restapi, JWT).  Sets
+# x-plone-waf, or returns a 415.
+sub plone_block_junk_json_parse {
     # Protocol enforcement: the encoding of JSON (CWE-172).  Python reads
     # JSON in UTF-16 and UTF-32 too, by its first bytes, and in those the
-    # rules below don't find a name.  Browsers and Volto send UTF-8.
+    # rules don't find a name.  Browsers and Volto send UTF-8.
     if (bodyaccess.rematch_req_body("\A(?:\xfe\xff|\xff\xfe|\x00|[^\x00]\x00)") != 0) {
         set req.http.x-plone-waf = "body-charset attack-protocol CWE-172";
         call plone_waf_log;
         return (synth(415, "Unsupported Media Type"));
+    }
+    # Uncontrolled recursion (CWE-674): 100 or more arrays or objects opened
+    # one inside the other, with keys, text, numbers, true, false or null
+    # before the next one, but no ] or } ([[[[, {"a":{"a":, [0,[0, or
+    # {"a":0,"b":{).  Brackets in a string don't count.  Python reads JSON
+    # recursively: too deep a body gives a server error in Plone, which
+    # neither plone.restapi nor PAS catches (RecursionError).  Blocks in
+    # Volto, even in grids and columns, nest a few levels.  Only a string is
+    # a group per item: an array of a million numbers stays below
+    # pcre2_match_limit.
+    if (bodyaccess.rematch_req_body("(?:[\[{](?:[^\[\]{}\x22]++|\x22(?:[^\x22\\]++|\\.)*+\x22)*+){100}") != 0) {
+        set req.http.x-plone-waf = "body-depth CWE-674 CAPEC-230";
+    }
+}
+
+# The rules for JSON in a body of the REST API that plone_block_junk_body
+# has read.  Sets x-plone-waf, or returns a 415.  Regular expressions on the
+# raw body: a name may be anywhere in it, also more than once (Python keeps
+# the last).
+sub plone_block_junk_json {
+    call plone_block_junk_json_parse;
+    if (req.http.x-plone-waf) {
+        return;
     }
     # The security filter of the catalog (CWE-639), as in a form:
     # {"query": [{"i": "allowedRolesAndUsers_range", ...}]} for
@@ -946,13 +971,6 @@ sub plone_block_junk_json {
     # (\\u0041, an editor writing about JSON) is text, no escape.
     elseif (bodyaccess.rematch_req_body("(?i)(?<!\\)(?:\\\\)*+\\u00(?:3[0-9]|[46][1-9a-f]|[57][0-9a]|5f)") != 0) {
         set req.http.x-plone-waf = "body-encoded attack-protocol CWE-177";
-    }
-    # Uncontrolled recursion (CWE-674): 100 or more arrays or objects opened
-    # in a row ([[[[ or {"a":{"a":).  Python reads JSON recursively, and too
-    # deep a body gives a server error in Plone.  Blocks in Volto, even in
-    # grids and columns, nest a few levels.
-    elseif (bodyaccess.rematch_req_body("(?:[\[{]\s*+(?:\x22(?:[^\x22\\]++|\\.)*+\x22\s*+:\s*+)?+){100}") != 0) {
-        set req.http.x-plone-waf = "body-depth CWE-674 CAPEC-230";
     }
     # Input validation (CWE-20): Volto sends an object or an array to the
     # REST API; anything else gives a server error in plone.restapi.

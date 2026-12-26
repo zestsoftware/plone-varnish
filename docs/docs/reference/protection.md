@@ -209,20 +209,24 @@ myst:
     A form that is right but too big for Zope (more than 1024 parts, or more
     than 1 MB in small fields) still goes to Plone.
   - The JSON of an API request is read too: plone.restapi reads any body of
-    an API request that is not a form as JSON, whatever its `Content-Type`,
-    and the field `data` of a multipart form.  400 for a JSON string that
-    starts with `allowedRolesAndUsers` (in a query posted to
-    `@querystring-search`), for a letter, digit or `_` as a JSON escape
-    (`\u0061`), which would hide it, and for 100 or more arrays or objects
-    opened in a row, which give a server error in Plone; 415 for JSON in
-    UTF-16 or UTF-32.  The rules for forms don't apply to JSON, and these
-    look at the JSON only, not at the text in it: a page about the catalog
-    or about JSON escapes can be saved, unless a text in it starts with
+    an API request as JSON, whatever its `Content-Type`, and the field
+    `data` of a multipart form.  400 for a JSON string that starts with
+    `allowedRolesAndUsers` (in a query posted to `@querystring-search`), and
+    for a letter, digit or `_` as a JSON escape (`\u0061`), which would hide
+    it.  The rules for forms don't apply to JSON, and these look at the JSON
+    only, not at the text in it: a page about the catalog or about JSON
+    escapes can be saved, unless a text in it starts with
     `allowedRolesAndUsers` (a title, or the word formatted as code).  A body
     sent to a view (`@@`) with JSON only in `Accept`, as Classic UI uploads
-    files, is no JSON.  A body without `Content-Type` gets
-    both, as Zope reads it as a form.  Not a TUS upload
+    files, is no JSON.  A body without `Content-Type`, or an urlencoded
+    one, gets both, as Zope reads it as a form.  Not a TUS upload
     (`application/offset+octet-stream`), which is a file.
+  - Every body that Python parses as JSON: that of an API request, and an
+    `application/json` body on any path (the JWT login of plone.restapi
+    parses it).  400 for 100 or more arrays or objects opened one inside
+    the other with no `]` or `}` between them (keys, text and numbers
+    between them count: `[0,[0,`, `{"a":0,"b":{`), which give a server error
+    in Plone; 415 for JSON in UTF-16 or UTF-32.
   - The REST API (`/++api++`, or a request with `Accept: application/json`),
     on a Volto and a Classic UI site: the endpoints of Volto are open for the
     methods recorded from Volto 19 (`tests/record/volto_calls.md`), 405 for
