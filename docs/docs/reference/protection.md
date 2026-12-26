@@ -46,7 +46,8 @@ myst:
     `${7*7}`, `#{7*7}`, `{{groovy}}`), PHP-CGI arguments (CVE-2024-4577: a soft hyphen
     `%AD` starting a parameter name, `allow_url_include`,
     `auto_prepend_file`) and shell commands (`|id`, `;wget`, `$(id)`,
-    `` `id` ``, `;sleep 5`, `|echo ...`) in every other parameter.  Visitors can search for words that
+    `` `id` ``, `;sleep 5`, `|echo ...`, also with `$IFS` or a redirect after
+    the name, not a word such as `;idea`) in every other parameter.  Visitors can search for words that
     attacks use too, such as `union select`, `<script>` or
     `../../etc/passwd`.
   - 404 anywhere: segments starting with a dot, also encoded as `%2e` (except

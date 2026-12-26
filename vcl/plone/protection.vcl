@@ -1493,7 +1493,7 @@ sub plone_block_api_query {
              # In the JSON of the query of GET @querystring-search, which
              # plone.restapi uses as the body: 0 to 1000 only.
              (req.http.x-plone-api ~ " @querystring-search$" &&
-              req.http.x-plone-query ~ "(?i)&query=[^&]*(%22|\x22)b_size(%22|\x22)(%20|\+|%09|%0a|%0d)*(%3a|:)(%20|\+|%09|%0a|%0d)*(?!(%22|\x22)?0*([0-9]{1,3}|1000)(%22|\x22)?(%20|\+|%09|%0a|%0d)*(%2c|,|%7d|\}))" &&
+              req.http.x-plone-query ~ "(?i)&query=[^&]*b_size(?<=%22b_size|\x22b_size)(%22|\x22)(?:%20|\+|%09|%0a|%0d)*+(%3a|:)(?:%20|\+|%09|%0a|%0d)*+(?!(%22|\x22)?0*([0-9]{1,3}|1000)(%22|\x22)?(?:%20|\+|%09|%0a|%0d)*+(%2c|,|%7d|\}))" &&
               # Volto's image gallery without criteria asks for all the
               # children of its page so: that request exactly, with only the
               # gallery's criterion as its query.
@@ -1778,12 +1778,12 @@ sub plone_block_junk_query {
     #   $(id), `id`, ;sleep 5, |echo ...).
     #
     # One chain: the first match names the attack.
-    if (req.http.x-plone-query ~ "(?i)(\b|%[0-9a-f]{2})union(\s|\+|%20|/\*\*/)+(all(\s|\+|%20|/\*\*/)+)?select(\s|\+|%20|/\*\*/)+([0-9*]+(,|%2c)|null(,|%2c)|'|%27|[a-z_]+(\(|%28)|(\(|%28)select)" ||
+    if (req.http.x-plone-query ~ "(?i)(\b|%[0-9a-f]{2})union(?:\s|\+|%20|/\*\*/)++(?:all(?:\s|\+|%20|/\*\*/)++)?select(?:\s|\+|%20|/\*\*/)++([0-9*]++(,|%2c)|null(,|%2c)|'|%27|[a-z_]+(\(|%28)|(\(|%28)select)" ||
         req.http.x-plone-params ~ "(?i)(?:\b|%[0-9a-f]{2})union(?:\s|\+|%(?:25)?(?:09|0a|0d|20)|(?:/|%2f)(?:\*|%2a){2}(?:/|%2f)){1,10}(?:all(?:\s|\+|%(?:25)?(?:09|0a|0d|20)|(?:/|%2f)(?:\*|%2a){2}(?:/|%2f)){1,10})?select(?:\s|\+|%(?:25)?(?:09|0a|0d|20)|(?:/|%2f)(?:\*|%2a){2}(?:/|%2f)){1,10}(?:[0-9]+(?:,|%2c)|null|\*|%2a|'|%27|[a-z_]+(?:\(|%28)|(?:\(|%28)select)" ||
-        req.http.x-plone-query ~ "(?i)(select|and|or|if|[(,;'*/]|%2[789ac]|%3b)(\+|%20|\(|%28)*(pg_)?sleep(\(|%28)[0-9]+(\)|%29)" ||
-        req.http.x-plone-query ~ "(?i)(waitfor(\+|%20)+delay(\+|%20)+('|%27)|(extractvalue|updatexml)(\(|%28)[^&]*(,|%2c))" ||
-        req.http.x-plone-query ~ "(?i)('|%27)(\+|%20)*(or|and)(\+|%20)+('|%27)?([0-9]+)('|%27)?(=|%3d)('|%27)?[0-9]" ||
-        req.http.x-plone-params ~ "(?i)(pg_)?sleep(\(|%28)(\+|%20)*([0-9]+(\+|%20)*(\)|%29)|if(\(|%28))") {
+        req.http.x-plone-query ~ "(?i)(select|and|or|if|[(,;'*/]|%2[789ac]|%3b)(?:\+|%20|\(|%28)*+(pg_)?sleep(\(|%28)[0-9]++(\)|%29)" ||
+        req.http.x-plone-query ~ "(?i)(waitfor(?:\+|%20)++delay(?:\+|%20)++('|%27)|(extractvalue|updatexml)(\(|%28)[^&]*(,|%2c))" ||
+        req.http.x-plone-query ~ "(?i)('|%27)(?:\+|%20)*+(or|and)(?:\+|%20)++('|%27)?([0-9]++)('|%27)?(=|%3d)('|%27)?[0-9]" ||
+        req.http.x-plone-params ~ "(?i)(pg_)?sleep(\(|%28)(?:\+|%20)*+([0-9]++(?:\+|%20)*+(\)|%29)|if(\(|%28))") {
         set req.http.x-plone-waf = "query-attack attack-sqli CWE-89 CAPEC-66";
     } elseif (req.http.x-plone-query ~ "(?i)(<|%(25)?3c)(svg|img|iframe|body)(/|%2f|\+|%20)[^&]{0,100}on(load|error)(=|%3d)" ||
               req.http.x-plone-query ~ "(?i)(<|%(25)?3c)script[^&]{0,100}(alert|confirm|prompt|eval)(\(|%28)" ||
@@ -1793,11 +1793,11 @@ sub plone_block_junk_query {
         set req.http.x-plone-waf = "query-attack attack-rce CWE-917 CVE-2021-44228";
     } elseif (req.http.x-plone-query ~ "(?i)%(0[0-8bcef]|1[0-9a-f]|7f)") {
         set req.http.x-plone-waf = "query-attack attack-protocol CWE-158";
-    } elseif (req.http.x-plone-params ~ "(?i)((\{|%7b){2}(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d){2}|(\$|%24|%23)(\{|%7b)(\+|%20)*[0-9]+(\*|%2a)[0-9]+(\+|%20)*(\}|%7d)|(\{|%7b){2}(groovy|async)\b)") {
+    } elseif (req.http.x-plone-params ~ "(?i)((\{|%7b){2}(?:\+|%20)*+[0-9]++(\*|%2a)[0-9]++(?:\+|%20)*+(\}|%7d){2}|(\$|%24|%23)(\{|%7b)(?:\+|%20)*+[0-9]++(\*|%2a)[0-9]++(?:\+|%20)*+(\}|%7d)|(\{|%7b){2}(groovy|async)\b)") {
         set req.http.x-plone-waf = "query-attack attack-ssti CWE-1336";
     } elseif (req.http.x-plone-params ~ "(?i)(^|&)%ad[a-z]|(allow_url_include|auto_prepend_file)(=|%3d)") {
         set req.http.x-plone-waf = "query-attack attack-injection-php CWE-78 CVE-2024-4577";
-    } elseif (req.http.x-plone-params ~ "(?i)=(\||%7c|;|%3b|`|%60|\$\(|%24%28)(\+|%20|%09){0,5}(id|whoami|uname|cat|wget|curl|ping|nslookup|sh|bash|sleep|echo|expr|nc|python[0-9.]*|perl)(\+|%20|%09|&|$|%7c|%3b|%26|\||;|`|%60|\)|%29)") {
+    } elseif (req.http.x-plone-params ~ "(?i)=(\||%7c|;|%3b|`|%60|\$\(|%24%28)(\+|%20|%09){0,5}(id|whoami|uname|cat|wget|curl|ping|nslookup|sh|bash|sleep|echo|expr|nc|python[0-9.]*+|perl)(?![A-Za-z0-9_])") {
         set req.http.x-plone-waf = "query-attack attack-rce CWE-78 CAPEC-88";
     }
 
@@ -1806,7 +1806,7 @@ sub plone_block_junk_query {
     # file://, in any other parameter: a visitor may search for
     # ../../etc/passwd.
     if (req.http.x-plone-params ~ "(?i)((\.|%(25)?2e){2}(/|\\|%(25)?(2f|5c))){2}" ||
-        req.http.x-plone-params ~ "(?i)((/|%(25)?2f)etc(/|%(25)?2f)+passwd|(?:/|\\|%(?:25)?(?:2f|5c))etc(?:/|%(?:25)?2f)+(?:shadow|hosts|group)\b|(=|/|\\|%(25)?(2f|5c))win\.ini|=file(:|%3a)(/|%2f){2})") {
+        req.http.x-plone-params ~ "(?i)((/|%(25)?2f)etc(?:/|%(?:25)?2f)++passwd|(?:/|\\|%(?:25)?(?:2f|5c))etc(?:/|%(?:25)?2f)++(?:shadow|hosts|group)\b|(=|/|\\|%(25)?(2f|5c))win\.ini|=file(:|%3a)(/|%2f){2})") {
         set req.http.x-plone-waf = "query-files attack-lfi CWE-22 CAPEC-126";
     }
 
@@ -1845,7 +1845,7 @@ sub plone_block_junk_query {
     # even for allowed software.  Simple scans or atomic groups only: a long
     # query string must not backtrack.
     if (req.http.x-plone-params ~ "(:|%3[aA])(default_)?(method|action)(=|&|$|:|%3[aA]|\.|%2[eE])" &&
-        req.http.x-plone-params ~ "(^|[&=/:]|%2[fF]|%3[aAdD])(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|:|=|&|$|%2[fF]|%3[aAdD])") {
+        req.http.x-plone-params ~ "(^|[&=/:]|%2[fF]|%3[aAdD])(portal_[A-Za-z0-9_]++|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(?:_[A-Za-z0-9_]++)?)(/|:|=|&|$|%2[fF]|%3[aAdD])") {
         set req.http.x-plone-waf = "query-system CWE-749 CAPEC-1";
         call plone_waf_log;
         return (synth(400, "Bad Request"));
@@ -1926,13 +1926,13 @@ sub plone_block_junk_system {
     # plugins for logging in (credentials_cookie_auth/login logs in with the
     # password in the query string): the ZMI of the plugin and idp_metadata
     # of wcs.samlauth (ManagePortal) stay blocked.
-    if (req.http.x-plone-path ~ "/(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?)(/|$)" &&
+    if (req.http.x-plone-path ~ "/(portal_[A-Za-z0-9_]++|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(?:_[A-Za-z0-9_]++)?)(/|$)" &&
         req.http.x-plone-path !~ "^(/ClassicUI)?/(acl_users/credentials_cookie_auth/require_login|portal_actions/[^/]+/[^/]+/@@action-form|portal_registry(/(@@)?(configuration_registry|configuration_registry_export_xml|delete-record)|/edit/[^/]+)?)$" &&
         req.url !~ "^(/ClassicUI)?/error_log/getLogEntryAsText\?id=[0-9.]+$" &&
         !(req.method ~ "^(GET|HEAD)$" &&
-          req.http.x-plone-path ~ "^(/ClassicUI)?/acl_users/(?!(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?|credentials_[A-Za-z0-9_]+|session)/)[A-Za-z0-9_.-]+/(login|require_login|callback|logout|sls|slo|metadata)$") &&
+          req.http.x-plone-path ~ "^(/ClassicUI)?/acl_users/(?!(portal_[A-Za-z0-9_]++|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?|credentials_[A-Za-z0-9_]+|session)/)[A-Za-z0-9_.-]+/(login|require_login|callback|logout|sls|slo|metadata)$") &&
         !(req.method == "POST" &&
-          req.http.x-plone-path ~ "^(/ClassicUI)?/acl_users/(?!(portal_[A-Za-z0-9_]+|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?|credentials_[A-Za-z0-9_]+|session)/)[A-Za-z0-9_.-]+/(acs|backchannel-logout)$")) {
+          req.http.x-plone-path ~ "^(/ClassicUI)?/acl_users/(?!(portal_[A-Za-z0-9_]++|acl_users|caching_policy_manager|content_type_registry|error_log|mimetypes_registry|plone_utils|translation_service|HTTPCache|MailHost|RAMCache|ResourceRegistryCache|browser_id_manager|session_data_manager|virtual_hosting|Control_Panel|manage(_[A-Za-z0-9_]+)?|credentials_[A-Za-z0-9_]+|session)/)[A-Za-z0-9_.-]+/(acs|backchannel-logout)$")) {
         set req.http.x-plone-waf = "system CWE-749 CAPEC-1";
         call plone_waf_log;
         return (synth(404, "Not Found"));
@@ -1969,13 +1969,13 @@ sub plone_block_junk_path {
     #   header injection, CWE-113: %0D%0A), and == or && from JavaScript cut out
     #   of the bundles.  This includes links scraped from the JSON in Volto's
     #   pages, with escaped slashes.
-    if (req.http.x-plone-path ~ "(?i)(\.|%(25)*2e){2}(/|\\|%(25)*(2f|5c)|$)|etc(/|%(25)*2f)passwd|(?:^|/|%(?:25)*2f)etc(?:/|%(?:25)*2f)(?:shadow|hosts)(?:/|$)") {
+    if (req.http.x-plone-path ~ "(?i)(\.|%(?:25)*+2e){2}(/|\\|%(?:25)*+(2f|5c)|$)|etc(/|%(?:25)*+2f)passwd|(?:^|/|%(?:25)*+2f)etc(?:/|%(?:25)*+2f)(?:shadow|hosts)(?:/|$)") {
         set req.http.x-plone-waf = "characters attack-lfi CWE-22 CAPEC-126";
-    } elseif (req.http.x-plone-path ~ "(?i)('|%27)[^/]{0,40}(union(\+|%20|/\*\*/)+(all(\+|%20)+)?select(\+|%20|\(|%28)|sleep(\(|%28)[0-9])") {
+    } elseif (req.http.x-plone-path ~ "(?i)('|%27)[^/]{0,40}(union(?:\+|%20|/\*\*/)++(?:all(?:\+|%20)++)?select(\+|%20|\(|%28)|sleep(\(|%28)[0-9])") {
         set req.http.x-plone-waf = "characters attack-sqli CWE-89 CAPEC-66";
     } elseif (req.http.x-plone-path ~ "(?i)on[a-z]{4,20}(?:=|%(?:25)?3d)(?:%(?:25)?27|'|%(?:25)?20){0,5}(?:alert|confirm|prompt|eval)(?:\(|%(?:25)?28)|(?:alert|confirm|prompt)(?:\(|%(?:25)?28)(?:%(?:25)?27|')?document(?:\.|_)(?:domain|cookie)") {
         set req.http.x-plone-waf = "characters attack-xss CWE-79 CAPEC-63";
-    } elseif (req.http.x-plone-path ~ "(?i)(?:;|%(?:25)?3b|\$\(|%(?:25)?24%(?:25)?28)(?:\+|%(?:25)?20|%(?:25)?09){0,5}(?:id|whoami|uname|cat|wget|curl|ping|nslookup|sh|bash|sleep|echo|nc|python[0-9.]*|perl)(?:\+|%(?:25)?20|%(?:25)?09|;|%(?:25)?3b|/|$)") {
+    } elseif (req.http.x-plone-path ~ "(?i)(?:;|%(?:25)?3b|\$\(|%(?:25)?24%(?:25)?28)(?:\+|%(?:25)?20|%(?:25)?09){0,5}(?:id|whoami|uname|cat|wget|curl|ping|nslookup|sh|bash|sleep|echo|nc|python[0-9.]*+|perl)(?![A-Za-z0-9_])") {
         set req.http.x-plone-waf = "characters attack-rce CWE-78 CAPEC-88";
     } elseif (req.http.x-plone-path ~ "(?i)%0[ad]") {
         set req.http.x-plone-waf = "characters attack-protocol CWE-113";

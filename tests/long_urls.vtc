@@ -266,3 +266,211 @@ client c4 {
     rxresp
     expect resp.status == 414
 } -run
+
+# Runs of one character after the start of a pattern, at 1, 2, 4 and 8 kB:
+# a repeat that backtracks reaches the JIT stack or pcre2_match_limit
+# (a 503 without a waf: line).
+client c5 {
+    # A quote and spaces before or/and (query-attack).
+    txreq -url "/x?q=%27${string,repeat,1016,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=%27${string,repeat,2040,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=%27${string,repeat,4088,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=%27${string,repeat,8184,+}"
+    rxresp
+    expect resp.status < 500
+    # sleep( and spaces.
+    txreq -url "/x?q=sleep%28${string,repeat,1011,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=sleep%28${string,repeat,2035,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=sleep%28${string,repeat,4083,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=sleep%28${string,repeat,8179,+}"
+    rxresp
+    expect resp.status < 500
+    # A template (two braces, or a dollar and a brace) and spaces.
+    txreq -url "/x?q=%7B%7B${string,repeat,1013,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=%7B%7B${string,repeat,2037,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=%7B%7B${string,repeat,4085,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=%7B%7B${string,repeat,8181,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=%24%7B${string,repeat,1013,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=%24%7B${string,repeat,2037,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=%24%7B${string,repeat,4085,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=%24%7B${string,repeat,8181,+}"
+    rxresp
+    expect resp.status < 500
+    # /etc and slashes (query-files).
+    txreq -url "/x?q=/etc${string,repeat,1015,/}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=/etc${string,repeat,2039,/}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=/etc${string,repeat,4087,/}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=/etc${string,repeat,8183,/}"
+    rxresp
+    expect resp.status < 500
+    # union and spaces, in the query string and the path.
+    txreq -url "/x?q=union${string,repeat,1014,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=union${string,repeat,2038,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=union${string,repeat,4086,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=union${string,repeat,8182,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x/%27union${string,repeat,1013,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x/%27union${string,repeat,2037,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x/%27union${string,repeat,4085,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x/%27union${string,repeat,8181,+}"
+    rxresp
+    expect resp.status < 500
+    # An SQL word and spaces before sleep.
+    txreq -url "/x?q=and${string,repeat,1016,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=and${string,repeat,2040,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=and${string,repeat,4088,+}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=and${string,repeat,8184,+}"
+    rxresp
+    expect resp.status < 500
+    # A command and digits (python3.12), in the query string and the path.
+    txreq -url "/x?q=%7Cpython${string,repeat,1010,1}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=%7Cpython${string,repeat,2034,1}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=%7Cpython${string,repeat,4082,1}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?q=%7Cpython${string,repeat,8178,1}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x/;python${string,repeat,1014,1}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x/;python${string,repeat,2038,1}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x/;python${string,repeat,4086,1}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x/;python${string,repeat,8182,1}"
+    rxresp
+    expect resp.status < 500
+    # An encoded . in the path: % and 25 (the encoded %).
+    txreq -url "/x/%${string,repeat,510,25}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x/%${string,repeat,1022,25}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x/%${string,repeat,2046,25}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x/%${string,repeat,4094,25}"
+    rxresp
+    expect resp.status < 500
+    # A system object with a long name (query-system, and the path).
+    txreq -url "/x?a:action=1&b=portal_${string,repeat,1000,a}."
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?a:action=1&b=portal_${string,repeat,2024,a}."
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?a:action=1&b=portal_${string,repeat,4072,a}."
+    rxresp
+    expect resp.status < 500
+    txreq -url "/x?a:action=1&b=portal_${string,repeat,8168,a}."
+    rxresp
+    expect resp.status < 500
+    txreq -url "/portal_${string,repeat,1015,a}."
+    rxresp
+    expect resp.status < 500
+    txreq -url "/portal_${string,repeat,2039,a}."
+    rxresp
+    expect resp.status < 500
+    txreq -url "/portal_${string,repeat,4087,a}."
+    rxresp
+    expect resp.status < 500
+    txreq -url "/portal_${string,repeat,8183,a}."
+    rxresp
+    expect resp.status < 500
+    txreq -url "/manage_${string,repeat,1015,a}."
+    rxresp
+    expect resp.status < 500
+    txreq -url "/manage_${string,repeat,2039,a}."
+    rxresp
+    expect resp.status < 500
+    txreq -url "/manage_${string,repeat,4087,a}."
+    rxresp
+    expect resp.status < 500
+    txreq -url "/manage_${string,repeat,8183,a}."
+    rxresp
+    expect resp.status < 500
+    # A query of @querystring-search for a visitor (api-batch).
+    txreq -url "/++api++/@querystring-search?query=${string,repeat,329,%22}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/++api++/@querystring-search?query=${string,repeat,671,%22}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/++api++/@querystring-search?query=${string,repeat,1353,%22}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/++api++/@querystring-search?query=${string,repeat,2719,%22}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/++api++/@querystring-search?query=%22b_size%22${string,repeat,325,%20}:1"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/++api++/@querystring-search?query=%22b_size%22${string,repeat,666,%20}:1"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/++api++/@querystring-search?query=%22b_size%22${string,repeat,1349,%20}:1"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/++api++/@querystring-search?query=%22b_size%22${string,repeat,2714,%20}:1"
+    rxresp
+    expect resp.status < 500
+} -run

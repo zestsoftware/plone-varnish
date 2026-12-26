@@ -211,6 +211,17 @@ client c1 {
     txreq -url "/++api++/@querystring-search?query=%7B%22b_size%22%0A%3A100000%2C%22query%22%3A%5B%5D%7D"
     rxresp
     expect resp.status == 400
+    # Twice: Python's json takes the last one.
+    txreq -url "/++api++/@querystring-search?query=%7B%22b_size%22%3A10%2C%22b_size%22%3A100000%2C%22query%22%3A%5B%5D%7D"
+    rxresp
+    expect resp.status == 400
+    # 0 and 1000 are within the limit.
+    txreq -url "/++api++/@querystring-search?query=%7B%22b_size%22%3A0%2C%22query%22%3A%5B%5D%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22b_size%22%3A%221000%22%2C%22query%22%3A%5B%5D%7D"
+    rxresp
+    expect resp.status == 200
     # Volto's image gallery without criteria: all children of its page.
     txreq -url "/++api++/gallery/@querystring-search?query=%7B%22metadata_fields%22%3A%22_all%22%2C%22b_size%22%3A10000000000%2C%22offset%22%3A0%2C%22query%22%3A%5B%7B%22i%22%3A%22path%22%2C%22o%22%3A%22plone.app.querystring.operation.string.relativePath%22%2C%22v%22%3A%22%22%7D%5D%7D"
     rxresp
