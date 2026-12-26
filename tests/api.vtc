@@ -476,3 +476,49 @@ client c3 {
 } -run
 
 logexpect l3 -wait
+
+# The preflight of CORS goes to the URL of the request, query string included:
+# not read, with either policy.
+client c5 {
+    txreq -req OPTIONS -url "/++api++/@search?SearchableText=x" -hdr "Origin: https://example.org" -hdr "Access-Control-Request-Method: GET"
+    rxresp
+    expect resp.status == 200
+    txreq -req OPTIONS -url "/++api++/@querystring-search?query=%5B%5D" -hdr "Origin: https://example.org" -hdr "Access-Control-Request-Method: GET"
+    rxresp
+    expect resp.status == 200
+    txreq -req OPTIONS -url "/++api++/page?expand=breadcrumbs" -hdr "Origin: https://example.org" -hdr "Access-Control-Request-Method: GET"
+    rxresp
+    expect resp.status == 200
+} -run
+
+varnish v2 -arg "-p vcc_feature=-err_unref" -vcl {
+    backend default none;
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_waf_policy", "basic");
+    }
+
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (synth(200, "allowed"));
+    }
+} -start
+
+client c6 -connect ${v2_sock} {
+    txreq -req OPTIONS -url "/++api++/@search?SearchableText=x" -hdr "Origin: https://example.org" -hdr "Access-Control-Request-Method: GET"
+    rxresp
+    expect resp.status == 200
+    txreq -req OPTIONS -url "/++api++/@querystring-search?query=%5B%5D" -hdr "Origin: https://example.org" -hdr "Access-Control-Request-Method: GET"
+    rxresp
+    expect resp.status == 200
+    txreq -req OPTIONS -url "/++api++/page?expand=breadcrumbs" -hdr "Origin: https://example.org" -hdr "Access-Control-Request-Method: GET"
+    rxresp
+    expect resp.status == 200
+} -run

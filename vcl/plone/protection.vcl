@@ -1346,7 +1346,10 @@ sub plone_block_api_anonymous {
 # search page passes on the query string of its own URL.  Then the values of the
 # parameters that Plone reads as a number, a choice or a name.
 sub plone_block_api_query {
-    if (req.url !~ "\?") {
+    # Not the preflight of CORS (OPTIONS), which a browser sends to the URL of
+    # the request, query string included: plone.rest answers it without the
+    # service.
+    if (req.url !~ "\?" || req.method == "OPTIONS") {
         return;
     }
     # "&name=value&name2" for the rules below: a name is each "&" with what
@@ -1741,6 +1744,17 @@ sub plone_block_junk_query {
     }
     set req.http.x-plone-query = regsub(req.url, "^[^?]*\?", "");
     set req.http.x-plone-params = regsuball(req.http.x-plone-query, "(?i)(^|&)SearchableText=[^&]*", "");
+    # Also the text of a criterion SearchableText in the query of GET
+    # @querystring-search (Volto's search block with querystringSearchGet):
+    # the string "v" after "i":"SearchableText" in its object.  The scan for
+    # the "i" tries a letter, not a group, at each character
+    # (pcre2_match_limit).
+    if (req.method ~ "^(GET|HEAD)$" &&
+        req.url ~ "(?:%40|@)querystring-search(?:/|%2[fF])*(?:\?|$)") {
+        set req.http.x-plone-params = regsuball(req.http.x-plone-params,
+            "(?i)((?:^|&)query=[^&]*?i(?<=%22i|\x22i)(?:%22|\x22)(?:%20|\+|%09|%0[aAdD])*+(?:%3a|:)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22)SearchableText(?:%22|\x22)(?:(?!(?:%22|\x22)i(?:%22|\x22))(?:[^%&}]|%(?!7d)[0-9a-f]{2}))*?(?:%22|\x22)v(?:%22|\x22)(?:%20|\+|%09|%0[aAdD])*+(?:%3a|:)(?:%20|\+|%09|%0[aAdD])*+(?:%22|\x22))(?:(?:%5c|\\)(?:u[0-9a-f]{4}|%[0-9a-f]{2}|[^%&])|%(?!22|5c)[0-9a-f]{2}|[^%&\x22\\])*+(?=%22|\x22)",
+            "\1");
+    }
 
     # The syntax of an attack, also in SearchableText.  Not the words: a visitor
     # may search for "union select", "sleep (children)" or "<script>".

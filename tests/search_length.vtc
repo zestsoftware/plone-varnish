@@ -219,4 +219,41 @@ client c1 {
     expect resp.status == 414
 } -run
 
+# A visitor may search for text that looks like an attack, also in a
+# criterion SearchableText of GET @querystring-search (Volto's search block
+# with querystringSearchGet, encodeURIComponent of the JSON), as in
+# @search?SearchableText=.
+client c2 {
+    txreq -url "/++api++/@querystring-search?query=%7B%22metadata_fields%22%3A%22_all%22%2C%22b_size%22%3A25%2C%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%2C%7B%22i%22%3A%22SearchableText%22%2C%22o%22%3A%22plone.app.querystring.operation.string.contains%22%2C%22v%22%3A%22sleep(5)%22%7D%5D%2C%22sort_on%22%3A%22effective%22%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22metadata_fields%22%3A%22_all%22%2C%22b_size%22%3A25%2C%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%2C%7B%22i%22%3A%22SearchableText%22%2C%22o%22%3A%22plone.app.querystring.operation.string.contains%22%2C%22v%22%3A%22..%2F..%2Fetc%2Fpasswd%22%7D%5D%2C%22sort_on%22%3A%22effective%22%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22metadata_fields%22%3A%22_all%22%2C%22b_size%22%3A25%2C%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%2C%7B%22i%22%3A%22SearchableText%22%2C%22o%22%3A%22plone.app.querystring.operation.string.contains%22%2C%22v%22%3A%22%2Fetc%2Fhosts%22%7D%5D%2C%22sort_on%22%3A%22effective%22%7D"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/++api++/@querystring-search?query=%7B%22metadata_fields%22%3A%22_all%22%2C%22b_size%22%3A25%2C%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%5B%22Document%22%5D%7D%2C%7B%22i%22%3A%22SearchableText%22%2C%22o%22%3A%22plone.app.querystring.operation.string.contains%22%2C%22v%22%3A%22allowedRolesAndUsers%22%7D%5D%2C%22sort_on%22%3A%22effective%22%7D"
+    rxresp
+    expect resp.status == 200
+    # Only the text of SearchableText: the value of another criterion is read.
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22portal_type%22%2C%22o%22%3A%22plone.app.querystring.operation.selection.any%22%2C%22v%22%3A%22..%2F..%2Fetc%2Fpasswd%22%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    # Nor with a second i in the object, the one that Plone uses.
+    txreq -url "/++api++/@querystring-search?query=%7B%22query%22%3A%5B%7B%22i%22%3A%22SearchableText%22%2C%22i%22%3A%22x%22%2C%22o%22%3A%22plone.app.querystring.operation.string.contains%22%2C%22v%22%3A%22sleep(5)%22%7D%5D%7D"
+    rxresp
+    expect resp.status == 400
+    # Long runs for the scan of the criterion: no 5xx.
+    txreq -url "/++api++/@querystring-search?query=${string,repeat,8157,i}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/++api++/@querystring-search?query=${string,repeat,271,%22i%22%3A%22SearchableText%22}"
+    rxresp
+    expect resp.status < 500
+    txreq -url "/++api++/@querystring-search?query=%22i%22%3A%22SearchableText%22%2C%22v%22%3A%22${string,repeat,8111,a}"
+    rxresp
+    expect resp.status < 500
+} -run
+
 logexpect l1 -wait
