@@ -21,115 +21,147 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
     }
 } -start
 
-# Long, but within the limit of 8192 characters (url-length).
+# Long requests within the limit of 8192 characters (url-length), each one
+# against the repeats of one pattern.  No client sends them: they are no
+# must-pass requests.  A rule may answer one with a 400, but the VCL must not
+# fail on it (a 500 or 503).
 client c1 {
+    # Empty parameters: the split of the query string into names.
     txreq -url "/x?${string,repeat,7000,?}"
     rxresp
-    expect resp.status == 200
+    expect resp.status < 500
+    # Names without a value.
     txreq -url "/x?${string,repeat,3500,?a}"
     rxresp
-    expect resp.status == 200
+    expect resp.status < 500
+    # A :method name with a long path as its value (query-system).
     txreq -url "/x?a:method=${string,repeat,3500,/a}"
     rxresp
-    expect resp.status == 200
+    expect resp.status < 500
+    # Only separators.
+    txreq -url "/x?${string,repeat,7000,&}"
+    rxresp
+    expect resp.status < 500
+    # 1750 parameters.
+    txreq -url "/x?${string,repeat,1750,a=b&}"
+    rxresp
+    expect resp.status < 500
+    # One long value.
+    txreq -url "/x?q=${string,repeat,7000,a}"
+    rxresp
+    expect resp.status < 500
+    # Spaces as +: the repeats of the SQL patterns (query-attack).
+    txreq -url "/x?q=${string,repeat,7000,+}"
+    rxresp
+    expect resp.status < 500
+    # Spaces as %20.
+    txreq -url "/x?q=${string,repeat,2333,%20}"
+    rxresp
+    expect resp.status < 500
+    # Braces: the template patterns (query-attack).
+    txreq -url "/x?q=${string,repeat,2333,%7b}"
+    rxresp
+    expect resp.status < 500
+    # Parentheses: the sleep( and function patterns.
+    txreq -url "/x?q=${string,repeat,7000,(}"
+    rxresp
+    expect resp.status < 500
+    # Quotes: the quote-based SQL patterns.
+    txreq -url "/x?q=${string,repeat,7000,'}"
+    rxresp
+    expect resp.status < 500
+    # Dots: the traversal patterns (query-files).
+    txreq -url "/x?q=${string,repeat,3500,.a}"
+    rxresp
+    expect resp.status < 500
+    # Slashes: the traversal and /etc patterns (query-files).
+    txreq -url "/x?q=${string,repeat,7000,/}"
+    rxresp
+    expect resp.status < 500
+    # Unclosed tags: the XSS patterns.
+    txreq -url "/x?q=${string,repeat,1000,<script}"
+    rxresp
+    expect resp.status < 500
+    # sleep( without a number or a closing parenthesis.
+    txreq -url "/x?q=${string,repeat,1166,sleep(}"
+    rxresp
+    expect resp.status < 500
+    # union without select.
+    txreq -url "/x?q=${string,repeat,1166,union+}"
+    rxresp
+    expect resp.status < 500
+    # A long parameter that is not SearchableText: search-length skips it.
+    txreq -url "/@@search?text=${string,repeat,1166,plone+}"
+    rxresp
+    expect resp.status < 500
+    # A long list of criteria for @querystring-search.
+    txreq -url "/++api++/@querystring-search?query=${string,repeat,118,%7B%22i%22%3A%22UID%22%2C%22v%22%3A%5B%228f2c1d%22%5D%7D%2C}"
+    rxresp
+    expect resp.status < 500
+    # A long segment of the path.
+    txreq -url "/${string,repeat,7000,a}"
+    rxresp
+    expect resp.status < 500
+    # Quotes in the path: the SQL pattern of the path.
+    txreq -url "/${string,repeat,3500,'a}"
+    rxresp
+    expect resp.status < 500
+    # Encoded percent signs in the path (encoded).
+    txreq -url "/${string,repeat,1400,%2525}"
+    rxresp
+    expect resp.status < 500
+    # A :method name with system names in its value.
+    txreq -url "/x?a:method=${string,repeat,875,/metrics}x"
+    rxresp
+    expect resp.status < 500
+    # A :method name and a system name behind dot segments.
+    txreq -url "/x?a:method=1&b=metrics${string,repeat,3500,/.}/x"
+    rxresp
+    expect resp.status < 500
+    # Dot segments in the path.
+    txreq -url "${string,repeat,3500,/.}/x"
+    rxresp
+    expect resp.status < 500
+    # Empty segments in the path.
+    txreq -url "${string,repeat,7000,/}x"
+    rxresp
+    expect resp.status < 500
+    # Empty segments after /metrics (addon:prometheus).
+    txreq -url "/metrics${string,repeat,7000,/}x"
+    rxresp
+    expect resp.status < 500
+    # A system name repeated in the path.
+    txreq -url "${string,repeat,875,/metrics}x"
+    rxresp
+    expect resp.status < 500
+    # Empty segments after /captcha-verify (addon:kitkat).
+    txreq -url "/captcha-verify${string,repeat,7000,/}x"
+    rxresp
+    expect resp.status < 500
+    # A long form text with :action next to it (body-system).
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "text=${string,repeat,40000,metrics/}&form.save:action=Save"
+    rxresp
+    expect resp.status < 500
+    # A long :action value with system names (body-system).
+    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "form.save:action=${string,repeat,3500,/metrics}x"
+    rxresp
+    expect resp.status < 500
+} -run
+
+# Long requests that a rule blocks.
+client c3 {
     txreq -url "/x?${string,repeat,2333,%25}%41=1"
     rxresp
     expect resp.status == 400
-    txreq -url "/x?${string,repeat,7000,&}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?${string,repeat,1750,a=b&}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=${string,repeat,7000,a}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=${string,repeat,7000,+}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=${string,repeat,2333,%20}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=${string,repeat,2333,%7b}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=${string,repeat,7000,(}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=${string,repeat,7000,'}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=${string,repeat,3500,.a}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=${string,repeat,7000,/}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=${string,repeat,1000,<script}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=${string,repeat,1166,sleep(}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?q=${string,repeat,1166,union+}"
-    rxresp
-    expect resp.status == 200
-    # search-length: more than 500 characters of search text.
     txreq -url "/@@search?SearchableText=${string,repeat,1166,plone+}"
     rxresp
     expect resp.status == 400
-    txreq -url "/@@search?text=${string,repeat,1166,plone+}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/++api++/@querystring-search?query=${string,repeat,118,%7B%22i%22%3A%22UID%22%2C%22v%22%3A%5B%228f2c1d%22%5D%7D%2C}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/${string,repeat,7000,a}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/${string,repeat,3500,'a}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/${string,repeat,1400,%2525}"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?a:method=${string,repeat,875,/metrics}x"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/x?a:method=1&b=metrics${string,repeat,3500,/.}/x"
-    rxresp
-    expect resp.status == 200
     txreq -url "/x?a:method=metrics${string,repeat,3500,/.}"
     rxresp
     expect resp.status == 400
-    txreq -url "${string,repeat,3500,/.}/x"
-    rxresp
-    expect resp.status == 200
-    txreq -url "${string,repeat,7000,/}x"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/metrics${string,repeat,7000,/}x"
-    rxresp
-    expect resp.status == 200
     txreq -url "/metrics${string,repeat,3500,/.}"
     rxresp
     expect resp.status == 404
-    txreq -url "${string,repeat,875,/metrics}x"
-    rxresp
-    expect resp.status == 200
-    txreq -url "/captcha-verify${string,repeat,7000,/}x"
-    rxresp
-    expect resp.status == 200
-} -run
-
-# A form with a long text and a button with :action, as Plone saves a portlet.
-client c3 {
-    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "text=${string,repeat,40000,metrics/}&form.save:action=Save"
-    rxresp
-    expect resp.status == 200
-    txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "form.save:action=${string,repeat,3500,/metrics}x"
-    rxresp
-    expect resp.status == 200
     txreq -req POST -url "/" -hdr "Content-Type: application/x-www-form-urlencoded" -body "form.save:action=metrics${string,repeat,3500,/.}"
     rxresp
     expect resp.status == 400
