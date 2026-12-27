@@ -3,7 +3,7 @@
 </div>
 <div align="center">
 
-[![Latest version](https://img.shields.io/github/v/tag/zestsoftware/plone-varnish?sort=semver&label=version)](https://github.com/zestsoftware/plone-varnish/tags)
+[![Latest version](https://badgen.net/github/tag/zestsoftware/plone-varnish?label=version)](https://github.com/zestsoftware/plone-varnish/tags)
 [![Image](https://img.shields.io/badge/image-ghcr.io%2Fzestsoftware%2Fplone--varnish-blue?logo=docker&logoColor=white)](https://github.com/zestsoftware/plone-varnish/pkgs/container/plone-varnish)
 [![License](https://img.shields.io/badge/license-MIT-green)](https://github.com/zestsoftware/plone-varnish/blob/main/LICENSE.md)
 [![Plone 6](https://img.shields.io/badge/Plone-6-0083BE)](https://plone.org)
