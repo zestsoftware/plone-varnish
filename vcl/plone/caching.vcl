@@ -315,6 +315,11 @@ sub plone_synth {
         set resp.body = "";
         return (deliver);
     }
+    # An error page is for this request only: a cache in front of this one
+    # must not serve a block of one scanner to every visitor.
+    if (resp.status >= 400) {
+        set resp.http.Cache-Control = "no-store, private";
+    }
     if (resp.status == 429 || resp.status == 503) {
         set resp.http.Retry-After = "5";
     }

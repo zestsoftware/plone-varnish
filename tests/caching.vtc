@@ -260,8 +260,10 @@ client c2 {
     expect resp.status == 301
     expect resp.http.Location == "/new"
     expect resp.reason == "Moved Permanently"
+    expect resp.http.Cache-Control == <undef>
     txreq -url "/wp-login.php"
     rxresp
     expect resp.status == 404
     expect resp.http.Content-Type == "text/html; charset=utf-8"
+    expect resp.http.Cache-Control == "no-store, private"
 } -run

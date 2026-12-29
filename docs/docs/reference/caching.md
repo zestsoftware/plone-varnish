@@ -55,5 +55,6 @@ myst:
 - `plone_deliver`: `X-Cache` (HIT or MISS), next to the `X-Cacheable` (why)
   that `plone_backend_response` set, and
   `s-maxage=0` for caches after this one, so a purge reaches everything.
-- `plone_synth`: a plain error page, and redirects:
+- `plone_synth`: a plain error page with `Cache-Control: no-store, private`,
+  so a cache in front of this one does not keep it, and redirects:
   `return (synth(301, "/new/path"))` in `vcl_recv`.
