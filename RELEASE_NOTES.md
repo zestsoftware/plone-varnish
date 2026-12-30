@@ -16,6 +16,60 @@ A pre-release, such as `2.0.0b1`, is only published under its own version,
 to try on a test server: `:2` and `:2.0` follow with the final release.
 
 
+## 2.1.3, 2026-12-30
+
+**Summary:** a new setting closes the logins on the public site, so editors
+log in only from the internal network or a VPN. More requests of scanners
+get "Not found". A cache in front of Varnish no longer stores a "Forbidden"
+page and shows it to every visitor.
+
+Image: `ghcr.io/zestsoftware/plone-varnish:2.1.3`, also `:2.1` and `:2`
+
+### Before you update
+
+- **Does your site have files with names like those of other software?**
+  After the update these get "Not found": key files of mail, payment and
+  cloud services (`sendgrid.json`, `stripe-keys.json`, `env.json`), private
+  keys below `/ssl`, `/certs` or `/private`, backups such as
+  `/backup/backup.zip` and `.wpress` files, `package.json` or
+  `composer/installed.json` below the root, `WEB-INF` and `META-INF`,
+  `/debug/vars`, `/redfish/v1` and `/config-server`. Visitors of an ordinary
+  Plone site never ask for these. To keep one, add its path to your allow
+  list, as in
+  [Allow what is blocked by mistake](https://zestsoftware.github.io/plone-varnish/how-to-guides/false-positives.html).
+
+- **Nothing else to do.** Logins stay open until you change the setting.
+
+### New
+
+- **Close the logins on the public site.** With
+  `var.global_set("plone_allow_login_from", "internal");` in `vcl_init`,
+  editors log in only on Varnish directly, from the internal network or a
+  VPN. Through your proxies the login forms, password reset and
+  registration get "Not found", and a password or login token sent anyway
+  gets "Forbidden". With `backend` nobody logs in through Varnish, only on
+  Plone itself. If your site has its own VCL for this, you can remove it. See
+  [If editors log in only internally or over a VPN](https://zestsoftware.github.io/plone-varnish/how-to-guides/set-up.html#if-editors-log-in-only-internally-or-over-a-vpn).
+- **More scanners get "Not found":** the files above, from 20 days of the
+  logs of a real site.
+- **Requests that try to make your server fetch an internal address get
+  "Bad Request":** the address of the cloud metadata service, or a
+  `gopher://` or `dict://` link, in a parameter of the address (not in a
+  search text).
+
+### Fixed
+
+- **A cache in front of Varnish no longer shows an error page to every
+  visitor.** The error pages of Varnish itself ("Forbidden" for a blocked
+  scanner, "Too Many Requests", "Not found") now say they must not be
+  stored. Before, a caching proxy stored the "Forbidden" a scanner got for the
+  home page, and served it to everyone.
+
+Details: [#165](https://github.com/zestsoftware/plone-varnish/issues/165),
+[#167](https://github.com/zestsoftware/plone-varnish/issues/167),
+[#169](https://github.com/zestsoftware/plone-varnish/issues/169).
+
+
 ## 2.1.2, 2026-12-26
 
 **Summary:** ways around the rules are closed, and more requests of
