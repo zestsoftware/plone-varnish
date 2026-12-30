@@ -99,6 +99,18 @@ sub plone_block_junk_query {
         set req.http.x-plone-waf = "query-files attack-lfi CWE-22 CAPEC-126";
     }
 
+    # Server-side request forgery (SSRF, CWE-918), in any other parameter: the
+    # instance metadata address of a cloud (169.254.169.254 of AWS, Azure,
+    # Hetzner and others, also in [::ffff:...], after user@, as a number, or
+    # with a host name around it; metadata.google.internal; 100.100.100.200
+    # of Alibaba Cloud) and gopher:// or dict:// URLs, which talk to services
+    # on the internal network (gopher://127.0.0.1:6379/_INFO).  Scanners put
+    # them in parameters like url, page and return_url and hope that the
+    # server fetches them.
+    if (req.http.x-plone-params ~ "(?i)(?<![0-9.])169(?:\.|%(?:25)?2e)254(?:\.|%(?:25)?2e)169(?:\.|%(?:25)?2e)254(?![0-9])|metadata(?:\.|%(?:25)?2e)google(?:\.|%(?:25)?2e)internal|(?<![0-9.])100(?:\.|%(?:25)?2e)100(?:\.|%(?:25)?2e)100(?:\.|%(?:25)?2e)200(?![0-9])|(?<![0-9a-z])(?:2852039166|0xa9fea9fe)(?![0-9a-z])|(?:^|=)(?:gopher|dict)(?::|%(?:25)?3a)(?:/|%(?:25)?2f){2}") {
+        set req.http.x-plone-waf = "query-ssrf attack-ssrf CWE-918 CAPEC-664";
+    }
+
     # URL encoding abuse (CWE-177), in every parameter but SearchableText: a
     # letter, digit or _ URL encoded in a value, and a JSON escape of a
     # printable character (\u0061 or %5Cu0061, which @querystring-search reads
