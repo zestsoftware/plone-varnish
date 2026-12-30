@@ -481,20 +481,22 @@ log, and includes the rules from `plone/waf/`:
 
 (protection-login)=
 
-## Logins: public, direct or none
+## Logins: public, internal or backend
 
-`plone_login`, set with `var.global_set` in the `vcl_init` of the site,
-closes every way that Plone and Zope take a password or a session
-(`plone_block_login`, called at the end of `plone_block_junk`).
+`plone_allow_login_from`, set with `var.global_set` in the `vcl_init` of the
+site, names where logins still work.  Elsewhere it closes every way that
+Plone and Zope take a password or a session (`plone_block_login`, called at
+the end of `plone_block_junk`).
 
-| Value | Logins |
+| Value | Logins work |
 |---|---|
-| `public` (default) | open |
-| `direct` | closed for a request through a proxy: from an address in `plone_proxies`, or with more than one address in `X-Forwarded-For`.  Open for a request straight to Varnish |
-| `none` | closed |
+| `public` (default) | everywhere |
+| `internal` | only for a request straight to Varnish, not through a proxy: not from an address in `plone_proxies`, and with one address in `X-Forwarded-For`.  Varnish doesn't check where it comes from: the firewall limits the port |
+| `backend` | only on Plone itself, around Varnish |
 
-Any other value is `none`, and logs `login-setting: plone_login is not
-public, direct or none, so none` with each request.  Case doesn't matter.
+Any other value is `backend`, and logs `login-setting:
+plone_allow_login_from is not public, internal or backend, so backend` with
+each request.  Case doesn't matter.
 
 When logins are closed:
 

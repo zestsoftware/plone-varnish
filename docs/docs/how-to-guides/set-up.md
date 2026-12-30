@@ -231,7 +231,7 @@ Close the logins for requests through your proxies in `vcl_init`:
 
 ```vcl
 sub vcl_init {
-    var.global_set("plone_login", "direct");
+    var.global_set("plone_allow_login_from", "internal");
 }
 ```
 
@@ -239,7 +239,8 @@ Editors then log in on Varnish directly, at an address that only the internal
 network or the VPN reaches, without Traefik or a load balancer in between.
 Through `plone_proxies` the login forms get a 404, and a password or token a
 403.
-With `none` nobody logs in, also directly.
+Varnish doesn't check where a direct request comes from: limit its port to the internal network and the VPN in the firewall.
+With `backend` nobody logs in through Varnish, also directly: only on Plone itself.
 
 A page of your site with the name of a login form, such as `/events/register`,
 gets a 404 too: add its path to the allow list ({doc}`false-positives`).

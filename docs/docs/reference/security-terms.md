@@ -114,7 +114,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `api-anonymous` | Attack surface reduction: the REST API without a token or login cookie, except what a visitor uses (also an endpoint in the allow list with `allow-token`) | | CWE-306 | OAT-014 Vulnerability Scanning |
 | `ratelimit` | Rate limiting per client IP address | | CWE-770 | OAT-015 Denial of Service |
 | `ratelimit-login` | Rate limiting of logging in: the REST API, the login forms, a login and password in any JSON body or `__ac_password` on any page, failed HTTP Basic authentication | | CWE-307 | OAT-008 Credential Stuffing |
-| `login-off` | Attack surface reduction: logins closed with `plone_login` (forms, endpoints, HTTP authentication, a password in the query string or the body) | | | OAT-008 Credential Stuffing |
+| `login-off` | Attack surface reduction: logins closed with `plone_allow_login_from` (forms, endpoints, HTTP authentication, a password in the query string or the body) | | | OAT-008 Credential Stuffing |
 | `ratelimit-mail` | Rate limiting of the contact form, password resets (not a password change) and the codes by mail of the form block | | CWE-799 | OAT-017 Spamming |
 | `ratelimit-form` | Rate limiting of the forms of the form block | | CWE-799 | OAT-017 Spamming |
 | `ratelimit-users` | Rate limiting of registering | | CWE-799 | OAT-019 Account Creation |

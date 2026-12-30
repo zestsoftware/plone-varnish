@@ -8,35 +8,37 @@ import var;
 
 # Attack surface reduction (OAT-007 Credential Cracking, OAT-008 Credential
 # Stuffing): every way that Plone and Zope take a password or a session is
-# closed.  The setting plone_login, in the site's own vcl_init:
+# closed.  The setting plone_allow_login_from, in the site's own vcl_init,
+# names where logins still work:
 #
 #     sub vcl_init {
-#         var.global_set("plone_login", "direct");
+#         var.global_set("plone_allow_login_from", "internal");
 #     }
 #
-#     public   (or nothing) logins work, as without this rule
-#     direct   no login through a proxy: a request from one of plone_proxies,
-#              or with more than one address in X-Forwarded-For (as in
-#              plone_purge_allowed).  Requests straight to Varnish, from the
-#              internal network or a VPN, can still log in.
-#     none     no login at all
+#     public    (or nothing) everywhere, as without this rule
+#     internal  only straight to Varnish: not through a proxy, a request
+#               from one of plone_proxies or with more than one address in
+#               X-Forwarded-For (as in plone_purge_allowed).  Varnish doesn't
+#               check where a direct request comes from: the firewall
+#               limits its port to the internal network and the VPN.
+#     backend   only on Plone itself, around Varnish: none through Varnish
 #
-# Any other value is none, with a VCL_Log line that says so: a typo closes
-# the logins rather than open them.  Case doesn't matter.
+# Any other value is backend, with a VCL_Log line that says so: a typo
+# closes the logins rather than open them.  Case doesn't matter.
 #
 # Called by plone_block_junk, after plone_block_junk_body (x-plone-login).
 # A path with a letter or digit URL encoded (/log%69n) is already refused
 # there (waf:encoded).
 sub plone_block_login {
-    if (var.global_get("plone_login") ~ "(?i)^\s*(public\s*)?$") {
+    if (var.global_get("plone_allow_login_from") ~ "(?i)^\s*(public\s*)?$") {
         return;
     }
-    if (var.global_get("plone_login") ~ "(?i)^\s*direct\s*$") {
+    if (var.global_get("plone_allow_login_from") ~ "(?i)^\s*internal\s*$") {
         if (!(client.ip ~ plone_proxies) && req.http.X-Forwarded-For !~ ",") {
             return;
         }
-    } elseif (var.global_get("plone_login") !~ "(?i)^\s*none\s*$") {
-        std.log("login-setting: plone_login is not public, direct or none, so none");
+    } elseif (var.global_get("plone_allow_login_from") !~ "(?i)^\s*backend\s*$") {
+        std.log("login-setting: plone_allow_login_from is not public, internal or backend, so backend");
     }
 
     # The login forms of Classic UI (also as a view, @@ or ++view++),

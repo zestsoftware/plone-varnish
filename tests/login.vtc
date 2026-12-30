@@ -1,8 +1,8 @@
-varnishtest "plone_block_login: no logins through a proxy (direct), or none at all"
+varnishtest "plone_block_login: logins only straight to Varnish (internal), or only on Plone (backend)"
 
 # What gets through reaches s0, without a login cookie.  A request through
-# a proxy has an address of the client in X-Forwarded-For; a direct one has
-# none (Varnish adds only client.ip).
+# a proxy has an address of the client in X-Forwarded-For; one straight to
+# Varnish has none (Varnish adds only client.ip).
 
 server s0 {
     rxreq
@@ -19,7 +19,7 @@ varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
     acl plone_purge { "127.0.0.1"; }
 
     sub vcl_init {
-        var.global_set("plone_login", "Direct");
+        var.global_set("plone_allow_login_from", "Internal");
     }
     sub vcl_recv {
         call plone_detect_client_ip;
@@ -209,7 +209,7 @@ client c5 {
     expect resp.status == 200
 } -run
 
-# Any other value than public, direct or none is none: also straight to
+# Any other value than public, internal or backend is backend: also straight to
 # Varnish, no login.  And a request from the proxy itself (plone_proxies)
 # counts as through a proxy.
 varnish v2 -arg "-p vcc_feature=-err_unref" -vcl+backend {
@@ -221,7 +221,7 @@ varnish v2 -arg "-p vcc_feature=-err_unref" -vcl+backend {
     acl plone_purge { "127.0.0.1"; }
 
     sub vcl_init {
-        var.global_set("plone_login", "off");
+        var.global_set("plone_allow_login_from", "off");
     }
     sub vcl_recv {
         call plone_detect_client_ip;
@@ -231,7 +231,7 @@ varnish v2 -arg "-p vcc_feature=-err_unref" -vcl+backend {
 } -start
 
 logexpect l2 -v v2 -g request {
-    expect * * VCL_Log {^login-setting: plone_login is not public, direct or none, so none$}
+    expect * * VCL_Log {^login-setting: plone_allow_login_from is not public, internal or backend, so backend$}
     expect * * VCL_Log {^waf:login-off$}
 } -start
 

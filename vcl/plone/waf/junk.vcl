@@ -396,6 +396,6 @@ sub plone_block_junk {
     unset req.http.x-plone-text;
     unset req.http.x-plone-api-keys;
 
-    # No logins, with the setting plone_login (login.vcl).
+    # No logins, with the setting plone_allow_login_from (login.vcl).
     call plone_block_login;
 }
