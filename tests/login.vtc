@@ -1,0 +1,255 @@
+varnishtest "plone_block_login: logins only straight to Varnish (internal), or only on Plone (backend)"
+
+# What gets through reaches s0, without a login cookie.  A request through
+# a proxy has an address of the client in X-Forwarded-For; one straight to
+# Varnish has none (Varnish adds only client.ip).
+
+server s0 {
+    rxreq
+    expect req.http.Cookie !~ "(__ac|auth_token)="
+    txresp -hdr "Cache-Control: max-age=0, s-maxage=0, must-revalidate" -body "plone"
+} -dispatch
+
+varnish v1 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "192.0.2.254"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_allow_login_from", "Internal");
+    }
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (pass);
+    }
+} -start
+
+logexpect l1 -v v1 -g request -q "ReqURL eq '/@@login'" {
+    expect * * VCL_Log {^waf:login-off$}
+    expect * * VCL_Log {^waf-oat:OAT-008$}
+} -start
+
+# Through the proxy: pages, yes; a login, no.
+client c1 {
+    txreq -url "/en/page" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 200
+
+    txreq -url "/en/page" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Cookie: I18N_LANGUAGE=en; __ac=abc; auth_token=def"
+    rxresp
+    expect resp.status == 200
+
+    txreq -url "/en/page" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Cookie: __ac=abc"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# The forms and endpoints of a login: 404.  A synth closes the connection.
+client c2 {
+    txreq -url "/@@login" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -url "/failsafe_login" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -url "/en/news/login_form?came_from=x" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -url "/++view++login" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -url "/%40%40login" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -url "/@@login-help" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -req POST -url "/++api++/@login" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Content-Type: application/json" -body {{"login": "admin", "password": "x"}}
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -req POST -url "/++api++/@login-renew" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Accept: application/json" -hdr "Cookie: auth_token=abc"
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -url "/%40login-oidc/keycloak" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Accept: application/json"
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -url "/acl_users/credentials_cookie_auth/require_login" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -url "/acl_users/oidc/callback?code=x&state=y" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -url "/passwordreset/0123456789abcdef" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -url "/@@register" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -req POST -url "/++api++/@users/admin/reset-password" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Content-Type: application/json" -body "{}"
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -req POST -url "/++api++/@users" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Content-Type: application/json" -body {{"username": "u1", "email": "u1@example.org"}}
+    rxresp
+    expect resp.status == 404
+} -run
+client c2 {
+    txreq -url "/log%69n" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 400
+} -run
+
+# A password or token on any page: 403.
+client c3 {
+    txreq -url "/en" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Authorization: Basic YWRtaW46eA=="
+    rxresp
+    expect resp.status == 403
+} -run
+client c3 {
+    txreq -url "/++api++/en" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Authorization: Bearer abc"
+    rxresp
+    expect resp.status == 403
+} -run
+client c3 {
+    txreq -url "/en?__ac_name=admin&__ac_password=x" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 403
+} -run
+client c3 {
+    # URL encoded: refused before (waf:query-system, waf:body-system).
+    txreq -url "/en?x=1&%5F%5Fac_password=x" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 400
+} -run
+client c3 {
+    txreq -req POST -url "/en" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Content-Type: application/x-www-form-urlencoded" -body "__ac_name=admin&__ac_password=x"
+    rxresp
+    expect resp.status == 403
+} -run
+client c3 {
+    txreq -req POST -url "/en" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Content-Type: application/x-www-form-urlencoded" -body "a=1&%5f%5fac_name=admin"
+    rxresp
+    expect resp.status == 400
+} -run
+client c3 {
+    txreq -req POST -url "/en" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Content-Type: multipart/form-data; boundary=XyZ" -body "--XyZ\r\nContent-Disposition: form-data; name=\"__ac_name\"\r\n\r\nadmin\r\n--XyZ--\r\n"
+    rxresp
+    expect resp.status == 403
+} -run
+client c3 {
+    txreq -req POST -url "/en/contact" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Content-Type: application/json" -body {{"login": "admin", "password": "x"}}
+    rxresp
+    expect resp.status == 403
+} -run
+
+# Forms without a password go through.
+client c4 {
+    txreq -req POST -url "/en/contact" -hdr "X-Forwarded-For: 198.51.100.7" -hdr "Content-Type: application/x-www-form-urlencoded" -body "name=Jan&message=__ac"
+    rxresp
+    expect resp.status == 200
+
+    txreq -url "/en/logout" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 200
+
+    # A page named register, in the allow list (^/allowed/ -> allow).
+    txreq -url "/allowed/register" -hdr "X-Forwarded-For: 198.51.100.7"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# Straight to Varnish, and from the proxy itself (plone_proxies): only the
+# first logs in.
+client c5 {
+    txreq -url "/en/login"
+    rxresp
+    expect resp.status == 200
+
+    txreq -req POST -url "/++api++/@login" -hdr "Content-Type: application/json" -body {{"login": "admin", "password": "x"}}
+    rxresp
+    expect resp.status == 200
+
+    txreq -url "/en" -hdr "Authorization: Basic YWRtaW46eA=="
+    rxresp
+    expect resp.status == 200
+
+    txreq -url "/acl_users/oidc/callback?code=x&state=y"
+    rxresp
+    expect resp.status == 200
+} -run
+
+# Any other value than public, internal or backend is backend: also straight to
+# Varnish, no login.  And a request from the proxy itself (plone_proxies)
+# counts as through a proxy.
+varnish v2 -arg "-p vcc_feature=-err_unref" -vcl+backend {
+    include "plone/client.vcl";
+    include "plone/protection.vcl";
+
+    acl plone_proxies { "127.0.0.1"; }
+    sub plone_strip_proxies { call plone_strip_proxy; }
+    acl plone_purge { "127.0.0.1"; }
+
+    sub vcl_init {
+        var.global_set("plone_allow_login_from", "off");
+    }
+    sub vcl_recv {
+        call plone_detect_client_ip;
+        call plone_block_junk;
+        return (pass);
+    }
+} -start
+
+logexpect l2 -v v2 -g request {
+    expect * * VCL_Log {^login-setting: plone_allow_login_from is not public, internal or backend, so backend$}
+    expect * * VCL_Log {^waf:login-off$}
+} -start
+
+client c6 -connect ${v2_sock} {
+    txreq -url "/en/login"
+    rxresp
+    expect resp.status == 404
+} -run
+client c6 -connect ${v2_sock} {
+    txreq -url "/en" -hdr "Authorization: Basic YWRtaW46eA=="
+    rxresp
+    expect resp.status == 403
+} -run
+client c6 -connect ${v2_sock} {
+    txreq -url "/en" -hdr "Cookie: __ac=abc"
+    rxresp
+    expect resp.status == 200
+} -run
+
+logexpect l1 -wait
+logexpect l2 -wait

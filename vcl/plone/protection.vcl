@@ -104,4 +104,5 @@ include "plone/waf/path.vcl";
 include "plone/waf/api.vcl";
 include "plone/waf/query.vcl";
 include "plone/waf/body.vcl";
+include "plone/waf/login.vcl";
 include "plone/waf/ratelimit.vcl";

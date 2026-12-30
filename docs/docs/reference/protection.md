@@ -19,6 +19,7 @@ log, and includes the rules from `plone/waf/`:
 | `api.vcl` | `plone_block_api`, `plone_block_api_anonymous`, `plone_block_api_query`, `plone_block_api_body` |
 | `query.vcl` | `plone_block_junk_query` |
 | `body.vcl` | `plone_block_junk_multipart`, `plone_block_junk_body`, `plone_block_junk_json_parse`, `plone_block_junk_json` |
+| `login.vcl` | `plone_block_login` |
 | `ratelimit.vcl` | `plone_ratelimit`, `plone_ratelimit_log` |
 
 - `plone_block_junk`: answers scanners and junk without the backend.  It looks
@@ -477,6 +478,49 @@ log, and includes the rules from `plone/waf/`:
   | `plone_ratelimit_users` | `20/1h` |
   | `plone_ratelimit_comments` | `60/1h` |
   | `plone_ratelimit_search` | `30/1m` |
+
+(protection-login)=
+
+## Logins: public, internal or backend
+
+`plone_allow_login_from`, set with `var.global_set` in the `vcl_init` of the
+site, names where logins still work.  Elsewhere it closes every way that
+Plone and Zope take a password or a session (`plone_block_login`, called at
+the end of `plone_block_junk`).
+
+| Value | Logins work |
+|---|---|
+| `public` (default) | everywhere |
+| `internal` | only for a request straight to Varnish, not through a proxy: not from an address in `plone_proxies`, and with one address in `X-Forwarded-For`.  Varnish doesn't check where it comes from: the firewall limits the port |
+| `backend` | only on Plone itself, around Varnish |
+
+Any other value is `backend`, and logs `login-setting:
+plone_allow_login_from is not public, internal or backend, so backend` with
+each request.  Case doesn't matter.
+
+When logins are closed:
+
+- 404 (`waf:login-off`) for the login forms of Classic UI, password reset
+  and registration, also as a view (`@@`, `++view++`, also encoded) and below
+  any page: `login`, `login_form`, `login-help`, `failsafe_login`,
+  `require_login`, `mail_password`, `mail_password_form`, `passwordreset`,
+  `pwreset_form`, `pwreset_finish`, `register`, `join_form`, `new-user`; a
+  path segment `acl_users`, where the logins of Classic UI, OIDC and SAML
+  return; the REST API endpoints `@login` (also of the Zope root),
+  `@login-renew`, `@login-oidc`, `@login-authomatic`,
+  `@users/<id>/reset-password`, and `POST @users`.  A path in the allow
+  list is not refused by this rule.
+- 403 (`waf:login-off`) for an `Authorization` header (Basic, and the
+  Bearer token of the REST API), `__ac_name` or `__ac_password` (any name
+  that starts with `__ac_`) in the query string or a form, and a `login`
+  and `password` in a JSON body.
+- The login cookies `__ac` and `auth_token` are removed: the visitor is
+  anonymous.
+
+A path with a letter or digit URL encoded (`/log%69n`), and a name that
+starts with `__ac_` URL encoded in the query string or a form, already get a
+400 from the other rules (`waf:encoded`, `waf:query-system`,
+`waf:body-system`).
 
 (protection-policy)=
 
