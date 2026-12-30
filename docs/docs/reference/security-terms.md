@@ -89,6 +89,7 @@ blocked requests as JSON, see {doc}`/how-to-guides/blocked-requests`.
 | `query-attack` | PHP-CGI argument injection (RCE) | `attack-injection-php` | CWE-78 | CVE-2024-4577 |
 | `query-attack` | OS command injection (RCE) | `attack-rce` | CWE-78 | CAPEC-88 |
 | `query-files` | Path traversal, local file inclusion (LFI) | `attack-lfi` | CWE-22 | CAPEC-126 |
+| `query-ssrf` | Server-side request forgery: the cloud metadata address, `gopher://` and `dict://` | `attack-ssrf` | CWE-918 | CAPEC-664 |
 | `b_start` | Input validation: not an integer | | CWE-20 | |
 | `b_start` | HTTP Parameter Pollution (HPP) | `attack-protocol` | CWE-235 | CAPEC-460 |
 | `sort_on` | Input validation (allowlist of characters) | | CWE-20 | |

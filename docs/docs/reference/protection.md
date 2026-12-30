@@ -63,7 +63,9 @@ log, and includes the rules from `plone/waf/`:
     Log4j lookups, also nested, control characters), also in
     `SearchableText`; path
     traversal, `/etc/passwd`, `/etc/shadow`, `/etc/hosts`, `/etc/group`,
-    `win.ini`, `file://`, any delay such as
+    `win.ini`, `file://`, the cloud metadata address (`169.254.169.254`,
+    also in `[::ffff:...]` or as a number, `metadata.google.internal`,
+    `100.100.100.200`) and `gopher://` or `dict://` (SSRF), any delay such as
     `sleep(if(...))` or `||pg_sleep(1)`, `union select` with a tab, a line
     break or an encoded comment between the words (`UNION%09SELECT%09*`,
     `%2f**%2funion%2f**%2fselect`), an event handler or
@@ -98,7 +100,12 @@ log, and includes the rules from `plone/waf/`:
     `node_modules`, `phpinfo`, secrets such as `id_rsa`, `htpasswd`,
     `web.config`, `kubeconfig`, key files (`production.key`), SQLite
     databases (`db.sqlite`) and Django settings (`settings/production.py`),
-    Postman collections, the cloud metadata address
+    Postman collections, key and credential files of mail, payment and cloud
+    services (`sendgrid.json`, `stripe-keys.json`, `env.json`, a Google
+    service account), private keys below `/ssl`, `/certs` or `/private`,
+    backups in folders (`/backup/backup.zip`) and `.wpress`, the files of a
+    Node or PHP project below the root (`/app/package.json`,
+    `/vendor/composer/installed.json`), the ALFA webshell, the cloud metadata address
     `169.254.169.254` (SSRF probes), and "links" that crawlers cut out of CSS, SVG
     and fonts (SVG path data, glyph names, comma lists), and a segment that
     is only `*` or `%2A`, which Zope replaces with the first part of the host
@@ -572,7 +579,7 @@ blocked, `/telescope` is not.
 |---|---|---|
 | `wordpress` | WordPress | `wp-admin`, `wp-content`, `wp-includes`, `wp-login`, `wp-json` and `xmlrpc`, also with `.php`, and `wp-config` (also with an extension), anywhere; `/wordpress`, `/wp`; the parameters `rest_route`, `postie` and `em_ajax` |
 | `roundcube` | Roundcube | `/roundcube`, `/webmail/installer`; the parameter `_task` |
-| `tomcat` | Apache Tomcat, JBoss | `/manager/html`, `/jmx-console` |
+| `tomcat` | Apache Tomcat, JBoss, Java web applications | `/manager/html`, `/jmx-console`, `WEB-INF` and `META-INF` anywhere |
 | `nacos` | Nacos | `/nacos` |
 | `druid` | Druid | `/druid/submitLogin`, `/druid/index.html`, `/druid/login.html`, `/druid/indexer/` |
 | `swagger` | Swagger, OpenAPI | `/swagger`, `/swagger-ui` (also `.json`, `.js`, `.html`), `/v2/api-docs`, `/v3/api-docs`, `/openapi.json` |
@@ -585,7 +592,8 @@ blocked, `/telescope` is not.
 | `sitecore` | Sitecore | `/sitecore` |
 | `docker` | Docker API, container registries | `/containers/json`, `/images/json`, `/v2/_catalog` |
 | `elasticsearch` | Elasticsearch, CouchDB | `/_search`, `/_cat`, `/_all_dbs`, `/_cluster`, `/_snapshot`, `/_nodes`, `/_node`, `/_config`, `/_users` |
-| `pprof` | Go's pprof | `/debug/pprof` |
+| `pprof` | Go's pprof and expvar | `/debug/pprof`, `/debug/vars` |
+| `redfish` | Redfish API of server management controllers (iDRAC, iLO) | `/redfish/v1` |
 | `jenkins` | Jenkins, Hudson | `/jenkins`; `/hudson/` with `script`, `scriptText`, `credentials`, `api`, `asynchPeople`, `systemInfo`, `computer`, `configure`, `job`, `jobs` or `view/all`; `/systemInfo`, `/computer/(…)/systemInfo` |
 | `sharepoint` | SharePoint, FrontPage | `/_vti_…` (`/_vti_bin`, `/_vti_pvt`), `/_layouts` |
 | `grafana` | Grafana | `/grafana` |
@@ -601,7 +609,7 @@ blocked, `/telescope` is not.
 | `consul` | Consul | `/v1/kv`, `/v1/agent`, `/v1/catalog`, `/v1/acl` |
 | `minio` | MinIO, S3 | `/minio/`; the parameter `list-type=2` |
 | `vmware` | VMware vSphere | `/sdk/`; a POST to `/sdk` (a site may have a page `/sdk`) |
-| `spring` | Spring Boot Actuator | `/actuator`, `/heapdump` |
+| `spring` | Spring Boot Actuator, Spring Cloud Config | `/actuator`, `/heapdump`, `/config-server` |
 | `solr` | Apache Solr | `/solr` |
 | `geoserver` | GeoServer | `/geoserver` |
 | `sap` | SAP NetWeaver | `/developmentserver` |

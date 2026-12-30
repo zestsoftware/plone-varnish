@@ -345,6 +345,36 @@ client c1 {
     txreq -url "/news/cat/whoami"
     rxresp
     expect resp.status == 200
+    txreq -url "/redfish"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/redfish-recipes"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/web-inf-explained"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/news/alfa-romeo"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/backup/report.pdf"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/old/news"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/private/handbook.pdf"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/documents/keys-to-success.pdf"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/config-servers"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/debug-tips/vars"
+    rxresp
+    expect resp.status == 200
 
     # scan-root: files that editors upload deeper in the site, with extensions
     # that are blocked in the root.
@@ -380,6 +410,21 @@ client c1 {
     rxresp
     expect resp.status == 200
     txreq -url "/x?title=European+Union+select+committee"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?url=https%3A%2F%2Fwww.example.org%2F"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?ip=169.254.1.1"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/x?version=100.100.100.20"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=169.254.169.254+metadata"
+    rxresp
+    expect resp.status == 200
+    txreq -url "/@@search?SearchableText=gopher%3A%2F%2F"
     rxresp
     expect resp.status == 200
 
@@ -777,6 +822,103 @@ client c2 {
     rxresp
     expect resp.status == 404
     txreq -url "/infra/terraform.tfvars.json"
+    rxresp
+    expect resp.status == 404
+
+    # Key and credential files of mail, payment and cloud services, private
+    # keys, backups in folders, the files of a Node or PHP project below the
+    # root, and the ALFA webshell.
+    txreq -url "/env.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/api/env.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/mailgun.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/sendgrid.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/secrets/sendgrid_keys.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/sftp-config.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/keyfile.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/google-cloud-key.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/keys/service-account.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/stripe-keys.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/local.settings.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/amplify/team-provider-info.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/SA.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ssl/private.key"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/certs/private.key"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/app/package.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/frontend/package-lock.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/var/task/vercel.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/vendor/composer/installed.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/composer/auth.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/docker/config.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/npm-shrinkwrap.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/bower.json"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/backup/backup.zip"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/old/backup.zip"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/tmp/backup.zip"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/system/temporary/config.tar.gz"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/zestsoftware-backup.wpress"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/ALFA_DATA/alfacgiapi/perl.alfa"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/alfacgiapi/perl.alfa"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/sendgrid.json/"
     rxresp
     expect resp.status == 404
 
@@ -1410,6 +1552,30 @@ client c2 {
     rxresp
     expect resp.status == 404
 
+    # Java's WEB-INF and META-INF, Go's expvar, Redfish and Spring Cloud
+    # Config.
+    txreq -url "/WEB-INF/web.xml"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/META-INF/context.xml"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/app/WEB-INF/web.xml"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/debug/vars"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/redfish/v1/"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/redfish/v1/Systems"
+    rxresp
+    expect resp.status == 404
+    txreq -url "/config-server/application/default/master"
+    rxresp
+    expect resp.status == 404
+
     # The cloud metadata address, also encoded.
     txreq -url "/169.254.169.254"
     rxresp
@@ -1420,6 +1586,41 @@ client c2 {
     txreq -url "/proxy/http:%2F%2F169.254.169.254%2Flatest%2Fmeta-data"
     rxresp
     expect resp.status == 404
+
+    # The cloud metadata address and gopher:// or dict:// in a parameter.
+    txreq -url "/x?url=http://169.254.169.254/latest/meta-data/"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?page=http%3A%2F%2F169.254.169.254%2Flatest%2Fuser-data"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?page=http://[::ffff:169.254.169.254]/latest/meta-data/"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?page=http://foo@evil.com@169.254.169.254/latest/meta-data/"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?page=http://169.254.169.254.nip.io/latest/meta-data/"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?Subject=http://169.254.169.254/latest/meta-data/"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?url=http://metadata.google.internal/computeMetadata/v1/"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?url=http://100.100.100.200/latest/meta-data/"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?url=http://2852039166/latest/meta-data/"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?page=gopher://127.0.0.1:6379/_INFO%0d%0aQUIT%0d%0a"
+    rxresp
+    expect resp.status == 400
+    txreq -url "/x?url=dict%3A%2F%2F127.0.0.1%3A11211%2Fstat"
+    rxresp
+    expect resp.status == 400
 
     # Attacks in the query string.
     txreq -url "/@@search?SearchableText=1%27%20union%20select%201,2,3--"
