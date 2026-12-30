@@ -7,6 +7,22 @@ are news fragments in `news/`, see
 
 <!-- towncrier release notes start -->
 
+## 2.1.3 (2026-12-30)
+
+### Added
+
+- More scanner requests get a 404 or a 400, from 20 days of the logs of zestsoftware.nl. Anywhere in the site: key and credential files of mail, payment and cloud services (`sendgrid.json`, `mailgun.json`, `stripe-keys.json`, `sftp-config.json`, `env.json`, Google service accounts), private keys below `/ssl`, `/certs` or `/private`, backups in folders (`/backup/backup.zip`, `/old/backup.zip`) and `.wpress` files of All-in-One WP Migration, the files of a Node or PHP project below the root (`/app/package.json`, `/vendor/composer/installed.json`) and the ALFA webshell (`waf:scan`). Other software: Java's `WEB-INF` and `META-INF` (`waf:software:tomcat`), Go's `/debug/vars` (`waf:software:pprof`), `/redfish/v1` of server management controllers (`waf:software:redfish`) and Spring Cloud Config's `/config-server` (`waf:software:spring`). In every parameter but `SearchableText`, the cloud metadata address (`?url=http://169.254.169.254/latest/meta-data/`, also in `[::ffff:...]`, after `user@` or as a number, `metadata.google.internal`, `100.100.100.200`) and `gopher://` or `dict://` URLs get a 400 (`waf:query-ssrf`): these server-side request forgery probes got a 200. ([#167](https://github.com/zestsoftware/plone-varnish/issues/167))
+- A setting closes the logins: `var.global_set("plone_allow_login_from", "internal")` in the site's `vcl_init` refuses every way Plone and Zope take a password or a session for requests through `plone_proxies`, while requests straight to Varnish (internal network, VPN) can still log in; with `backend` logins only work on Plone itself, around Varnish. The login forms of Classic UI, password reset and registration, `acl_users` and the login endpoints of the REST API get a 404, an `Authorization` header, `__ac_name`/`__ac_password` and a JSON login and password a 403 (`waf:login-off`), and the cookies `__ac` and `auth_token` are removed. Each site no longer writes its own VCL for it, and none of the ways in is missed. ([#169](https://github.com/zestsoftware/plone-varnish/issues/169))
+
+### Fixed
+
+- Error pages of Varnish itself (blocks, rate limits, "Not found", refused PURGE or BAN) get `Cache-Control: no-store, private`. A caching proxy in front of plone-varnish stored the "403 Forbidden" of a blocked scanner for the home page and served it to every visitor. ([#165](https://github.com/zestsoftware/plone-varnish/issues/165))
+
+### Documentation
+
+- The "Latest version" badge in the README comes from badgen.net: GitHub showed it as a broken image, because shields.io took longer to answer than GitHub's image proxy waits.
+
+
 ## 2.1.2 (2026-12-26)
 
 ### Breaking changes

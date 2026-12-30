@@ -1,1 +1,0 @@
-Error pages of Varnish itself (blocks, rate limits, "Not found", refused PURGE or BAN) get `Cache-Control: no-store, private`. A caching proxy in front of plone-varnish stored the "403 Forbidden" of a blocked scanner for the home page and served it to every visitor.
