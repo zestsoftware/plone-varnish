@@ -19,7 +19,7 @@ to try on a test server: `:2` and `:2.0` follow with the final release.
 ## 2.1.3, 2026-12-30
 
 **Summary:** a new setting closes the logins on the public site, so editors
-log in only from the internal network or a VPN. More requests of scanners
+log in only on Plone itself. More requests of scanners
 get "Not found". A cache in front of Varnish no longer stores a "Forbidden"
 page and shows it to every visitor.
 
@@ -43,13 +43,14 @@ Image: `ghcr.io/zestsoftware/plone-varnish:2.1.3`, also `:2.1` and `:2`
 ### New
 
 - **Close the logins on the public site.** With
-  `var.global_set("plone_allow_login_from", "internal");` in `vcl_init`,
-  editors log in only on Varnish directly, from the internal network or a
-  VPN. Through your proxies the login forms, password reset and
-  registration get "Not found", and a password or login token sent anyway
-  gets "Forbidden". With `backend` nobody logs in through Varnish, only on
-  Plone itself. If your site has its own VCL for this, you can remove it. See
-  [If editors log in only internally or over a VPN](https://zestsoftware.github.io/plone-varnish/how-to-guides/set-up.html#if-editors-log-in-only-internally-or-over-a-vpn).
+  `var.global_set("plone_allow_login_from", "backend");` in `vcl_init`,
+  nobody logs in through Varnish: editors log in only on Plone itself, at an
+  address that only the internal network or a VPN reaches. Through Varnish
+  the login forms, password reset and registration get "Not found", and a
+  password or login token sent anyway gets "Forbidden". For a setup with a
+  proxy of your own at the edge, `internal` still allows logins straight to
+  Varnish. If your site has its own VCL for this, you can remove it. See
+  [Close the logins on the public site](https://zestsoftware.github.io/plone-varnish/how-to-guides/logins.html).
 - **More scanners get "Not found":** the files above, from 20 days of the
   logs of a real site.
 - **Requests that try to make your server fetch an internal address get
